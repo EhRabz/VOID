@@ -1,0 +1,42 @@
+import json, tempfile, unittest
+from pathlib import Path
+from unittest.mock import patch
+import update
+
+class UpdateTests(unittest.TestCase):
+ def test_version(self):
+  self.assertGreater(update.version('3.10.0'),update.version('3.9.9'))
+  for v in ['3.3','3.03.2','3.3.2-beta','v3.3.2','3.3.2/..',None]:
+   with self.assertRaises(ValueError):update.version(v)
+ def test_check_pins_commit(self):
+  commit='a'*40
+  with patch.object(update,'api',return_value={'object':{'sha':commit}}),patch.object(update,'manifest',return_value={'version':'3.4.0'}) as m:
+   self.assertTrue(update.check('3.3.2')['available']);m.assert_called_once_with(commit)
+ def test_paths(self):
+  for name in ['../game','bin/../save','C:/game','bin/CON.txt','bin/a.','bin/a\\b']:
+   with self.assertRaises(ValueError):update.safe_path(name)
+  for name in ['launcher/settings.json','launcher/launch.ini','launcher/webview/x','data/7952987A/saves/file','game/game_scarlett_master.exe','forge/logs/x','setup/f10.json','setup/original/larp.exe']:
+   self.assertFalse(update.managed(name),name)
+  self.assertTrue(update.managed('bin/shader-replace/foo.compute.views'))
+ def test_blob_mismatch(self):
+  b=b'hello';self.assertTrue(update.matches(b,(5,update.blob(b))));self.assertFalse(update.matches(b'world',(5,update.blob(b))))
+  with tempfile.TemporaryDirectory() as d:
+   root=Path(d)/'root';stage=Path(d)/'stage';root.mkdir();stage.mkdir()
+   (root/'README.md').write_bytes(b)
+   with patch.object(update,'raw',side_effect=AssertionError('unnecessary download')):update.stage_files(root,stage,'a'*40,{'README.md':(5,update.blob(b))})
+   self.assertEqual((stage/'README.md').read_bytes(),b)
+ def test_install_rollback(self):
+  with tempfile.TemporaryDirectory() as d:
+   root,stage,backup=[Path(d)/x for x in ('root','stage','backup')]
+   for p in (root,stage,backup):p.mkdir()
+   (root/'README.md').write_text('old');(root/'settings.json').write_text('preserve');(stage/'README.md').write_text('new');(stage/'LICENSE').write_text('new')
+   real=update.os.replace
+   def fail(src,dst):
+    if dst.name=='LICENSE':raise OSError('test failure')
+    return real(src,dst)
+   with patch.object(update.os,'replace',side_effect=fail),self.assertRaises(OSError):update.install_files(root,stage,backup,['README.md','LICENSE'])
+   self.assertEqual((root/'README.md').read_text(),'old');self.assertEqual((root/'settings.json').read_text(),'preserve');self.assertFalse((root/'LICENSE').exists());self.assertEqual((backup/'settled').read_text(),'rolled back')
+ def test_tree_rejects_incomplete(self):
+  with self.assertRaises(ValueError):update.plan({'truncated':True,'tree':[]})
+  with self.assertRaises(ValueError):update.plan({'truncated':False,'tree':[{'path':'setup/update.py','type':'blob','mode':'120000','sha':'a'*40,'size':1}]})
+if __name__=='__main__':unittest.main()

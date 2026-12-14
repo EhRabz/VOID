@@ -2,13 +2,14 @@
 use std::{collections::BTreeMap, fs, io::{BufRead, BufReader, Write}, path::{Path, PathBuf}, process::{Child, Command, Stdio}, sync::{Arc, Mutex}, thread, time::{SystemTime, UNIX_EPOCH}};
 use serde::{Deserialize, Serialize};
 mod session_gpu;
+mod updater;
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 
 const REQUIRED: &[(&str,&str)] = &[
  ("LARP_RESOLUTION","2560x1440"),("LARP_DISPLAY_MODE","borderless"),("LARP_FRAME_RATE","unlimited"),
  ("LARP_UPSCALER","dlss"),("LARP_UPSCALER_SCALE","quality"),("LARP_DLSS_PRESET","L"),("LARP_FG_BACKEND","streamline"),("LARP_FRAME_GENERATOR","mvfg"),("LARP_FRAME_GENERATION","2x"),
  ("LARP_SUBRENDER_WORKERS","8"),("LARP_RAM_PRIORITY","0"),("LARP_GPU_DETILE","0"),("LARP_SKIP_INTRO","1"),
- ("LARP_INPLACE","0"),("LARP_HEAP_AHEAD","0"),("LARP_RECOMP","0"),("LARP_MFG_UNLOCKER","0")];
+ ("LARP_INPLACE","0"),("LARP_HEAP_AHEAD","0"),("LARP_RECOMP","0"),("LARP_MFG_UNLOCKER","0"),("LARP_REFLEX_SLEEP","1")];
 const OPTIONAL: &[(&str,&str)] = &[("LARP_FG_CAMERA","projection"),("LARP_DESCRIPTOR_STRIPES","1"),("LARP_COPY_MEMO","1"),("LARP_TEXTURE_AT_CACHE","1"),("LARP_WAIT_SPIN_US","50")];
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all="camelCase")]
@@ -54,7 +55,7 @@ fn session_log(root:&Path,forge:bool)->Reply<(PathBuf,Arc<Mutex<fs::File>>)> {
 fn validate(c:&Config)->Reply<()> {
  if c.profile!="series-x" && c.profile!="series-s" { return Err("Invalid console profile".into()); }
  for (k,d) in REQUIRED { let v=c.values.get(*k).map(String::as_str).unwrap_or(d); if v.is_empty() || v.contains(&['\r','\n','\0'][..]) { return Err(format!("Invalid value for {k}")); }
- if ["LARP_GPU_DETILE","LARP_SKIP_INTRO","LARP_INPLACE","LARP_HEAP_AHEAD","LARP_RECOMP","LARP_MFG_UNLOCKER"].contains(k) && v!="0" && v!="1" {return Err("Invalid switch value".into())} }
+ if ["LARP_GPU_DETILE","LARP_SKIP_INTRO","LARP_INPLACE","LARP_HEAP_AHEAD","LARP_RECOMP","LARP_MFG_UNLOCKER","LARP_REFLEX_SLEEP"].contains(k) && v!="0" && v!="1" {return Err("Invalid switch value".into())} }
  let generator=c.values.get("LARP_FRAME_GENERATOR").map(String::as_str).unwrap_or("mvfg");
  if !matches!(generator,"off"|"dlss"|"fsr"|"mvfg"|"ditto"){return Err("Invalid frame generator".into())}
  let multiplier=c.values.get("LARP_FRAME_GENERATION").map(String::as_str).unwrap_or("2x");
@@ -114,7 +115,7 @@ fn install_mfg_files(root:&Path)->Reply<String>{
  let path=mfg_path(root);
  if mfg_present(root){return Ok("MFG Unlocker is already installed.".into())}
  if path.exists(){return Err("An invalid MFGUnlocker.dll already exists in VOID/mfg. Move it aside before reinstalling.".into())}
- let client=reqwest::blocking::Client::builder().user_agent("VOID/3.3.1").timeout(std::time::Duration::from_secs(90)).build().map_err(err)?;
+ let client=reqwest::blocking::Client::builder().user_agent("VOID/3.3.2").timeout(std::time::Duration::from_secs(90)).build().map_err(err)?;
  let response=client.get(MFG_API).header("Accept","application/vnd.github+json").send().map_err(err)?.error_for_status().map_err(err)?;
  let mut meta=Vec::new();response.take(2*1024*1024).read_to_end(&mut meta).map_err(err)?;
  let release:serde_json::Value=serde_json::from_slice(&meta).map_err(err)?;
@@ -144,16 +145,18 @@ fn install_mfg_files(root:&Path)->Reply<String>{
  let variant=forge_variant.as_deref().unwrap_or("stock");
  let recall=matches!(mode,"recall"|"recall-adaptive");
  let adaptive=mode=="recall-adaptive";
- let schedule=matches!(mode,"schedule-baseline"|"schedule-memo"|"schedule-independent"|"schedule-trace"|"schedule-reflex-nosleep");
+ let schedule=matches!(mode,"schedule-baseline"|"schedule-memo"|"schedule-independent"|"schedule-trace"|"schedule-reflex-nosleep"|"schedule-reflex-trace");
  let memo=mode=="schedule-memo";
  let independent=mode=="schedule-independent";
- let no_reflex_sleep=mode=="schedule-reflex-nosleep";
- if forge && (!matches!(mode,"full"|"light"|"native"|"recall"|"recall-adaptive"|"schedule-baseline"|"schedule-memo"|"schedule-independent"|"schedule-trace"|"schedule-reflex-nosleep") || !matches!(variant,"stock"|"shadow-bitplane-v1"|"shadow-control-v2"|"foliage-late-v1")){return Err("Invalid Forge experiment".into())}
+ let no_reflex_sleep=matches!(mode,"schedule-reflex-nosleep"|"schedule-reflex-trace");
+ let schedule_trace=matches!(mode,"schedule-trace"|"schedule-reflex-trace");
+ if forge && (!matches!(mode,"full"|"light"|"native"|"recall"|"recall-adaptive"|"schedule-baseline"|"schedule-memo"|"schedule-independent"|"schedule-trace"|"schedule-reflex-nosleep"|"schedule-reflex-trace") || !matches!(variant,"stock"|"shadow-bitplane-v1"|"shadow-control-v2"|"foliage-late-v1")){return Err("Invalid Forge experiment".into())}
  if forge && (recall||schedule) && variant!="stock" {return Err("Recall and Scheduling captures require Stock shaders".into())}
  validate(&config)?;
- if forge {config.values.insert("LARP_SUBRENDER_WORKERS".into(),"8".into());config.values.insert("LARP_FRAME_GENERATOR".into(),"off".into());config.values.insert("LARP_MFG_UNLOCKER".into(),"0".into());config.optional.insert("LARP_FG_CAMERA".into(),false);}
+ if forge {config.values.insert("LARP_REFLEX_SLEEP".into(),(if no_reflex_sleep{"0"}else{"1"}).into());config.values.insert("LARP_SUBRENDER_WORKERS".into(),"8".into());config.values.insert("LARP_FRAME_GENERATOR".into(),"off".into());config.values.insert("LARP_MFG_UNLOCKER".into(),"0".into());config.optional.insert("LARP_FG_CAMERA".into(),false);}
  if config.values.get("LARP_FRAME_GENERATOR").is_some_and(|v|v=="off"){config.values.insert("LARP_FRAME_GENERATION".into(),"off".into());}
  let mut child=state.child.lock().map_err(err)?;if let Some(p)=child.as_mut(){if p.try_wait().map_err(err)?.is_none(){return Err("VOID is already running".into())}}
+ if state.root.join(".void-update/pending").exists(){return Err("An update is pending. Finish the update first.".into())}
  let game=PathBuf::from(config.game.trim().trim_matches('"'));if !game_ok(&game){return Err("Select your game folder first.".into())}
  let game=fs::canonicalize(&game).map_err(err)?;
  // Windows canonicalize may yield a verbatim path. Strip the local drive prefix, not UNC.
@@ -196,7 +199,7 @@ fn install_mfg_files(root:&Path)->Reply<String>{
    if marker["schedule"].as_u64()!=Some(1)||marker["binary"].as_str()!=Some(actual.as_str()){return Err("Scheduling engine not built or binary changed. Run Build VOID.cmd normally.".into())}
    cmd.env("VOID_SCHEDULE",if memo{"memo"}else{"baseline"}).env("LARP_SUBRENDER_LPT","dynamic").env("LARP_LPT_HOIST_DEP",if independent{"off"}else{"cap6"}).env("LARP_ONE_QUEUE","0");
    cmd.env("LARP_REFLEX_SLEEP",if no_reflex_sleep{"0"}else{"1"});
-   if mode=="schedule-trace" {cmd.env("LARP_CARD_TIMES","1").env("VOID_FORGE_PROBES","64");}
+   if schedule_trace {cmd.env("LARP_CARD_TIMES","1").env("VOID_FORGE_PROBES","64");}
   } else if mode!="native" {cmd.env("LARP_CARD_TIMES","1").env("VOID_FORGE_PROBES",if mode=="light"{"64"}else{"8"});}
   // Translated shaders, decoded storage and images remain in the common cache.
   // Only pipeline blobs need an isolated per-variant, per-binary directory.
@@ -228,7 +231,7 @@ fn install_mfg_files(root:&Path)->Reply<String>{
   }
  }
  if !forge {write_launch(&state.root,&config)?;}
- let log=if config.logging || forge {let (path,file)=session_log(&state.root,forge)?;if let Ok(mut f)=file.lock(){let _=writeln!(f,"[VOID] Session {:?} | {} | Dynamic LPT POP=0 | Stall=5s",SystemTime::now(),config.profile);for(k,v)in &config.values{let _=writeln!(f,"[VOID] {k}={v}");}if forge {let meta=serde_json::json!({"version":"3.3.1","profile":config.profile,"values":config.values,"optional":config.optional,"dynamic_pop":false,"timing":mode=="schedule-trace"||(!schedule&&mode!="native"&&!recall),"gpu_monitor":if schedule{"nvidia-smi-5s"}else{"off"},"reflex_sleep":if schedule{if no_reflex_sleep{"off"}else{"on"}}else{"default"},"schedule_policy":if schedule{if memo{"memo"}else{"baseline"}}else{"off"},"phase_hoist":if schedule{if independent{"off"}else{"cap6"}}else{"default"},"recall_audit":recall,"residency_policy":if adaptive{"adaptive"}else{"lru"},"forge_mode":mode,"variant":variant,"candidate_hashes":candidate_hashes,"cache_policy":"shared-assets-isolated-pipelines-v1","probe_every":if mode=="light"||mode=="schedule-trace"{64}else{8},"xess_fg":0,"native_mods_disabled":true,"temporary_capture_overrides":true});let _=writeln!(f,"[Forge] {}",meta);}}let _=app.emit("void-log",format!("[VOID] Logging to {}",path.display()));Some(file)}else{None};
+ let log=if config.logging || forge {let (path,file)=session_log(&state.root,forge)?;if let Ok(mut f)=file.lock(){let _=writeln!(f,"[VOID] Session {:?} | {} | Dynamic LPT POP=0 | Stall=5s",SystemTime::now(),config.profile);for(k,v)in &config.values{let _=writeln!(f,"[VOID] {k}={v}");}if forge {let meta=serde_json::json!({"version":"3.3.2","profile":config.profile,"values":config.values,"optional":config.optional,"dynamic_pop":false,"timing":schedule_trace||(!schedule&&mode!="native"&&!recall),"gpu_monitor":if schedule{"nvidia-smi-5s"}else{"off"},"reflex_sleep":if schedule{if no_reflex_sleep{"off"}else{"on"}}else{"default"},"schedule_policy":if schedule{if memo{"memo"}else{"baseline"}}else{"off"},"phase_hoist":if schedule{if independent{"off"}else{"cap6"}}else{"default"},"recall_audit":recall,"residency_policy":if adaptive{"adaptive"}else{"lru"},"forge_mode":mode,"variant":variant,"candidate_hashes":candidate_hashes,"cache_policy":"shared-assets-isolated-pipelines-v1","probe_every":if mode=="light"||schedule_trace{64}else{8},"xess_fg":0,"native_mods_disabled":true,"temporary_capture_overrides":true});let _=writeln!(f,"[Forge] {}",meta);}}let _=app.emit("void-log",format!("[VOID] Logging to {}",path.display()));Some(file)}else{None};
  cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).stdin(Stdio::null());
  #[cfg(windows)] {use std::os::windows::process::CommandExt;cmd.creation_flags(0x08000000);}
  let mut p=cmd.spawn().map_err(err)?;
@@ -256,4 +259,4 @@ fn install_mfg_files(root:&Path)->Reply<String>{
 #[derive(Serialize)] struct Status{running:bool,code:Option<i32>}
 #[tauri::command] fn status(state:State<Launcher>)->Reply<Status>{let mut child=state.child.lock().map_err(err)?;if let Some(p)=child.as_mut(){if let Some(exit)=p.try_wait().map_err(err)?{if let Some(f)=state.session.lock().map_err(err)?.take(){if let Ok(mut f)=f.lock(){let _=writeln!(f,"\n[VOID] Play ended ({:#010X})",exit.code().unwrap_or(-1) as u32);}}*child=None;return Ok(Status{running:false,code:exit.code()})}return Ok(Status{running:true,code:None})}Ok(Status{running:false,code:None})}
 #[tauri::command] fn stop(state:State<Launcher>)->Reply<()>{if let Some(p)=state.child.lock().map_err(err)?.as_mut(){if p.try_wait().map_err(err)?.is_none(){p.kill().map_err(err)?;}}Ok(())}
-fn main(){tauri::Builder::default().plugin(tauri_plugin_dialog::init()).setup(|app|{let root=std::env::current_exe()?.parent().ok_or("No installation folder")?.to_path_buf();let webview=root.join("launcher").join("webview");fs::create_dir_all(&webview)?;app.manage(Launcher{root,child:Mutex::new(None),io:Mutex::new(()),session:Mutex::new(None)});let window=&app.config().app.windows[0];let w=tauri::WebviewWindowBuilder::from_config(app,window)?.data_directory(webview).title("VOID 3.3.1").build()?;w.set_icon(tauri::image::Image::new(include_bytes!("../icons/void-window.rgba"),256,256))?;Ok(())}).on_window_event(|w,event|{if matches!(event,WindowEvent::CloseRequested{..}){let _=stop(w.state::<Launcher>());}}).invoke_handler(tauri::generate_handler![load,defaults,save,check_game,launch,status,stop,open_logs,import_saves,mfg_status,install_mfg,forge_open,forge_logs,forge_analyze]).run(tauri::generate_context!()).expect("VOID could not start");}
+fn main(){tauri::Builder::default().plugin(tauri_plugin_dialog::init()).setup(|app|{let root=std::env::current_exe()?.parent().ok_or("No installation folder")?.to_path_buf();if root.join(".void-update/pending").exists(){return Err("VOID update in progress. Finish the updater before launching.".into());}let webview=root.join("launcher").join("webview");fs::create_dir_all(&webview)?;app.manage(Launcher{root,child:Mutex::new(None),io:Mutex::new(()),session:Mutex::new(None)});let window=&app.config().app.windows[0];let w=tauri::WebviewWindowBuilder::from_config(app,window)?.data_directory(webview).title("VOID 3.3.2").build()?;w.set_icon(tauri::image::Image::new(include_bytes!("../icons/void-window.rgba"),256,256))?;Ok(())}).on_window_event(|w,event|{if matches!(event,WindowEvent::CloseRequested{..}){let _=stop(w.state::<Launcher>());}}).invoke_handler(tauri::generate_handler![load,defaults,save,check_game,launch,status,stop,open_logs,import_saves,mfg_status,install_mfg,forge_open,forge_logs,forge_analyze,updater::update_check,updater::update_install]).run(tauri::generate_context!()).expect("VOID could not start");}
