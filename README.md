@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="launcher/public/void-3.3.2.png" alt="VOID" width="340">
+<img src="launcher/public/void-3.3.3.png" alt="VOID" width="340">
 
 # VOID
 
@@ -129,7 +129,7 @@ The scheduling subsystem investigates how CPU-recorded work reaches the GPU, inc
 
 ### Current version: 3.3.3
 
-Version 3.3.3 adds F9 system information and retains binary-only updates and retains Submission Readiness & Session Diagnostics, including long-session performance graphs, optional NVIDIA hardware telemetry and the Reflex sleep experiment.
+Version 3.3.3 adds F9 system information and retains binary-only updates alongside Submission Readiness & Session Diagnostics, including long-session performance graphs, optional NVIDIA hardware telemetry and the Reflex sleep experiment.
 
 Eight-worker async compute remains disabled because the title's original context-tracking capacity is insufficient. Full command-list consolidation and dependency-aware GPU parallelization are still development goals, not completed features.
 
