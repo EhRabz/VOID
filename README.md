@@ -8,7 +8,7 @@
 
 · Developed by [EhRabz](https://github.com/EhRabz)
 
-![Version](https://img.shields.io/badge/version-3.3.2-white?style=flat-square)
+![Version](https://img.shields.io/badge/version-3.3.3-white?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-555555?style=flat-square)
 ![Status](https://img.shields.io/badge/status-experimental-orange?style=flat-square)
 ![License](https://img.shields.io/badge/license-GPL--3.0-555555?style=flat-square)
@@ -127,9 +127,9 @@ The scheduling subsystem investigates how CPU-recorded work reaches the GPU, inc
 | Scheduling GPU trace (light) | Captures GPU timing and submission-gap information |
 | Scheduling Reflex sleep off | Tests disabling the pre-tick Reflex sleep while retaining its initialization and markers |
 
-### Current version: 3.3.2
+### Current version: 3.3.3
 
-Version 3.3.2 adds binary-only updates and retains Submission Readiness & Session Diagnostics, including long-session performance graphs, optional NVIDIA hardware telemetry and the Reflex sleep experiment.
+Version 3.3.3 adds F9 system information and retains binary-only updates and retains Submission Readiness & Session Diagnostics, including long-session performance graphs, optional NVIDIA hardware telemetry and the Reflex sleep experiment.
 
 Eight-worker async compute remains disabled because the title's original context-tracking capacity is insufficient. Full command-list consolidation and dependency-aware GPU parallelization are still development goals, not completed features.
 
