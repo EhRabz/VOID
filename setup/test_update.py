@@ -28,12 +28,28 @@ class UpdateTests(unittest.TestCase):
    info=(3,update.hashlib.sha256(b'old').hexdigest(),'https://example.invalid')
    with patch.object(update.urllib.request,'urlopen',side_effect=AssertionError('unnecessary download')):
     self.assertEqual(update.stage_binary(root,root/'stage',{'VOID.exe':info}),[])
+ def test_git_file_digest(self):
+  with tempfile.TemporaryDirectory() as d:
+   p=Path(d)/'file.dll';p.write_bytes(b'hello')
+   self.assertTrue(update.binary_matches(p,(5,update.blob(b'hello'),'unused')))
+   self.assertFalse(update.binary_matches(p,(5,update.blob(b'world'),'unused')))
+ def test_preserves_patched_engine(self):
+  with tempfile.TemporaryDirectory() as d:
+   root=Path(d);(root/'bin').mkdir();(root/'setup/original').mkdir(parents=True)
+   (root/'bin/larp.exe').write_bytes(b'patched')
+   (root/'setup/original/larp.exe').write_bytes(b'stock')
+   (root/'setup/f10.json').write_text('{}')
+   files={'bin/larp.exe':(5,update.blob(b'stock'),'unused')}
+   self.assertEqual(update.effective_files(root,files),{})
  def test_paths(self):
   for name in ['../game','bin/../save','C:/game','bin/CON.txt','bin/a.','bin/a\\b']:
    with self.assertRaises(ValueError):update.safe_path(name)
-  for name in ['launcher/settings.json','launcher/launch.ini','launcher/webview/x','data/7952987A/saves/file','game/game_scarlett_master.exe','forge/logs/x','setup/f10.json','setup/original/larp.exe']:
+  for name in ['launcher/settings.json','launcher/launch.ini','launcher/webview/x','data/7952987A/saves/file','game/game_scarlett_master.exe','forge/logs/x']:
    self.assertFalse(update.managed(name),name)
   self.assertTrue(update.managed('bin/shader-replace/foo.compute.views'))
+  self.assertTrue(update.managed('setup/f10.json'))
+  self.assertTrue(update.managed('setup/original/larp.exe'))
+  self.assertFalse(update.managed('launcher/src/main.ts'))
  def test_blob_mismatch(self):
   b=b'hello';self.assertTrue(update.matches(b,(5,update.blob(b))));self.assertFalse(update.matches(b'world',(5,update.blob(b))))
   with tempfile.TemporaryDirectory() as d:
