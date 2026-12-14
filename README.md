@@ -71,6 +71,9 @@ The normal build compiles the launcher and prepares the patched engine. The orig
 
 ### Updating an existing installation
 
+The launcher checks GitHub Releases and downloads only missing or changed published binary assets, verified against GitHub SHA-256 digests. No Rust, Node, pnpm or engine compilation is performed by the updater. Python 3.10+ is required for the updater helper. Publish a stable release tagged `3.3.2` (or later) with `VOID.exe`. Include changed runtime files as individual release assets using `__` for directory separators, e.g. `bin__larp.exe`, `bin__example.dll`, `setup__update.py`, or `setup__f10.json`. Include matching runtime metadata when distributing a patched engine. Assets omitted from a release are retained; include the complete managed runtime asset set in each release to support users skipping versions. Do not upload user settings or caches. Existing source-updater installations must install the new launcher and `setup/update.py` once manually.
+
+
 Extract new releases into a separate folder. If the previous engine was built using the same verified engine recipe, it can be imported without recompiling it.
 
 For example, from the new installation directory in Command Prompt:
