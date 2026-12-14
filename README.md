@@ -6,7 +6,7 @@
 
 **Xbox Series X / S translation-layer launcher and performance development project for Windows.**
 
-Built on LarpCeption v2 · Developed by [EhRabz](https://github.com/EhRabz)
+· Developed by [EhRabz](https://github.com/EhRabz)
 
 ![Version](https://img.shields.io/badge/version-3.3.1-white?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-555555?style=flat-square)
@@ -19,7 +19,7 @@ Built on LarpCeption v2 · Developed by [EhRabz](https://github.com/EhRabz)
 
 ## What is VOID?
 
-VOID is a standalone Windows launcher and experimental performance layer built on the LarpCeption v2 Xbox Series X/S translation layer. It brings graphics configuration, live in-game settings, GPU profiling and optimization experiments into one interface.
+VOID is a standalone Windows launcher and experimental Xbox Series X/S translation layer. It brings graphics configuration, live in-game settings, GPU profiling and optimization experiments into one interface.
 
 The goal is to improve **native rendering performance, frame consistency and resource efficiency without sacrificing visual quality**. Frame generation is available separately; it is not a substitute for improving native FPS.
 
@@ -154,7 +154,6 @@ For the complete version history, including internal changes, testing results an
 ## Credits and licensing
 
 - **VOID:** [EhRabz](https://github.com/EhRabz).
-- **Upstream translation layer:** [LarpCeption](https://github.com/larpalpatin/LarpCeption) and its contributors.
 - **Launcher:** Rust, Tauri, TypeScript and Vite.
 - **Third-party technologies:** NVIDIA DLSS/Streamline, AMD FidelityFX, Microsoft Direct3D 12 and SDL, where applicable.
 
