@@ -1,3 +1,9 @@
+## [3.3.3] — F9 system information
+
+- Added build version, selected GPU, CPU model and active output resolution to the detailed F9 performance panel.
+- Compact F9 panel adds the version; existing graphs, statistics and sampling cadence remain unchanged.
+- Windows compilation and in-game layout verification pending.
+
 # VOID 3.3.2 — Frame Pacing & GitHub Updates (2026-12-14)
 
 - Analyzed the two 3.3.1 native captures. Reflex pre-tick sleep off produced roughly 0.5% lower workload-matched frame time, 37.5% lower CPU preparation time and 80% lower reported 95th-percentile frame-to-frame variation across 42 balanced interval equivalents. GPU utilization rose from about 93% to 99%; temperature and graphics clocks remained stable after warm-up. These are single-run comparisons, not pooled per-frame percentiles or proof of reduced input latency.
