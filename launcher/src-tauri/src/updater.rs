@@ -171,7 +171,7 @@ pub(super)fn runtime_available(root:&Path)->bool{
     read.unwrap_or(false)
 }
 #[tauri::command]pub(super)fn runtime_ready(state:State<Launcher>)->bool{runtime_available(&state.root)}
-fn check(root:&Path)->Reply<Value>{
+fn check(root:&Path,launcher:&Path)->Reply<Value>{
     let bootstrap=!runtime_available(root);
     let c=client()?;
     let Some(p)=release(&c)? else{
@@ -180,31 +180,47 @@ fn check(root:&Path)->Reply<Value>{
     };
     let mut available=version(&p.v)?>version(VERSION)?||bootstrap;
     if !available{
-        for(n,i)in &p.files{if !i.matches(&checked(root,n)?)?{available=true;break}}
-        if !available{let payload=Payload::read(&checked(root,"VOID.exe")?,&p.v)?;for(n,b)in payload.entries(){if !same_bytes(&checked(root,n)?,b)?{available=true;break}}}
+        for(n,i)in &p.files{if !i.matches(&destination(root,launcher,n)?)?{available=true;break}}
+        if !available{let payload=Payload::read(launcher,&p.v)?;for(n,b)in payload.entries(){if !same_bytes(&checked(root,n)?,b)?{available=true;break}}}
     }
     Ok(json!({"version":p.v,"commit":p.token,"available":available,"bootstrap":bootstrap}))
 }
 #[derive(Serialize,Deserialize)]struct JournalItem{name:String,existed:bool}
 fn allowed_install(n:&str)->bool{managed(n)||matches!(n,"VOID.exe"|"bin/larp.exe"|"setup/f10.json"|"setup/original/larp.exe")}
-fn rollback(root:&Path,tx:&Path)->Reply<()>{
+fn destination(root:&Path,launcher:&Path,name:&str)->Reply<PathBuf>{
+    if name!="VOID.exe"{return checked(root,name)}
+    if !launcher.is_absolute()||!launcher.extension().is_some_and(|e|e.to_string_lossy().eq_ignore_ascii_case("exe")){return Err("Invalid launcher path".into())}
+    if let Ok(m)=fs::symlink_metadata(launcher){
+        if !m.is_file()||m.file_type().is_symlink(){return Err("Invalid launcher destination".into())}
+        #[cfg(windows)]{use std::os::windows::fs::MetadataExt;if m.file_attributes()&0x400!=0{return Err("Launcher is a reparse point".into())}}
+    }
+    Ok(launcher.to_path_buf())
+}
+// Stage executable replacement on its own volume; runtime files remain in LocalAppData.
+fn replace_launcher(src:&Path,dst:&Path)->Reply<()>{
+    let mut f=tempfile::NamedTempFile::new_in(dst.parent().ok_or("Missing launcher parent")?).map_err(err)?;
+    std::io::copy(&mut fs::File::open(src).map_err(err)?,&mut f).map_err(err)?;
+    f.as_file().sync_all().map_err(err)?;
+    f.persist(dst).map_err(err)?;Ok(())
+}
+fn rollback(root:&Path,launcher:&Path,tx:&Path)->Reply<()>{
     let journal=checked(tx,"journal.json")?;
     if !journal.is_file(){return Ok(())}
     let items:Vec<JournalItem>=serde_json::from_slice(&fs::read(journal).map_err(err)?).map_err(err)?;
     let backup=checked(tx,"backup")?;
     for i in &items{if !allowed_install(&i.name){return Err("Invalid recovery journal".into())}if i.existed&&!checked(&backup,&i.name)?.is_file(){return Err("Missing recovery backup".into())}}
-    for i in items.iter().rev(){let dst=checked(root,&i.name)?;if i.existed{
+    for i in items.iter().rev(){let dst=destination(root,launcher,&i.name)?;if i.existed{
         fs::create_dir_all(dst.parent().ok_or("Missing parent")?).map_err(err)?;
-        fs::copy(checked(&backup,&i.name)?,dst).map_err(err)?;
+        if i.name=="VOID.exe"{replace_launcher(&checked(&backup,&i.name)?,&dst)?;}else{fs::copy(checked(&backup,&i.name)?,dst).map_err(err)?;}
     }else if dst.is_file(){fs::remove_file(dst).map_err(err)?}}
     fs::write(checked(tx,"settled")?,b"rolled back").map_err(err)
 }
-fn install(root:&Path,tx:&Path,names:&[String])->Reply<()>{
+fn install(root:&Path,launcher:&Path,tx:&Path,names:&[String])->Reply<()>{
     let stage=checked(tx,"stage")?;let backup=checked(tx,"backup")?;fs::create_dir_all(&backup).map_err(err)?;
     let mut items=Vec::new();
     for n in names{
         if !allowed_install(n){return Err("Invalid install path".into())}
-        let dst=checked(root,n)?;let src=checked(&stage,n)?;
+        let dst=destination(root,launcher,n)?;let src=checked(&stage,n)?;
         if !src.is_file()||(dst.exists()&&!dst.is_file()){return Err(format!("Invalid destination: {n}"))}
         let existed=dst.is_file();if existed{let b=checked(&backup,n)?;fs::create_dir_all(b.parent().ok_or("Missing parent")?).map_err(err)?;fs::copy(&dst,b).map_err(err)?;}
         items.push(JournalItem{name:n.clone(),existed});
@@ -212,9 +228,9 @@ fn install(root:&Path,tx:&Path,names:&[String])->Reply<()>{
     let journal=checked(tx,"journal.json")?;let mut f=fs::File::create(&journal).map_err(err)?;
     f.write_all(&serde_json::to_vec(&items).map_err(err)?).map_err(err)?;f.sync_all().map_err(err)?;drop(f);
     for i in &items{
-        let result=(||->Reply<()>{let dst=checked(root,&i.name)?;fs::create_dir_all(dst.parent().ok_or("Missing parent")?).map_err(err)?;
-            fs::rename(checked(&stage,&i.name)?,dst).map_err(err)})();
-        if let Err(e)=result{rollback(root,tx)?;return Err(e)}
+        let result=(||->Reply<()>{let dst=destination(root,launcher,&i.name)?;fs::create_dir_all(dst.parent().ok_or("Missing parent")?).map_err(err)?;
+            if i.name=="VOID.exe"{replace_launcher(&checked(&stage,&i.name)?,&dst)}else{fs::rename(checked(&stage,&i.name)?,dst).map_err(err)}})();
+        if let Err(e)=result{rollback(root,launcher,tx)?;return Err(e)}
     }
     fs::write(checked(tx,"settled")?,b"installed").map_err(err)
 }
@@ -251,9 +267,17 @@ fn lock(root:&Path)->Reply<fs::File>{
 }
 #[cfg(not(windows))]fn console_line(s:&str){eprintln!("{s}")}
 fn log(root:&Path,s:&str){console_line(s);if let Ok(p)=checked(root,".void-update/last-update.log"){if let Ok(mut f)=fs::OpenOptions::new().create(true).append(true).open(p){let _=writeln!(f,"{s}");}}}
+#[derive(Serialize,Deserialize)]struct Pending{schema:u32,launcher:PathBuf}
+fn read_pending(root:&Path)->Reply<Pending>{
+    let p:Pending=serde_json::from_slice(&fs::read(checked(root,PENDING)?).map_err(err)?).map_err(err)?;
+    if p.schema!=2{return Err("Unknown pending update format".into())}
+    destination(root,&p.launcher,"VOID.exe")?;Ok(p)
+}
 fn apply(root:&Path,target:&str,token:&str,pid:u32)->Reply<()>{
+    let launcher=read_pending(root)?.launcher;
+    let launcher=launcher.as_path();
     let _lock=lock(root)?;let pending=checked(root,PENDING)?;
-    if fs::read_to_string(&pending).map_err(err)?!="native-v1"{return Err("No native update is pending".into())}
+    if read_pending(root)?.launcher.as_path()!=launcher{return Err("Pending launcher changed".into())}
     let tx=checked(root,TX)?;
     if tx.exists(){return Err("Previous transaction needs recovery".into())}
     let result=(||->Reply<()>{
@@ -263,11 +287,11 @@ fn apply(root:&Path,target:&str,token:&str,pid:u32)->Reply<()>{
         if tx.exists(){return Err("Previous transaction needs recovery".into())}
         let stage=checked(&tx,"stage")?;fs::create_dir_all(&stage).map_err(err)?;
         let mut names=Vec::new();
-        for(n,i)in &p.files{if !i.matches(&checked(root,n)?)?{log(root,&format!("Downloading {n}"));i.download(&c,&checked(&stage,n)?)?;names.push(n.clone())}}
-        let exe=if names.iter().any(|n|n=="VOID.exe"){checked(&stage,"VOID.exe")?}else{checked(root,"VOID.exe")?};
+        for(n,i)in &p.files{if !i.matches(&destination(root,launcher,n)?)?{log(root,&format!("Downloading {n}"));i.download(&c,&checked(&stage,n)?)?;names.push(n.clone())}}
+        let exe=if names.iter().any(|n|n=="VOID.exe"){checked(&stage,"VOID.exe")?}else{launcher.to_path_buf()};
         let payload=Payload::read(&exe,target)?;
         for(n,b)in payload.entries(){if !same_bytes(&checked(root,n)?,b)?{let d=checked(&stage,n)?;fs::create_dir_all(d.parent().ok_or("Missing parent")?).map_err(err)?;fs::write(d,b).map_err(err)?;names.push(n.into())}}
-        names.sort_by_key(|n|n=="VOID.exe");no_running()?;install(root,&tx,&names)?;
+        names.sort_by_key(|n|n=="VOID.exe");no_running()?;install(root,launcher,&tx,&names)?;
         log(root,&format!("VOID {target} installed: {} changed files",names.len()));Ok(())
     })();
     let unsettled=checked(&tx,"journal.json")?.exists()&&!checked(&tx,"settled")?.exists();
@@ -276,22 +300,22 @@ fn apply(root:&Path,target:&str,token:&str,pid:u32)->Reply<()>{
         fs::remove_file(&pending).map_err(err)?;
     }
     result?;
-    Command::new(checked(root,"VOID.exe")?).current_dir(root).spawn().map_err(err)?;Ok(())
+    Command::new(launcher).current_dir(root).spawn().map_err(err)?;Ok(())
 }
-fn recover(root:&Path)->Reply<()>{
+fn recover(root:&Path,launcher:&Path)->Reply<()>{
     let _lock=lock(root)?;no_running()?;
     let p=checked(root,PENDING)?;
-    if fs::read_to_string(&p).map_err(err)?!="native-v1"{return Err("Not a native update; use the previous updater recovery procedure".into())}
+    if read_pending(root)?.launcher.as_path()!=launcher{return Err("Run recovery from the original launcher location".into())}
     let tx=checked(root,TX)?;
-    if tx.exists(){if !checked(&tx,"settled")?.exists(){rollback(root,&tx)?}fs::remove_dir_all(tx).map_err(err)?}
+    if tx.exists(){if !checked(&tx,"settled")?.exists(){rollback(root,launcher,&tx)?}fs::remove_dir_all(tx).map_err(err)?}
     fs::remove_file(p).map_err(err)?;log(root,"Recovery complete.");Ok(())
 }
-#[cfg(windows)]fn message(s:&str){
+#[cfg(windows)]pub(super) fn message(s:&str){
     #[link(name="user32")]unsafe extern "system"{fn MessageBoxW(hwnd:*mut std::ffi::c_void,text:*const u16,caption:*const u16,kind:u32)->i32;}
     let a:Vec<u16>=s.encode_utf16().chain(Some(0)).collect();let b:Vec<u16>="VOID updater".encode_utf16().chain(Some(0)).collect();
     unsafe{MessageBoxW(std::ptr::null_mut(),a.as_ptr(),b.as_ptr(),0x10);}
 }
-#[cfg(not(windows))]fn message(s:&str){eprintln!("{s}")}
+#[cfg(not(windows))]pub(super) fn message(s:&str){eprintln!("{s}")}
 pub(super)fn startup_pending(root:&Path)->bool{
     if checked(root,PENDING).is_ok_and(|p|p.exists()){
         message("VOID update in progress or interrupted. If the updater is no longer running, close all VOID instances and run VOID.exe --void-recover.");
@@ -303,26 +327,27 @@ pub(super)fn startup_pending(root:&Path)->bool{
 pub(super)fn worker_mode()->bool{
     let a:Vec<_>=std::env::args().collect();
     let result=match a.get(1).map(String::as_str){
-        Some("--void-update-worker") if a.len()==6=>{console_open();let root=PathBuf::from(&a[2]);log(&root,"Preparing verified VOID runtime installation...");let r=a[5].parse::<u32>().map_err(err).and_then(|pid|apply(&root,&a[3],&a[4],pid));if let Err(e)=&r{log(&root,e)}r},
-        Some("--void-recover")=>std::env::current_exe().map_err(err).and_then(|p|recover(p.parent().ok_or("No installation folder")?)),
+        Some("--void-update-worker") if a.len()==6=>{console_open();let root=match super::storage::root(){Ok(p) if p==PathBuf::from(&a[2])=>p,_=>{message("Invalid VOID runtime directory");return true}};log(&root,"Preparing verified VOID runtime installation...");let r=a[5].parse::<u32>().map_err(err).and_then(|pid|apply(&root,&a[3],&a[4],pid));if let Err(e)=&r{log(&root,e)}r},
+        Some("--void-recover")=>super::storage::root().and_then(|root|std::env::current_exe().map_err(err).and_then(|p|recover(&root,&p))),
         _=>return false
     };
     if let Err(e)=result{message(&format!("{e}\nSee .void-update/last-update.log. If an update is interrupted, run VOID.exe --void-recover after closing all instances."))}
     true
 }
 #[tauri::command]pub(super)async fn update_check(state:State<'_,Launcher>)->Reply<Value>{
-    let root=state.root.clone();tauri::async_runtime::spawn_blocking(move||check(&root)).await.map_err(err)?
+    let root=state.root.clone();let exe=std::env::current_exe().map_err(err)?;tauri::async_runtime::spawn_blocking(move||check(&root,&exe)).await.map_err(err)?
 }
 #[tauri::command]pub(super)fn update_install(app:AppHandle,state:State<Launcher>,version:String,commit:String)->Reply<()>{
     let mut child=state.child.lock().map_err(err)?;
     if let Some(p)=child.as_mut(){if p.try_wait().map_err(err)?.is_none(){return Err("Stop the game before updating".into())}}
     if !hex(&commit,40)||self::version(&version)?<self::version(VERSION)?{return Err("Invalid update target".into())}
     let root=&state.root;let area=checked(root,".void-update")?;fs::create_dir_all(&area).map_err(err)?;
+    let launcher=std::env::current_exe().map_err(err)?;let record=serde_json::to_vec(&Pending{schema:2,launcher:launcher.clone()}).map_err(err)?;
     let pending=checked(root,PENDING)?;let mut f=fs::OpenOptions::new().create_new(true).write(true).open(&pending).map_err(|_|"Another update is pending".to_owned())?;
-    if let Err(e)=f.write_all(b"native-v1").and_then(|_|f.sync_all()){drop(f);let _=fs::remove_file(&pending);return Err(err(e))}drop(f);
+    if let Err(e)=f.write_all(&record).and_then(|_|f.sync_all()){drop(f);let _=fs::remove_file(&pending);return Err(err(e))}drop(f);
     let result=(||->Reply<()>{
         let worker=checked(root,".void-update/void-update-worker.exe")?;
-        fs::copy(std::env::current_exe().map_err(err)?,&worker).map_err(err)?;
+        fs::copy(&launcher,&worker).map_err(err)?;
         Command::new(worker).arg("--void-update-worker").arg(root).arg(&version).arg(&commit).arg(std::process::id().to_string()).current_dir(root).spawn().map_err(err)?;
         Ok(())
     })();

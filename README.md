@@ -173,3 +173,7 @@ Built to push the translation layer further.
 Download **VOID.exe** from GitHub Releases into a writable folder and open it. Select **Install runtime** on first run. The native updater checks the stable release and downloads verified DLLs, shaders and other runtime dependencies. The compiled patched engine and original backup are packed into VOID.exe by the developer build; end users do not need Python, Rust, update.json or a source checkout to install or update. The game itself is not included. Optional developer/Forge analysis scripts may still require Python.
 
 For maintainers: run the normal `Build VOID.cmd` before publishing. It builds/verifies the engine first and packages it into the launcher. Upload only the resulting root VOID.exe to a matching stable release tag. Do not upload the bare Cargo executable. If interrupted, close all VOID instances and run `VOID.exe --void-recover`. Native update progress is logged in `.void-update/last-update.log`.
+
+### Runtime storage (3.3.5)
+
+All launcher-generated runtime folders live under `%LOCALAPPDATA%\VOID`: engine/DLLs/shaders, cache, saves, launcher settings and WebView data, Forge data, logs, and update staging/recovery. `VOID.exe` remains wherever you put it and is replaced in place by the updater. Existing adjacent user data is copied once without replacing existing files; originals and previous upstream shader caches are left intact. Developer source/build trees remain in the checkout. A new runtime installation is required before playing if the matching engine is not yet installed locally.

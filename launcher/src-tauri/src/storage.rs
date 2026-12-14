@@ -1,0 +1,69 @@
+//! User-scoped runtime directory. The launcher executable is independent.
+use super::{err, Reply};
+use std::{fs, path::{Path, PathBuf}, io::Write};
+
+pub(super) fn root() -> Reply<PathBuf> {
+    let local=std::env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA is missing")?;
+    let path=PathBuf::from(local).join("VOID");
+    if !path.is_absolute(){return Err("LOCALAPPDATA must be absolute".into())}
+    fs::create_dir_all(&path).map_err(err)?;
+    let m=fs::symlink_metadata(&path).map_err(err)?;
+    if reparse(&m)||!m.is_dir(){return Err("VOID data directory must not be a reparse point".into())}
+    Ok(path)
+}
+fn reparse(m:&fs::Metadata)->bool{
+    if m.file_type().is_symlink(){return true}
+    #[cfg(windows)]{use std::os::windows::fs::MetadataExt;if m.file_attributes()&0x400!=0{return true}}
+    false
+}
+// Copy only missing files; never follow links or replace newer local data.
+fn copy_missing(src:&Path,dst:&Path)->Reply<()>{
+    let m=match fs::symlink_metadata(src){Ok(m)=>m,Err(e) if e.kind()==std::io::ErrorKind::NotFound=>return Ok(()),Err(e)=>return Err(err(e))};
+    if reparse(&m){return Ok(())}
+    match fs::symlink_metadata(dst){
+        Ok(d) if reparse(&d)=>return Ok(()),
+        Ok(d) if !d.is_dir()||!m.is_dir()=>return Ok(()),
+        Ok(_)=>{},
+        Err(e) if e.kind()==std::io::ErrorKind::NotFound=>{},
+        Err(e)=>return Err(err(e))
+    }
+    if m.is_dir(){
+        fs::create_dir_all(dst).map_err(err)?;
+        for entry in fs::read_dir(src).map_err(err)?{let entry=entry.map_err(err)?;copy_missing(&entry.path(),&dst.join(entry.file_name()))?;}
+    }else if m.is_file(){
+        let parent=dst.parent().ok_or("Missing migration parent")?;
+        fs::create_dir_all(parent).map_err(err)?;
+        let mut temp=tempfile::NamedTempFile::new_in(parent).map_err(err)?;
+        std::io::copy(&mut fs::File::open(src).map_err(err)?,&mut temp).map_err(err)?;
+        temp.flush().map_err(err)?;
+        match temp.persist_noclobber(dst){Ok(_)=>{},Err(e) if e.error.kind()==std::io::ErrorKind::AlreadyExists=>{},Err(e)=>return Err(err(e))}
+    }
+    Ok(())
+}
+pub(super) fn migrate(old:&Path,new:&Path)->Reply<()>{
+    if fs::canonicalize(old).map_err(err)?==fs::canonicalize(new).map_err(err)?{return Ok(())}
+    // Only migrate a real legacy installation, not arbitrary Downloads/Desktop folders.
+    if !old.join("launcher/settings.json").is_file()&&!old.join("bin/larp.exe").is_file(){return Ok(())}
+    let marker=new.join(".legacy-imported");
+    if marker.exists(){return Ok(())}
+    // Check parent directories before copying individual files.
+    let old_launcher=old.join("launcher");let new_launcher=new.join("launcher");
+    if !fs::symlink_metadata(&old_launcher).is_ok_and(|m|reparse(&m))&&!fs::symlink_metadata(&new_launcher).is_ok_and(|m|reparse(&m)){
+        for name in ["settings.json","launch.ini"]{copy_missing(&old_launcher.join(name),&new_launcher.join(name))?;}
+    }
+    for name in ["game-dir.txt","data","logs","forge","mfg"]{copy_missing(&old.join(name),&new.join(name))?;}
+    fs::write(marker,b"Legacy user data copied; original files retained.").map_err(err)
+}
+#[cfg(test)]mod tests{
+    use super::*;
+    #[test]fn migration_does_not_overwrite(){
+        let a=tempfile::tempdir().unwrap();let b=tempfile::tempdir().unwrap();
+        fs::create_dir_all(a.path().join("launcher")).unwrap();fs::write(a.path().join("launcher/settings.json"),b"old").unwrap();
+        fs::create_dir_all(a.path().join("data")).unwrap();fs::write(a.path().join("data/save"),b"save").unwrap();
+        fs::create_dir_all(b.path().join("launcher")).unwrap();fs::write(b.path().join("launcher/settings.json"),b"new").unwrap();
+        migrate(a.path(),b.path()).unwrap();
+        assert_eq!(fs::read(b.path().join("launcher/settings.json")).unwrap(),b"new");
+        assert_eq!(fs::read(b.path().join("data/save")).unwrap(),b"save");
+        assert!(a.path().join("data/save").exists());
+    }
+}
