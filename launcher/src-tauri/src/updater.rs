@@ -1,4 +1,4 @@
-//! GitHub update check and detached source-build installer.
+//! GitHub update check and detached binary installer.
 use super::{err, Launcher, Reply};
 use std::{fs, path::Path, process::{Command, Stdio}};
 use tauri::{AppHandle, State};
@@ -10,7 +10,7 @@ fn python(root: &Path, args: &[&str], detached: bool) -> Reply<Option<serde_json
         cmd.arg(root.join("setup/update.py")).args(args).current_dir(root);
         #[cfg(windows)] { use std::os::windows::process::CommandExt; cmd.creation_flags(if detached { 0x00000010 } else { 0x08000000 }); }
         if detached {
-            // New console remains open during compilation; worker waits for this launcher to exit.
+            // New console remains open during installation; worker waits for this launcher to exit.
             match cmd.spawn() { Ok(_) => return Ok(None), Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue, Err(e) => return Err(err(e)) }
         } else {
             cmd.stdin(Stdio::null());
@@ -22,7 +22,7 @@ fn python(root: &Path, args: &[&str], detached: bool) -> Reply<Option<serde_json
             }
         }
     }
-    Err("Python 3 is required for source updates. Install the VOID build prerequisites.".into())
+    Err("Python 3.10 or newer is required for the binary updater.".into())
 }
 #[tauri::command]
 pub(super) async fn update_check(state: State<'_, Launcher>) -> Reply<serde_json::Value> {
