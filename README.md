@@ -23,7 +23,7 @@ VOID is a standalone Windows launcher and experimental Xbox Series X/S translati
 
 The goal is to improve **native rendering performance, frame consistency and resource efficiency without sacrificing visual quality**. Frame generation is available separately; it is not a substitute for improving native FPS.
 
-VOID is under active development. Experimental features are evaluated against the stock engine before being considered for regular gameplay.
+VOID is under active development. Experimental features are evaluated against the stock engine before being considered for regular gameplay. I use a #.#.# version number where #1 is a major build change, #2 is an optimization , and #3 is small fixes / additions ( usually UI )
 
 ## Features
 
