@@ -1,0 +1,81 @@
+@echo off
+setlocal
+cd /d "%~dp0"
+if /i "%~1"=="original" goto original
+if /i "%~1"=="forge" goto forge
+if /i "%~1"=="reuse" goto reuse
+where node >nul 2>nul || (echo Node.js is required. & goto fail)
+where cargo >nul 2>nul || (echo Rust with the Windows MSVC toolchain is required. & goto fail)
+where pnpm >nul 2>nul || (echo pnpm is required. Install with npm install -g pnpm. & goto fail)
+if not exist "%~dp0bin\larp.exe" (echo VOID files are missing. Extract the complete ZIP. & goto fail)
+where py >nul 2>nul
+if errorlevel 1 (
+    where python >nul 2>nul || (echo Python 3.10 or newer is required. & goto fail)
+    set "PYTHON_CMD=python"
+) else (
+    set "PYTHON_CMD=py -3"
+)
+%PYTHON_CMD% -c "import sys; sys.exit(0 if sys.version_info >= (3,10) else 1)"
+if errorlevel 1 (echo Python 3.10 or newer is required. & goto fail)
+set "RUSTFLAGS="
+set "CARGO_ENCODED_RUSTFLAGS="
+set "CARGO_TARGET_DIR=%~dp0launcher\target"
+pushd "%~dp0launcher"
+call pnpm install --frozen-lockfile
+if errorlevel 1 (popd & goto fail)
+call pnpm build
+if errorlevel 1 (popd & goto fail)
+pushd src-tauri
+rem Force only the launcher package to rebuild its Windows icon resources.
+cargo clean -p void-launcher --release
+if errorlevel 1 (popd & popd & goto fail)
+cargo build --release --locked
+if errorlevel 1 (popd & popd & goto fail)
+popd
+popd
+copy /y "%CARGO_TARGET_DIR%\release\void-launcher.exe" "%~dp0VOID.exe" >nul
+if errorlevel 1 goto fail
+if /i "%~1"=="launcher" goto shortcut
+echo Building VOID F10 and live upscaling...
+%PYTHON_CMD% "%~dp0setup\f10.py"
+if errorlevel 1 goto fail
+:shortcut
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0setup\shortcut.ps1"
+if errorlevel 1 echo Desktop shortcut could not be created. Open VOID.exe directly.
+echo Build complete. Open VOID.exe.
+pause
+exit /b 0
+:forge
+where py >nul 2>nul
+if errorlevel 1 (
+    python "%~dp0setup\forge_variant.py" %2 %3 %4
+) else (
+    py -3 "%~dp0setup\forge_variant.py" %2 %3 %4
+)
+set "RESULT=%ERRORLEVEL%"
+pause
+exit /b %RESULT%
+:reuse
+where py >nul 2>nul
+if errorlevel 1 (
+    python "%~dp0setup\reuse_engine.py" "%~2"
+) else (
+    py -3 "%~dp0setup\reuse_engine.py" "%~2"
+)
+set "RESULT=%ERRORLEVEL%"
+pause
+exit /b %RESULT%
+:original
+where py >nul 2>nul
+if errorlevel 1 (
+    python "%~dp0setup\f10.py" restore
+) else (
+    py -3 "%~dp0setup\f10.py" restore
+)
+set "RESULT=%ERRORLEVEL%"
+pause
+exit /b %RESULT%
+:fail
+echo VOID build failed. Any successfully built launcher and original runtime are retained.
+pause
+exit /b 1

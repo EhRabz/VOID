@@ -1,0 +1,332 @@
+from pathlib import Path
+import hashlib, json, os, re, shutil, subprocess, sys, urllib.request, zipfile
+
+ROOT = Path(__file__).resolve().parent.parent
+BIN = ROOT / 'bin' / 'larp.exe'
+BACKUP = ROOT / 'setup' / 'original' / 'larp.exe'
+MARKER = ROOT / 'setup' / 'f10.json'
+WORK = ROOT / 'setup' / 'f10-build'
+COMMIT = 'a52133514dc98c47967c915f0180b2de70d8b831'
+ORIGINAL = '707489256d31344c0f3e9d31e070d7f6362219eb52a646494078483cd64a155b'
+LOOK = 'crates/larp-hle/src/settings/look.rs'
+MENU = 'crates/larp-hle/src/settings/menu.rs'
+DLSS = 'crates/larp-gpu/src/dlss.rs'
+MOUSE = 'crates/larp-hle/src/modules/gameinput/mouse.rs'
+SETTINGS = 'crates/larp-hle/src/settings.rs'
+LIFECYCLE = 'crates/larp-hle/src/modules/lifecycle.rs'
+CARDZONES = 'crates/larp-gpu/src/cardzones.rs'
+MIPS = 'crates/larp-gpu/src/mips.rs'
+HOST = 'crates/larp-gpu/src/host.rs'
+HASHES = {HOST:'a543e0c84b7fc81f1d3c91cfc1ada28e458672fd', MIPS:'999ec4634fc3adae75d437a65c11f5c5f9d8119f', CARDZONES:'9221835fc974a6cc8ac1ebfd6af30fdcb128f59c', LOOK:'8a9db65c5bf1afec6dcd70e800f9678b6707d3fa', MENU:'4e41c3f47cf60a2375c5d4d864785367836a66b1', DLSS:'2556fcefa90c47a23ad225e12c02e4dfdced299b', MOUSE:'92a27a16ce657a5d870502d3f154aa87f3a304a2', SETTINGS:'82cbe9fa25e863edb012f98211174a8d671d004d', LIFECYCLE:'32ab5612b497c01bcd547bc60297582a1820dba9'}
+
+def sha(p): return hashlib.sha256(p.read_bytes()).hexdigest()
+def blob(b): return hashlib.sha1(b'blob '+str(len(b)).encode()+b'\0'+b).hexdigest()
+def swap(s, a, b):
+    if s.count(a) != 1: raise RuntimeError('Unexpected source anchor: '+a[:100])
+    return s.replace(a,b,1)
+
+
+def skin(s):
+    # Only the existing paint/view functions and constants; no settings or input changes.
+    palette = {'PLUM_TL':'(0x08, 0x08, 0x08)', 'PLUM_BL':'(0x00, 0x00, 0x00)', 'PLUM_TR':'(0x08, 0x08, 0x08)', 'PLUM_BR':'(0x00, 0x00, 0x00)', 'WHITE':'(0xF5, 0xF5, 0xF5)', 'IVORY':'(0x65, 0xFF, 0x35)', 'LILAC':'(0x65, 0xFF, 0x35)', 'INK':'(0x00, 0x00, 0x00)', 'PINK':'(0x65, 0xFF, 0x35)', 'DIM':'(0x85, 0x85, 0x85)'}
+    for k,v in palette.items():
+        s,n = re.subn(r'(const '+k+r': Rgb = )\([^;]+\);',lambda m:m[1]+v+';',s)
+        if n != 1: raise RuntimeError('Unexpected palette '+k)
+    s=swap(s,'title: t("look.title").to_owned(),','title: "VOID  /  SETTINGS".to_owned(),')
+    s=swap(s,'const TITLE_FACE: &str = "Bahnschrift SemiBold Condensed";', 'const TITLE_FACE: &str = "Segoe UI Semibold";')
+    s=swap(s,'const HEAD_FACE: &str = "Bahnschrift SemiBold Condensed";', 'const HEAD_FACE: &str = "Segoe UI Semibold";')
+    s=swap(s,'const BODY_FACE: &str = "Verdana";', 'const BODY_FACE: &str = "Segoe UI";')
+    # Tabs: flat dark tabs, green active tab. Keep existing scroll and hit geometry.
+    s=swap(s,'(geo.s(15.0), geo.s(6.0), geo.s(6.0), geo.s(56.0))','(geo.s(15.0), geo.s(6.0), geo.s(0.0), geo.s(56.0))')
+    s=swap(s,'WHITE, if active { 1.0 } else { 0.16 }, !active, |px, py|', 'if active { PINK } else { (0x1D, 0x1D, 0x1D) }, 1.0, true, |px, py|')
+    # Dark settings rows with green selection border, as in the launcher.
+    s=swap(s,'''                let ink = if picked { INK } else if *dim { DIM } else { WHITE };
+                if picked {
+                    c.gradient(geo.x(lx0), geo.y(y0 + 2.0), geo.x(lx1), geo.y(y1 - 2.0), IVORY, LILAC);
+                } else {
+                    c.rect(geo.x(lx0), geo.y(y1) - line_t, geo.x(950.0), geo.y(y1), WHITE, 0.18, false);
+                }''','''                let ink = if *dim { DIM } else { WHITE };
+                let fill = if picked { (0x1D, 0x1D, 0x1D) } else { (0x11, 0x11, 0x11) };
+                let edge = if picked { PINK } else { (0x29, 0x29, 0x29) };
+                c.rect(geo.x(lx0), geo.y(y0 + 3.0), geo.x(lx1), geo.y(y1 - 3.0), fill, 1.0, true);
+                c.outline(geo.x(lx0), geo.y(y0 + 3.0), geo.x(lx1), geo.y(y1 - 3.0), line_t, edge, 1.0);
+                if picked {
+                    c.rect(geo.x(lx0), geo.y(y0 + 3.0), geo.x(lx0 + 4.0), geo.y(y1 - 3.0), PINK, 1.0, true);
+                }''')
+    s=swap(s,'let ink = if picked { INK } else if dim { DIM } else { WHITE };','let ink = if dim { DIM } else { WHITE };')
+    s=swap(s,'let track = if on { PINK } else if picked { (0xB9, 0xA6, 0xBE) } else { (0x8F, 0x7B, 0x96) };','let track = if dim { (0x29, 0x29, 0x29) } else if on { PINK } else if picked { (0x48, 0x48, 0x48) } else { (0x29, 0x29, 0x29) };')
+    s=swap(s,'c.disc(cx, mid, r, IVORY);','c.disc(cx, mid, r, if on && !dim { INK } else { WHITE });')
+    # Dropdown/selector field: retain the original arrows and choice counts.
+    s=swap(s,'            let left = geo.x(arrow_right - 36.0);','''            let field_left = geo.x(570.0).max(label_end + geo.s(12.0)).min(geo.x(850.0));
+            c.rect(field_left, mid - geo.s(22.0), geo.x(948.0), mid + geo.s(22.0), (0x08, 0x08, 0x08), 1.0, true);
+            c.outline(field_left, mid - geo.s(22.0), geo.x(948.0), mid + geo.s(22.0), geo.s(1.0).max(1.0), if picked { PINK } else { (0x48, 0x48, 0x48) }, 1.0);
+            let left = geo.x(arrow_right - 36.0);''')
+    s=swap(s,'let room = (end - label_end - geo.s(40.0)).max(geo.s(200.0));','let room = (end - field_left - geo.s(10.0)).max(0.0);')
+    s=swap(s,'c.fitted(label, label_font, geo.s(520.0))','c.fitted(label, label_font, geo.s(490.0))')
+    # Help surface and reset modal use the same launcher palette.
+    s=swap(s,'    let mut hy = top;','''    c.rect(geo.x(hx0 - 25.0), geo.y(top - 16.0), geo.x(hx1 + 18.0), geo.y(1000.0), (0x11, 0x11, 0x11), 1.0, true);
+    c.outline(geo.x(hx0 - 25.0), geo.y(top - 16.0), geo.x(hx1 + 18.0), geo.y(1000.0), line_t, (0x29, 0x29, 0x29), 1.0);
+    let mut hy = top;''')
+    s=swap(s,'            c.text(geo.x(hx0 + 26.0), geo.y(hy), o, if *current { help_strong } else { help_font }, if *current { IVORY } else { WHITE });','''            let font = if *current { help_strong } else { help_font };
+            let shown = c.fitted(o, font, geo.s(hx1 - hx0 - 30.0));
+            c.text(geo.x(hx0 + 26.0), geo.y(hy), &shown, font, if *current { IVORY } else { WHITE });''')
+    s=s.replace('(0x72, 0x3A, 0x60)', '(0x08, 0x08, 0x08)')
+    return s
+
+def batch_only(s):
+    # Preserve the original painter, input hooks and non-menu game logic.
+    s=swap(s,'    Opt(usize),','    Batch(usize),\n    Opt(usize),')
+    def replace_between(text, start, end, replacement):
+        a=text.index(start); b=text.index(end,a)
+        return text[:a]+replacement+'\n\n'+text[b:]
+    s=replace_between(s,'fn tabs(s: &State) -> Vec<Tab> {','fn rows(tab: &Tab)',(ROOT/'setup'/'f10_batch.rs').read_text(encoding='utf-8'))
+    s=replace_between(s,'fn values_of(s: &State, item: &Item)', "/// A row's control at the right of the list.", (ROOT/'setup'/'f10_actions.rs').read_text(encoding='utf-8'))
+    s=replace_between(s,'fn view(s: &State) -> View {','fn opt_of<', (ROOT/'setup'/'f10_view.rs').read_text(encoding='utf-8'))
+    # Row labels now carry a description and application status.
+    s=swap(s,'Row { label: String, value: String, values: Vec<String>, control: Control, dim: bool, pending: bool },','Row { label: String, description: String, value: String, values: Vec<String>, control: Control, dim: bool, pending: bool },')
+    s=swap(s,'Line::Row { label, value, values, control, dim, pending }','Line::Row { label, description, value, values, control, dim, pending }')
+    s=swap(s,'c.text(geo.x(lx0 + 16.0), mid, &label, label_font, ink);','c.text(geo.x(lx0 + 16.0), mid - geo.s(15.0), &label, label_font, ink);\n                let small = (BODY_FACE, geo.px(17.0), 400);\n                let detail = c.fitted(description, small, geo.s(510.0));\n                c.text(geo.x(lx0 + 16.0), mid + geo.s(15.0), &detail, small, DIM);')
+    s=swap(s,'label: label.into(),\n            value: "b".into(),','label: label.into(),\n            description: "Example".into(),\n            value: "b".into(),')
+    return s
+
+def dlss_live(s):
+    # Preset selection is an atomic request. Reuse existing dispatch/feature lifetime.
+    s=swap(s,'fn preset_name(preset: u32) -> String {',"""static VOID_PRESET_REQUEST: AtomicU32 = AtomicU32::new(0);
+static VOID_PRESET_ACTIVE: AtomicU32 = AtomicU32::new(0);
+fn void_preset(ngx: &Ngx) -> u32 {
+    let p = VOID_PRESET_REQUEST.load(Relaxed);
+    if p == 0 { ngx.preset } else { p }
+}
+pub fn void_live_preset(p: u32) -> bool {
+    if NGX.get().is_none() || upscaler() != DLSS || !(10..=13).contains(&p) { return false; }
+    VOID_PRESET_REQUEST.store(p, Relaxed);
+    true
+}
+pub fn void_active_preset() -> Option<String> {
+    let p = VOID_PRESET_ACTIVE.load(Relaxed);
+    (p != 0).then(|| preset_name(p))
+}
+pub fn void_live_scale(scale: f64) -> bool {
+    if !live() || !wanted() || upscaler() == OWN { return false; }
+    ask_scale(scale); true
+}
+pub fn void_live_upscaler(which: &str) -> bool {
+    let u = match which { "dlss" => DLSS, "fsr" => FSR, "off" => OWN, _ => return false };
+    if !live() || !wanted() || !ready(u) { return false; }
+    ask_upscaler(Some(u)); true
+}
+pub fn void_upscaler() -> Option<&'static str> {
+    match upscaler() { DLSS => Some("dlss"), FSR => Some("fsr"), OWN => Some("off"), _ => None }
+}
+pub fn void_scale() -> Option<f32> {
+    let t = TAKEN.load(Relaxed); if t == NOT_TAKEN { None } else { Some(f32::from_bits(t as u32)) }
+}
+pub fn void_can_live() -> bool { live() && wanted() }
+pub fn void_can_preset() -> bool { NGX.get().is_some() && upscaler() == DLSS }
+fn preset_name(preset: u32) -> String {""")
+    s=swap(s,'    history: History,\n    /// Render and output size','    history: History,\n    void_preset: u32,\n    /// Render and output size')
+    s=swap(s,'refused: Mutex<Option<([u32; 2], [u32; 2], bool)>>','refused: Mutex<Option<([u32; 2], [u32; 2], bool, u32)>>')
+    s=swap(s,'    auto_exposure: bool,\n) -> Option<Feature>', '    auto_exposure: bool,\n    selected_preset: u32,\n) -> Option<Feature>')
+    s=swap(s,'map.set_u32(hint, ngx.preset);','map.set_u32(hint, selected_preset);')
+    s=swap(s,'preset = preset_name(ngx.preset),','preset = preset_name(selected_preset),')
+    s=swap(s,'        history: History::default(),\n        render,','        history: History::default(),\n        void_preset: selected_preset,\n        render,')
+    s=swap(s,'            let fits = slot.as_ref().is_some_and(|f| {','            let selected_preset = void_preset(ngx);\n            let size_fits = slot.as_ref().is_some_and(|f| {')
+    s=swap(s,'            let asked = (wanted_render, upscale, auto_exposure);','            let fits = size_fits && slot.as_ref().is_some_and(|f| f.void_preset == selected_preset);\n            let asked = (wanted_render, upscale, auto_exposure, selected_preset);')
+    s=swap(s,'            } else if *refused == Some(asked) {\n                (None, slot.take())','            } else if *refused == Some(asked) {\n                if size_fits { (slot.clone(), None) } else { (None, slot.take()) }')
+    s=swap(s,'make_feature(ngx, ctx, raw, wanted_render, upscale, auto_exposure)','make_feature(ngx, ctx, raw, wanted_render, upscale, auto_exposure, selected_preset)')
+    s=swap(s,'                let feature = made.map(Arc::new);\n                let old = std::mem::replace(&mut *slot, feature.clone());\n                (feature, old)',"""                let feature = made.map(Arc::new);
+                if feature.is_none() && size_fits {
+                    tracing::warn!("VOID: requested DLSS preset failed; retaining the previous feature");
+                    (slot.clone(), None)
+                } else {
+                    let old = std::mem::replace(&mut *slot, feature.clone());
+                    (feature, old)
+                }""")
+    s=swap(s,'        crate::cardzones::own(list, "layer: upscaler (DLSS)");','        VOID_PRESET_ACTIVE.store(feature.void_preset, Relaxed);\n        crate::cardzones::own(list, "layer: upscaler (DLSS)");')
+    return s
+
+def menu_only(s):
+    s=swap(s,'value(s, "style").as_deref() != Some("new")','false')
+    s=swap(s, '    if !classic(s) && super::look::show(s) {\n        return;\n    }\n    show_classic(s);', '    if !super::look::show(s) {\n        overlay::hide();\n        println!("VOID F10: overlay unavailable; press Escape to close.");\n    }')
+    return s
+
+
+def mouse_look(s):
+    # Paint-time hit regions use the actual measured tab/row/option/foot geometry.
+    # A generation stamp prevents an obsolete render callback from publishing stale regions.
+    s=swap(s,'// ---------------------------------------------------------------- painting', (ROOT/'setup'/'f10_mouse.rs').read_text(encoding='utf-8')+'\n// ---------------------------------------------------------------- painting')
+    s=swap(s,'    larp_gpu::overlay::show_painted(Arc::new(move |w, h| paint(&v, w, h)));','    let generation=clear_mouse_hits();\n    larp_gpu::overlay::show_painted(Arc::new(move |w, h| paint_interactive(&v, w, h, Some(generation))));')
+    s=swap(s,'fn paint(v: &View, w: u32, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {','''fn paint(v: &View, w: u32, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
+    paint_interactive(v,w,h,None)
+}
+fn paint_interactive(v: &View, w:u32,h:u32,generation:Option<u64>) -> Option<(u32,u32,Vec<[u8;4]>)> {
+    let mut hits:Vec<HitRect>=Vec::new();''')
+    s=swap(s,'        let active = i == v.tab;','        add_hit(&mut hits,w,h,x0.max(room0),ty0,x1.min(room1),ty1,MouseHit::Tab(i));\n        let active = i == v.tab;')
+    s=swap(s,'                let picked = i == v.picked;','''                let row=counter.1-1;
+                let a=geo.x(lx0);let b=geo.x(lx1);let ytop=geo.y(y0);let ybottom=geo.y(y1);
+                let field=geo.x(570.0);
+                add_hit(&mut hits,w,h,a,ytop,field,ybottom,MouseHit::Row(v.tab,row,0));
+                if matches!(control,Control::Switch(_)) {
+                    add_hit(&mut hits,w,h,field,ytop,b,ybottom,MouseHit::Row(v.tab,row,CONFIRM));
+                } else {
+                    add_hit(&mut hits,w,h,field,ytop,geo.x(870.0),ybottom,MouseHit::Row(v.tab,row,CONFIRM));
+                    add_hit(&mut hits,w,h,geo.x(870.0),ytop,geo.x(907.0),ybottom,MouseHit::Row(v.tab,row,LEFT));
+                    add_hit(&mut hits,w,h,geo.x(907.0),ytop,b,ybottom,MouseHit::Row(v.tab,row,RIGHT));
+                }
+                let picked = i == v.picked;''')
+    s=swap(s,'            if v.choosing == Some(n) {','            add_hit(&mut hits,w,h,geo.x(hx0),geo.y(hy-19.0),geo.x(hx1),geo.y(hy+19.0),MouseHit::Option(n));\n            if v.choosing == Some(n) {')
+    s=swap(s,'        right = foot_button(&mut c, geo, right, foot_mid, word, *key, v.pad, foot_px);','''        let old_right=right;
+        right = foot_button(&mut c, geo, right, foot_mid, word, *key, v.pad, foot_px);
+        let action=match *key {'Y'=>RESET_ALL,'X'=>RESET,'T'=>NEXT_PAGE,'A'=>CONFIRM,_=>BACK};
+        add_hit(&mut hits,w,h,right,foot_mid-geo.s(24.0),old_right,foot_mid+geo.s(24.0),MouseHit::Action(action));''')
+    s=swap(s,'    if v.ask_reset {\n        c.rect(0.0, 0.0, w as f32, h as f32,','    if v.ask_reset {\n        hits.clear();\n        c.rect(0.0, 0.0, w as f32, h as f32,')
+    s=swap(s,"        right = foot_button(&mut c, geo, right, foot_mid, &v.words.no, 'B', v.pad, foot_px);\n        right -= geo.s(36.0);\n        foot_button(&mut c, geo, right, foot_mid, &v.words.yes, 'A', v.pad, foot_px);",'''        let no_right=right;
+        right = foot_button(&mut c, geo, right, foot_mid, &v.words.no, 'B', v.pad, foot_px);
+        add_hit(&mut hits,w,h,right,foot_mid-geo.s(24.0),no_right,foot_mid+geo.s(24.0),MouseHit::Action(BACK));
+        right -= geo.s(36.0);
+        let yes_left=foot_button(&mut c, geo, right, foot_mid, &v.words.yes, 'A', v.pad, foot_px);
+        add_hit(&mut hits,w,h,yes_left,foot_mid-geo.s(24.0),right,foot_mid+geo.s(24.0),MouseHit::Action(CONFIRM));''')
+    s=swap(s,'    Some((w, h, c.finish()))','    if let Some(generation)=generation { let mut m=mouse_hits();if m.generation==generation {m.rects=hits;} }\n    Some((w, h, c.finish()))')
+    return s
+
+def mouse_menu(s):
+    s=swap(s,'    if pressed & FIRST_PERSON != 0','    if !s.menu.open && pressed & TOGGLE == 0 && pressed & FIRST_PERSON != 0')
+    s=swap(s,'    if act != 0 {\n        act_on(s, act);\n        if s.menu.open {\n            show(s);\n        }\n    }\n    true','''    if act != 0 {
+        act_on(s, act);
+        if s.menu.open { show(s); }
+    } else if super::look::take_mouse_action(s) && s.menu.open {
+        show(s);
+    }
+    true''')
+    s=swap(s,'    s.menu.open = false;\n    s.menu.look.choosing = None;', '    s.menu.open = false;\n    super::look::close_mouse(s);\n    s.menu.look.choosing = None;')
+    return s
+
+def mouse_window(s):
+    s=swap(s,'#[cfg(windows)]\npub fn handle_window_message(', (ROOT/'setup'/'f10_mouse_window.rs').read_text(encoding='utf-8')+'\n#[cfg(windows)]\npub fn handle_window_message(')
+    s=swap(s,'    use windows_sys::Win32::UI::WindowsAndMessaging as wm;\n\n    if !mnk_enabled() {','    use windows_sys::Win32::UI::WindowsAndMessaging as wm;\n\n    if void_menu_mouse(hwnd,message,wparam,lparam) {return true;}\n    if !mnk_enabled() {')
+    s=swap(s,'    if !CAPTURED.load(Ordering::Acquire) {\n        return;\n    }\n    let mut raw = std::mem::MaybeUninit::<RAWINPUT>::zeroed();','    if crate::settings::is_open() || !CAPTURED.load(Ordering::Acquire) {\n        return;\n    }\n    let mut raw = std::mem::MaybeUninit::<RAWINPUT>::zeroed();')
+    return s
+
+def mouse_exports(s):
+    return swap(s,'mod look;','mod look;\npub(crate) use look::{void_mouse_click,void_mouse_wheel,void_mouse_back};')
+
+def mouse_lifecycle(s):
+    # Do not let Alt+Enter change the game's display while the overlay owns input.
+    return swap(s,'    if larp_gpu::alt_enter(hwnd, message, wparam, lparam) {','    if !crate::settings::is_open() && larp_gpu::alt_enter(hwnd, message, wparam, lparam) {')
+
+def forge_timing(s):
+    s=swap(s,'const PROBE_EVERY: u64 = 8;', 'fn probe_every() -> u64 {\n    static RATE: OnceLock<u64> = OnceLock::new();\n    *RATE.get_or_init(|| match std::env::var("VOID_FORGE_PROBES").ok().as_deref() {\n        Some("64") => 64,\n        _ => 8,\n    })\n}')
+    s=swap(s,'% PROBE_EVERY == 0','% probe_every() == 0')
+    s=swap(s,'(read.ticks, read.stretches) = (read.ticks * PROBE_EVERY, read.stretches * PROBE_EVERY);','let probe_rate = probe_every();\n        (read.ticks, read.stretches) = (read.ticks * probe_rate, read.stretches * probe_rate);')
+    s=swap(s,'by one in {PROBE_EVERY} measured','by one in {probe_rate} measured')
+    return s
+
+def restore():
+    if not BACKUP.is_file() or sha(BACKUP) != ORIGINAL: raise RuntimeError('Verified original backup not found.')
+    tmp=BIN.with_suffix('.restore'); shutil.copy2(BACKUP,tmp); os.replace(tmp,BIN)
+    MARKER.unlink(missing_ok=True)
+    print('Original VOID runtime restored.')
+
+def recall_audit(s):
+    s=swap(s, 'pub(crate) fn take() -> Vec<Op> {\n    std::mem::take(&mut *OPS.lock().unwrap_or_else(|e| e.into_inner()))\n}', 'pub(crate) fn take() -> Vec<Op> {\n    let ops = std::mem::take(&mut *OPS.lock().unwrap_or_else(|e| e.into_inner()));\n    recall_audit::observe(&ops);\n    ops\n}')
+    s=swap(s, 'fn add(i: usize, n: u64) {', 'fn add(i: usize, n: u64) {\n    recall_audit::note(i, n);')
+    s=swap(s, 'pub(crate) fn line(frames: f64) {', 'pub(crate) fn line(frames: f64) {\n    recall_audit::line();')
+    return s + '\n' + (ROOT/'setup'/'recall_audit.rs').read_text(encoding='utf-8')
+
+def adaptive_residency(s):
+    s=swap(s, '    by_name: HashMap<Name, Stored>,', '    by_name: HashMap<Name, Stored>,\n    recall_history: Option<recall_residency::History>,')
+    s=swap(s, '    fn find(&mut self, name: Name, key: &[u32; 14], texinfo: usize) -> Option<(Arc<Hosted>, Option<Arc<Hashes>>)> {\n        let Some(s) = self.by_name.get_mut(&name) else {', '    fn find(&mut self, name: Name, key: &[u32; 14], texinfo: usize) -> Option<(Arc<Hosted>, Option<Arc<Hashes>>)> {\n        let Some(s) = self.by_name.get_mut(&name) else {\n            if recall_residency::enabled() { self.recall_history.get_or_insert_with(recall_residency::History::new).request(name, crate::frame::current(), true); }')
+    s=swap(s, '        if s.users == 0 {\n            self.kept.remove(&s.since);', '        if recall_residency::enabled() { self.recall_history.get_or_insert_with(recall_residency::History::new).request(name, crate::frame::current(), false); }\n        if s.users == 0 {\n            self.kept.remove(&s.since);')
+    s=swap(s, '        let (_, name) = self.kept.pop_first()?;\n        let s = self.by_name.remove(&name)?;', '        // Choose only from the existing kept index. Preserve every ownership and budget rule.\n        let name = if recall_residency::enabled() {\n            let (&oldest, &first) = self.kept.first_key_value()?;\n            let mut chosen = (oldest, first);\n            let mut considered = 1;\n            let mut old_score = 0;\n            let mut best = 0;\n            if let (Some(history), Some(entry)) = (&self.recall_history, self.by_name.get(&first)) {\n                old_score = history.score(first, frame, entry.bytes);\n                best = old_score;\n                if recall_residency::adaptive() && entry.users == 0 && entry.since == oldest && best > 0 {\n                    for (&tick, &candidate) in self.kept.iter().skip(1).take(recall_residency::WINDOW - 1) {\n                        let Some(entry) = self.by_name.get(&candidate).filter(|s| s.users == 0 && s.since == tick) else {continue};\n                        considered += 1;\n                        let score = history.score(candidate, frame, entry.bytes);\n                        if score < best {chosen = (tick, candidate); best = score;}\n                        if best == 0 {break}\n                    }\n                }\n            }\n            recall_residency::decision(considered, chosen.0 != oldest, old_score, best);\n            self.kept.remove(&chosen.0)?;\n            chosen.1\n        } else { self.kept.pop_first()?.1 };\n        let s = self.by_name.remove(&name)?;\n        if recall_residency::enabled() { self.recall_history.get_or_insert_with(recall_residency::History::new).evict(name, frame, s.bytes); }')
+    s=swap(s, '    recall_audit::line();', '    recall_audit::line();\n    recall_residency::line();')
+    return s + '\n' + (ROOT/'setup'/'recall_residency.rs').read_text(encoding='utf-8')
+
+def schedule_host(s):
+    s=swap(s,'    waited: Mutex<[u64; 2]>,','    waited: Mutex<[u64; 2]>,\n    void_completed: [std::sync::atomic::AtomicU64; 2],')
+    s=swap(s,'            waited: Mutex::new([0; 2]),','            waited: Mutex::new([0; 2]),\n            void_completed: [const { std::sync::atomic::AtomicU64::new(0) }; 2],')
+    s=swap(s,'''        // SAFETY: a plain query.
+        if value <= waited[queue] || unsafe { self.fences[crate::queues::other(queue)].GetCompletedValue() } >= value {
+            return false;
+        }''','''        use void_schedule::{self as vs, Mode};
+        let mode = vs::mode();
+        if value <= waited[queue] {
+            vs::note(mode,queue,vs::ALREADY_WAITED,why);
+            return false;
+        }
+        let cached = if mode == Mode::Memo {self.void_completed[queue].load(Ordering::Relaxed)} else {0};
+        if mode == Mode::Memo && value <= cached {
+            vs::note(mode,queue,vs::MEMO,why);
+            return false;
+        }
+        // SAFETY: a plain query of the other queue's private monotonic fence.
+        let completed = unsafe { self.fences[crate::queues::other(queue)].GetCompletedValue() };
+        vs::note(mode,queue,vs::QUERIES,why);
+        if mode == Mode::Memo {
+            self.void_completed[queue].store(vs::remember(cached,completed),Ordering::Relaxed);
+        }
+        if completed >= value {
+            vs::note(mode,queue,vs::COMPLETED,why);
+            return false;
+        }''')
+    s=swap(s,'        waited[queue] = value;\n        crate::queues::waited(queue, why);','        waited[queue] = value;\n        void_schedule::note(mode,queue,void_schedule::WAIT,why);\n        crate::queues::waited(queue, why);')
+    s=swap(s,'        self.signalled[queue].store(value, Ordering::Release);\n        Ok(value)','        self.signalled[queue].store(value, Ordering::Release);\n        void_schedule::signalled(queue);\n        Ok(value)')
+    s=swap(s,'            self.with_queue(queue, |q| unsafe { q.ExecuteCommandLists(lists) });','            self.with_queue(queue, |q| unsafe { q.ExecuteCommandLists(lists) });\n            void_schedule::sent(queue,lists.len());')
+    s=swap(s,'                self.with_queue(queue, |q| unsafe { q.ExecuteCommandLists(&lists[start..end]) });','                self.with_queue(queue, |q| unsafe { q.ExecuteCommandLists(&lists[start..end]) });\n                void_schedule::sent(queue,end-start);')
+    return s + '\n' + (ROOT/'setup'/'schedule.rs').read_text(encoding='utf-8')
+
+def schedule_line(s):
+    return swap(s,'    recall_residency::line();','    recall_residency::line();\n    crate::host::void_schedule::line();')
+
+def install():
+    if os.name != 'nt': raise RuntimeError('Run on Windows.')
+    if not BIN.is_file(): raise RuntimeError('Extract the complete VOID package first.')
+    if len(sys.argv)>1 and sys.argv[1]=='restore': return restore()
+    current = sha(BIN)
+    revision = hashlib.sha256(Path(__file__).read_bytes()+b''.join((ROOT/'setup'/n).read_bytes() for n in ('f10_batch.rs','f10_actions.rs','f10_view.rs','f10_mouse.rs','f10_mouse_window.rs','recall_audit.rs','recall_residency.rs','schedule.rs'))).hexdigest()
+    if MARKER.is_file() and BACKUP.is_file() and sha(BACKUP) == ORIGINAL:
+        try:
+            marker = json.loads(MARKER.read_text(encoding='utf-8'))
+            if marker.get('binary') == current and marker.get('revision') == revision:
+                print('F10 appearance already built.'); return
+        except (ValueError, OSError): pass
+    if current != ORIGINAL and (not BACKUP.is_file() or sha(BACKUP) != ORIGINAL):
+        raise RuntimeError('Original VOID executable could not be verified. Extract into a fresh directory.')
+    if not shutil.which('cargo'): raise RuntimeError('Rust and MSVC build tools required.')
+    WORK.mkdir(parents=True,exist_ok=True)
+    archive=WORK/'source.zip'
+    if not archive.exists():
+        print('Downloading pinned source...',flush=True)
+        tmp=archive.with_suffix('.download')
+        with urllib.request.urlopen(urllib.request.Request('https://codeload.github.com/larpalpatin/LarpCeption/zip/'+COMMIT,headers={'User-Agent':'VOID-F10'}),timeout=90) as r,tmp.open('wb') as f: shutil.copyfileobj(r,f)
+        tmp.replace(archive)
+    source=WORK/('LarpCeption-'+COMMIT)
+    if not source.is_dir():
+        with zipfile.ZipFile(archive) as z:
+            for n in z.namelist():
+                if not (WORK/n).resolve().is_relative_to(WORK.resolve()): raise RuntimeError('Unsafe source archive')
+            z.extractall(WORK)
+    # Always start from the unmodified archived files, even when retrying.
+    with zipfile.ZipFile(archive) as z:
+        originals={p:z.read(source.name+'/'+p).replace(b'\r\n',b'\n') for p in HASHES}
+    for p,b in originals.items():
+        if blob(b)!=HASHES[p]: raise RuntimeError('Pinned source mismatch: '+p)
+    patched={HOST:schedule_host(originals[HOST].decode()),MIPS:schedule_line(adaptive_residency(recall_audit(originals[MIPS].decode()))),CARDZONES:forge_timing(originals[CARDZONES].decode()),LOOK:mouse_look(batch_only(skin(originals[LOOK].decode()))),MENU:mouse_menu(menu_only(originals[MENU].decode())),DLSS:dlss_live(originals[DLSS].decode()),MOUSE:mouse_window(originals[MOUSE].decode()),SETTINGS:mouse_exports(originals[SETTINGS].decode()),LIFECYCLE:mouse_lifecycle(originals[LIFECYCLE].decode())}
+    for p,s in patched.items(): (source/p).write_bytes(s.encode())
+    env=os.environ.copy()
+    for k in ('RUSTFLAGS','CARGO_ENCODED_RUSTFLAGS','VOID_BUILD_ID'): env.pop(k,None)
+    env['CARGO_TARGET_DIR']=str(WORK/'target')
+    print('Compiling VOID engine with Scheduling audit and completed-fence memo. Original executable remains in place until build succeeds.',flush=True)
+    subprocess.run(['cargo','build','--release','--locked','-p','larp'],cwd=source,env=env,check=True)
+    new=WORK/'target'/'release'/'larp.exe'
+    if not new.is_file() or new.stat().st_size<1000000: raise RuntimeError('Build output missing.')
+    if BACKUP.exists() and sha(BACKUP)!=ORIGINAL: raise RuntimeError('Existing backup differs from original; refusing to overwrite.')
+    if not BACKUP.exists():
+        BACKUP.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(BIN,BACKUP)
+    tmp=BIN.with_suffix('.new'); shutil.copy2(new,tmp); os.replace(tmp,BIN)
+    MARKER.write_text(json.dumps({'binary':sha(BIN),'revision':revision,'recall_audit':1,'recall_residency':1,'schedule':1}),encoding='utf-8')
+    print('VOID F10 appearance built. The original executable is preserved in setup.')
+
+if __name__=='__main__':
+    try: install()
+    except (Exception,KeyboardInterrupt) as e: print('F10 build failed:',e,file=sys.stderr); sys.exit(1)
