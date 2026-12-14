@@ -1825,7 +1825,7 @@ dependencies = [
 
 [[package]]
 name = "void-launcher"
-version = "3.3.2"
+version = "3.3.3"
 dependencies = [
  "anyhow",
  "reqwest 0.12.28",
