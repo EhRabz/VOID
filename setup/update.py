@@ -1,6 +1,4 @@
-"""VOID source updater. Only EhRabz/VOID main is a trusted release source.
-Build in a separate tree, verify Git blobs, then replace managed files with rollback.
-"""
+"""VOID binary release updater; no source compilation."""
 import ctypes, hashlib, json, os, re, shutil, subprocess, sys, urllib.request, urllib.parse, uuid
 from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
@@ -46,11 +44,55 @@ def manifest(commit):
     version(m.get('version'))
     return m
 
+def release():
+    r = api('/releases/latest')
+    tag = r['tag_name']
+    v = tag.removeprefix('v')
+    version(v)
+    if r.get('draft') or r.get('prerelease'):
+        raise ValueError('Not a stable release')
+    files = {}
+    seen = set()
+    for a in r['assets']:
+        asset = a['name']
+        if asset == 'VOID.exe':
+            name = asset
+        elif asset.startswith(('bin__', 'setup__')):
+            name = asset.replace('__', '/')
+        else:
+            continue
+        safe_path(name)
+        if not (name == 'VOID.exe' or name in EXTRA or managed(name)):
+            raise ValueError('Unsupported release asset: ' + asset)
+        if name.casefold() in seen:
+            raise ValueError('Duplicate asset path')
+        seen.add(name.casefold())
+        digest = a.get('digest') or ''
+        size = a['size']
+        if not re.fullmatch(r'sha256:[0-9a-f]{64}', digest) or type(size) is not int or not 0 < size <= MAX_TOTAL or a.get('state') != 'uploaded':
+            raise ValueError('Invalid release asset: ' + asset)
+        url = 'https://github.com/' + REPO + '/releases/download/' + urllib.parse.quote(tag, safe='') + '/' + urllib.parse.quote(asset, safe='')
+        if a['browser_download_url'] != url:
+            raise ValueError('Unexpected asset URL')
+        files[name] = (size, digest[7:], url)
+    if 'VOID.exe' not in files or sum(f[0] for f in files.values()) > MAX_TOTAL:
+        raise ValueError('Incomplete or oversized binary release')
+    token = hashlib.sha256(json.dumps([r['id'], v, files], sort_keys=True).encode()).hexdigest()[:40]
+    return v, token, files
+
+def binary_matches(path, info):
+    if not path.is_file() or path.stat().st_size != info[0]:
+        return False
+    h = hashlib.sha256()
+    with path.open('rb') as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b''):
+            h.update(chunk)
+    return h.hexdigest() == info[1]
+
 def check(current):
-    version(current)
-    commit = api('/git/ref/heads/main')['object']['sha']
-    m = manifest(commit)
-    return {'version': m['version'], 'commit': commit, 'available': version(m['version']) > version(current)}
+    v, token, files = release()
+    available = version(v) > version(current) or (version(v) == version(current) and any(not binary_matches(checked(ROOT, n), f) for n, f in files.items()))
+    return {'version': v, 'commit': token, 'available': available}
 
 def safe_path(name):
     if not isinstance(name, str) or len(name) > 240 or '\\' in name or ':' in name or name.startswith('/'):
@@ -170,24 +212,26 @@ def no_running_processes():
         if any(r and r[0].casefold() == exe.casefold() for r in csv.reader(output.splitlines())):
             raise RuntimeError('Close all VOID and larp.exe instances before updating')
 
-def build(root, stage):
-    env = os.environ.copy()
-    for key in ('RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS'):
-        env.pop(key, None)
-    env['CARGO_TARGET_DIR'] = str(stage / 'launcher/target')
-    # The same build commands as Build VOID.cmd, without pause or staging shortcuts.
-    for command in ('pnpm install --frozen-lockfile', 'pnpm build'):
-        subprocess.run(['cmd.exe', '/d', '/c', command], cwd=stage / 'launcher', env=env, check=True)
-    subprocess.run(['cargo', 'build', '--release', '--locked'], cwd=stage / 'launcher/src-tauri', env=env, check=True)
-    shutil.copy2(stage / 'launcher/target/release/void-launcher.exe', stage / 'VOID.exe')
-    reused = subprocess.run([sys.executable, str(stage / 'setup/reuse_engine.py'), str(root)], cwd=stage, env=env).returncode == 0
-    if not reused:
-        subprocess.run([sys.executable, str(stage / 'setup/f10.py')], cwd=stage, env=env, check=True)
-    marker = json.loads((stage / 'setup/f10.json').read_text(encoding='utf-8'))
-    if marker.get('binary') != hashlib.sha256((stage / 'bin/larp.exe').read_bytes()).hexdigest():
-        raise ValueError('Built engine hash mismatch')
-    if (stage / 'VOID.exe').stat().st_size < 100000:
-        raise ValueError('Launcher build output missing')
+def stage_binary(root, stage, files):
+    names = []
+    for name, info in files.items():
+        if binary_matches(checked(root, name), info):
+            continue
+        print('Downloading', name, flush=True)
+        dst = checked(stage, name)
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        req = urllib.request.Request(info[2], headers={'User-Agent': 'VOID-Updater/2'})
+        with urllib.request.urlopen(req, timeout=60) as response, dst.open('wb') as out:
+            remaining = info[0]
+            while remaining:
+                chunk = response.read(min(remaining, 1024 * 1024))
+                if not chunk: raise ValueError('Truncated asset: ' + name)
+                out.write(chunk); remaining -= len(chunk)
+            if response.read(1): raise ValueError('Oversized asset: ' + name)
+        if not binary_matches(dst, info):
+            raise ValueError('SHA-256 mismatch: ' + name)
+        names.append(name)
+    return sorted(names, key=lambda n: n == 'VOID.exe')
 
 def install_files(root, stage, backup, names):
     # Back up the entire replacement set before changing any installed file.
@@ -270,22 +314,17 @@ def apply_locked(current, target, commit, pid):
     work = area / (target + '-' + uuid.uuid4().hex[:10]); stage = work / 'stage'; backup = work / 'backup'
     success = False
     try:
-        if version(target) <= version(current) or not SHA.fullmatch(commit): raise ValueError('Update is not newer')
+        if version(target) < version(current) or not SHA.fullmatch(commit): raise ValueError('Update is older or invalid')
         wait_for_launcher(pid); no_running_processes()
-        if api('/git/ref/heads/main')['object']['sha'] != commit: raise ValueError('GitHub changed since the check; reopen VOID and check again')
-        if manifest(commit)['version'] != target: raise ValueError('Release manifest changed')
-        tree_sha = api('/git/commits/' + commit)['tree']['sha']
-        if not SHA.fullmatch(tree_sha): raise ValueError('Invalid tree ID')
-        files = plan(api('/git/trees/' + tree_sha + '?recursive=1'))
+        v, token, files = release()
+        if v != target or token != commit:
+            raise ValueError('Release changed; check again')
         stage.mkdir(parents=True); backup.mkdir()
-        stage_files(root, stage, commit, files); validate_stage(stage, target)
-        print('Building update in staging. Your installed version remains untouched.', flush=True)
-        build(root, stage); no_running_processes()
-        names = [n for n in files if n != 'bin/larp.exe'] + list(EXTRA[1:]) + ['bin/larp.exe', 'VOID.exe']
+        names = stage_binary(root, stage, files)
+        no_running_processes()
         install_files(root, stage, backup, names)
         success = True
         print('Updated to VOID ' + target + '. Backup: ' + str(backup), flush=True)
-        subprocess.run(['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(root/'setup/shortcut.ps1')], cwd=root, check=False)
     finally:
         if not (backup / 'journal.json').exists() or (backup / 'settled').exists():
             pending.unlink(missing_ok=True)
