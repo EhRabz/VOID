@@ -17,7 +17,10 @@ LIFECYCLE = 'crates/larp-hle/src/modules/lifecycle.rs'
 CARDZONES = 'crates/larp-gpu/src/cardzones.rs'
 MIPS = 'crates/larp-gpu/src/mips.rs'
 HOST = 'crates/larp-gpu/src/host.rs'
-HASHES = {HOST:'a543e0c84b7fc81f1d3c91cfc1ada28e458672fd', MIPS:'999ec4634fc3adae75d437a65c11f5c5f9d8119f', CARDZONES:'9221835fc974a6cc8ac1ebfd6af30fdcb128f59c', LOOK:'8a9db65c5bf1afec6dcd70e800f9678b6707d3fa', MENU:'4e41c3f47cf60a2375c5d4d864785367836a66b1', DLSS:'2556fcefa90c47a23ad225e12c02e4dfdced299b', MOUSE:'92a27a16ce657a5d870502d3f154aa87f3a304a2', SETTINGS:'82cbe9fa25e863edb012f98211174a8d671d004d', LIFECYCLE:'32ab5612b497c01bcd547bc60297582a1820dba9'}
+PERF = 'crates/larp-gpu/src/overlay/perf.rs'
+OVERLAY = 'crates/larp-gpu/src/overlay.rs'
+SMALL = 'crates/larp-gpu/src/overlay/painted/small.rs'
+HASHES = {PERF:'fbecd2c2685cd8ce382a189496bf0eb58ff56a0e', OVERLAY:'98a15af76778d4fe275169199bad4b6db425b97f', SMALL:'0bae023f7658adecf0f539a542fb23bd64377784', HOST:'a543e0c84b7fc81f1d3c91cfc1ada28e458672fd', MIPS:'999ec4634fc3adae75d437a65c11f5c5f9d8119f', CARDZONES:'9221835fc974a6cc8ac1ebfd6af30fdcb128f59c', LOOK:'8a9db65c5bf1afec6dcd70e800f9678b6707d3fa', MENU:'4e41c3f47cf60a2375c5d4d864785367836a66b1', DLSS:'2556fcefa90c47a23ad225e12c02e4dfdced299b', MOUSE:'92a27a16ce657a5d870502d3f154aa87f3a304a2', SETTINGS:'82cbe9fa25e863edb012f98211174a8d671d004d', LIFECYCLE:'32ab5612b497c01bcd547bc60297582a1820dba9'}
 
 def sha(p): return hashlib.sha256(p.read_bytes()).hexdigest()
 def blob(b): return hashlib.sha1(b'blob '+str(len(b)).encode()+b'\0'+b).hexdigest()
@@ -277,6 +280,33 @@ def schedule_host(s):
 def schedule_line(s):
     return swap(s,'    recall_residency::line();','    recall_residency::line();\n    crate::host::void_schedule::line();')
 
+
+def void_perf(s):
+    s=swap(s, '            let mut rows = vec![Row { band: Band::Head, spans: head }];', '''            let mut rows = vec![
+                Row { band: Band::Plain, spans: vec![span(0, super::VOID_VERSION, Tone::Rgb([101, 255, 53]))] },
+                line("GPU", super::void_gpu(), Tone::Value),
+                line("CPU", super::void_cpu(), Tone::Value),
+                line("Resolution", super::void_resolution(), Tone::Value),
+                Row { band: Band::Head, spans: head },
+            ];''')
+    return s + "\nstatic VOID_OUTPUT: AtomicU64 = AtomicU64::new(0);\n\npub(super) fn void_output(w: u32, h: u32) {\n    VOID_OUTPUT.store((u64::from(w) << 32) | u64::from(h), Ordering::Relaxed);\n}\n\npub(super) fn void_resolution() -> String {\n    let size = VOID_OUTPUT.load(Ordering::Relaxed);\n    if size == 0 { return \"Pending\".into(); }\n    format!(\"{} x {}\", size >> 32, size as u32)\n}\n\npub(super) fn void_cpu() -> &'static str {\n    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();\n    NAME.get_or_init(|| {\n        #[cfg(target_arch = \"x86_64\")]\n        {\n            use std::arch::x86_64::__cpuid;\n            if unsafe { __cpuid(0x80000000) }.eax >= 0x80000004 {\n                let mut bytes = Vec::with_capacity(48);\n                for leaf in 0x80000002..=0x80000004 {\n                    let r = unsafe { __cpuid(leaf) };\n                    for v in [r.eax, r.ebx, r.ecx, r.edx] {\n                        bytes.extend_from_slice(&v.to_le_bytes());\n                    }\n                }\n                let name = String::from_utf8_lossy(&bytes);\n                let name = name.trim_matches('\\0').trim();\n                if !name.is_empty() { return name.to_owned(); }\n            }\n        }\n        \"Unknown CPU\".into()\n    })\n}\n\npub(super) fn void_gpu() -> &'static str {\n    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();\n    if let Some(name) = NAME.get() { return name; }\n    if let Some(name) = crate::host::host_if_initialized().and_then(|host| host.void_adapter_name()) {\n        return NAME.get_or_init(|| name);\n    }\n    \"Unknown GPU\"\n}\n\npub(super) const VOID_VERSION: &str = concat!(\"VOID V\", env!(\"VOID_RELEASE_VERSION\"));\n"
+
+def void_overlay(s):
+    return swap(s, '        let texel = texel(format)?;\n        let buffers:', '        super::perf::void_output(width, height);\n        let texel = texel(format)?;\n        let buffers:')
+
+def void_small(s):
+    # Keep the compact panel as one line: add the version before the existing metrics.
+    return swap(s, '        (format!("{:.0}", s.fps), 600, O_WHITE),', '        (super::super::perf::VOID_VERSION.into(), 600, [101, 255, 53]),\n        (format!("{:.0}", s.fps), 600, O_WHITE),')
+
+def void_host(s):
+    return swap(s, '    pub(crate) fn adapter_memory(&self) -> u64 {', '''    pub(crate) fn void_adapter_name(&self) -> Option<String> {
+        let desc = unsafe { self.adapter.as_ref()?.GetDesc1() }.ok()?;
+        let end = desc.Description.iter().position(|&c| c == 0).unwrap_or(desc.Description.len());
+        Some(String::from_utf16_lossy(&desc.Description[..end]))
+    }
+
+    pub(crate) fn adapter_memory(&self) -> u64 {''')
+
 def install():
     if os.name != 'nt': raise RuntimeError('Run on Windows.')
     if not BIN.is_file(): raise RuntimeError('Extract the complete VOID package first.')
@@ -310,12 +340,13 @@ def install():
         originals={p:z.read(source.name+'/'+p).replace(b'\r\n',b'\n') for p in HASHES}
     for p,b in originals.items():
         if blob(b)!=HASHES[p]: raise RuntimeError('Pinned source mismatch: '+p)
-    patched={HOST:schedule_host(originals[HOST].decode()),MIPS:schedule_line(adaptive_residency(recall_audit(originals[MIPS].decode()))),CARDZONES:forge_timing(originals[CARDZONES].decode()),LOOK:mouse_look(batch_only(skin(originals[LOOK].decode()))),MENU:mouse_menu(menu_only(originals[MENU].decode())),DLSS:dlss_live(originals[DLSS].decode()),MOUSE:mouse_window(originals[MOUSE].decode()),SETTINGS:mouse_exports(originals[SETTINGS].decode()),LIFECYCLE:mouse_lifecycle(originals[LIFECYCLE].decode())}
+    patched={PERF:void_perf(originals[PERF].decode()),OVERLAY:void_overlay(originals[OVERLAY].decode()),SMALL:void_small(originals[SMALL].decode()),HOST:void_host(schedule_host(originals[HOST].decode())),MIPS:schedule_line(adaptive_residency(recall_audit(originals[MIPS].decode()))),CARDZONES:forge_timing(originals[CARDZONES].decode()),LOOK:mouse_look(batch_only(skin(originals[LOOK].decode()))),MENU:mouse_menu(menu_only(originals[MENU].decode())),DLSS:dlss_live(originals[DLSS].decode()),MOUSE:mouse_window(originals[MOUSE].decode()),SETTINGS:mouse_exports(originals[SETTINGS].decode()),LIFECYCLE:mouse_lifecycle(originals[LIFECYCLE].decode())}
     for p,s in patched.items(): (source/p).write_bytes(s.encode())
     env=os.environ.copy()
     for k in ('RUSTFLAGS','CARGO_ENCODED_RUSTFLAGS','VOID_BUILD_ID'): env.pop(k,None)
     env['CARGO_TARGET_DIR']=str(WORK/'target')
-    print('Compiling VOID engine with Scheduling audit and completed-fence memo. Original executable remains in place until build succeeds.',flush=True)
+    env['VOID_RELEASE_VERSION']=json.loads((ROOT/'launcher'/'package.json').read_text(encoding='utf-8'))['version']
+    print('Compiling VOID engine with F9 system information and existing diagnostics. Original executable remains in place until build succeeds.',flush=True)
     subprocess.run(['cargo','build','--release','--locked','-p','larp'],cwd=source,env=env,check=True)
     new=WORK/'target'/'release'/'larp.exe'
     if not new.is_file() or new.stat().st_size<1000000: raise RuntimeError('Build output missing.')
