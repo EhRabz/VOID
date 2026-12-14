@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="launcher/public/void-3.3.1.png" alt="VOID" width="340">
+<img src="launcher/public/void-3.3.2.png" alt="VOID" width="340">
 
 # VOID
 
@@ -8,7 +8,7 @@
 
 · Developed by [EhRabz](https://github.com/EhRabz)
 
-![Version](https://img.shields.io/badge/version-3.3.1-white?style=flat-square)
+![Version](https://img.shields.io/badge/version-3.3.2-white?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-555555?style=flat-square)
 ![Status](https://img.shields.io/badge/status-experimental-orange?style=flat-square)
 ![License](https://img.shields.io/badge/license-GPL--3.0-555555?style=flat-square)
@@ -71,19 +71,12 @@ The normal build compiles the launcher and prepares the patched engine. The orig
 
 ### Updating an existing installation
 
-The launcher checks GitHub Releases and downloads only missing or changed published binary assets, verified against GitHub SHA-256 digests. No Rust, Node, pnpm or engine compilation is performed by the updater. Python 3.10+ is required for the updater helper. Publish a stable release tagged `3.3.2` (or later) with `VOID.exe`. Include changed runtime files as individual release assets using `__` for directory separators, e.g. `bin__larp.exe`, `bin__example.dll`, `setup__update.py`, or `setup__f10.json`. Include matching runtime metadata when distributing a patched engine. Assets omitted from a release are retained; include the complete managed runtime asset set in each release to support users skipping versions. Do not upload user settings or caches. Existing source-updater installations must install the new launcher and `setup/update.py` once manually.
+The launcher checks GitHub Releases on startup. Only `VOID.exe` is uploaded to Releases; runtime executables, DLLs, shaders, JSON and Python helpers are synchronized from the matching repository version. The updater checks hashes, downloads only missing or changed files, retains user settings and caches, and rolls back failed installations. No source compilation occurs during updates. Python 3.10+ is required for the updater helper.
 
+**Maintainers:** Push the complete runtime files to the repository, set `update.json` to the release version, then publish the compiled `VOID.exe` as the sole required release asset with the matching version tag. For a new patched engine, commit `bin/larp.exe`, `setup/f10.json` and the original engine backup together. If only the stock engine is committed, an existing locally patched engine with a matching original backup is retained; this does not deliver new engine patches.
 
-Extract new releases into a separate folder. If the previous engine was built using the same verified engine recipe, it can be imported without recompiling it.
+Existing source-updater installations must install the new launcher and `setup/update.py` once manually. The commands below are for developers or initial source builds, not regular updates.
 
-For example, from the new installation directory in Command Prompt:
-
-```bat
-"Build VOID.cmd" reuse "E:\VOID-3.3.0"
-"Build VOID.cmd"
-```
-
-Replace the example path with your actual previous installation directory. Version 3.3.1 can reuse the matching 3.3.0 engine. Incompatible builds must be rebuilt normally.
 
 | Command | Purpose |
 | --- | --- |
@@ -134,9 +127,9 @@ The scheduling subsystem investigates how CPU-recorded work reaches the GPU, inc
 | Scheduling GPU trace (light) | Captures GPU timing and submission-gap information |
 | Scheduling Reflex sleep off | Tests disabling the pre-tick Reflex sleep while retaining its initialization and markers |
 
-### Current version: 3.3.1
+### Current version: 3.3.2
 
-Submission Readiness & Session Diagnostics introduces long-session performance graphs, optional NVIDIA hardware telemetry and the Reflex sleep experiment.
+Version 3.3.2 adds binary-only updates and retains Submission Readiness & Session Diagnostics, including long-session performance graphs, optional NVIDIA hardware telemetry and the Reflex sleep experiment.
 
 Eight-worker async compute remains disabled because the title's original context-tracking capacity is insufficient. Full command-list consolidation and dependency-aware GPU parallelization are still development goals, not completed features.
 
