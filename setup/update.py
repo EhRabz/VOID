@@ -44,53 +44,56 @@ def manifest(commit):
     version(m.get('version'))
     return m
 
-def release():
+def release(current=None):
     r = api('/releases/latest')
     tag = r['tag_name']
     v = tag.removeprefix('v')
     version(v)
     if r.get('draft') or r.get('prerelease'):
         raise ValueError('Not a stable release')
-    files = {}
-    seen = set()
-    for a in r['assets']:
-        asset = a['name']
-        if asset == 'VOID.exe':
-            name = asset
-        elif asset.startswith(('bin__', 'setup__')):
-            name = asset.replace('__', '/')
-        else:
-            continue
-        safe_path(name)
-        if not (name == 'VOID.exe' or name in EXTRA or managed(name)):
-            raise ValueError('Unsupported release asset: ' + asset)
-        if name.casefold() in seen:
-            raise ValueError('Duplicate asset path')
-        seen.add(name.casefold())
-        digest = a.get('digest') or ''
-        size = a['size']
-        if not re.fullmatch(r'sha256:[0-9a-f]{64}', digest) or type(size) is not int or not 0 < size <= MAX_TOTAL or a.get('state') != 'uploaded':
-            raise ValueError('Invalid release asset: ' + asset)
-        url = 'https://github.com/' + REPO + '/releases/download/' + urllib.parse.quote(tag, safe='') + '/' + urllib.parse.quote(asset, safe='')
-        if a['browser_download_url'] != url:
-            raise ValueError('Unexpected asset URL')
-        files[name] = (size, digest[7:], url)
-    if 'VOID.exe' not in files or sum(f[0] for f in files.values()) > MAX_TOTAL:
-        raise ValueError('Incomplete or oversized binary release')
-    token = hashlib.sha256(json.dumps([r['id'], v, files], sort_keys=True).encode()).hexdigest()[:40]
+    if current is not None and version(v) < version(current):
+        return v, '0' * 40, {}
+    assets = [a for a in r['assets'] if a['name'] == 'VOID.exe']
+    if len(assets) != 1:
+        raise ValueError('Release must contain VOID.exe')
+    a = assets[0]
+    digest = a.get('digest') or ''
+    size = a['size']
+    url = 'https://github.com/' + REPO + '/releases/download/' + urllib.parse.quote(tag, safe='') + '/VOID.exe'
+    if not re.fullmatch(r'sha256:[0-9a-f]{64}', digest) or type(size) is not int or not 0 < size <= MAX_FILE or a.get('state') != 'uploaded' or a['browser_download_url'] != url:
+        raise ValueError('Invalid launcher release asset')
+    # Main may receive dependency fixes without a new launcher. Never mix
+    # dependency files from a different advertised version.
+    commit = api('/git/ref/heads/main')['object']['sha']
+    if manifest(commit)['version'] != v:
+        commit = api('/commits/' + urllib.parse.quote(tag, safe=''))['sha']
+        if manifest(commit)['version'] != v:
+            raise ValueError('No matching repository snapshot for release')
+    tree_sha = api('/git/commits/' + commit)['tree']['sha']
+    if not SHA.fullmatch(tree_sha):
+        raise ValueError('Invalid tree ID')
+    repo_files = plan(api('/git/trees/' + tree_sha + '?recursive=1'))
+    files = {name: (info[0], info[1], RAW + commit + '/' + urllib.parse.quote(name, safe='/')) for name, info in repo_files.items()}
+    files['VOID.exe'] = (size, digest[7:], url)
+    if sum(f[0] for f in files.values()) > MAX_TOTAL:
+        raise ValueError('Release exceeds size limit')
+    token = hashlib.sha256(json.dumps([r['id'], v, commit, files], sort_keys=True).encode()).hexdigest()[:40]
     return v, token, files
 
 def binary_matches(path, info):
     if not path.is_file() or path.stat().st_size != info[0]:
         return False
-    h = hashlib.sha256()
+    h = hashlib.sha1() if len(info[1]) == 40 else hashlib.sha256()
+    if len(info[1]) == 40:
+        h.update(b'blob ' + str(info[0]).encode() + b'\0')
     with path.open('rb') as f:
         for chunk in iter(lambda: f.read(1024 * 1024), b''):
             h.update(chunk)
     return h.hexdigest() == info[1]
 
 def check(current):
-    v, token, files = release()
+    v, token, files = release(current)
+    files = effective_files(ROOT, files)
     available = version(v) > version(current) or (version(v) == version(current) and any(not binary_matches(checked(ROOT, n), f) for n, f in files.items()))
     return {'version': v, 'commit': token, 'available': available}
 
@@ -110,10 +113,10 @@ def managed(name):
     if name in ROOT_FILES:
         return True
     if p.parts[0] == 'setup':
-        return len(p.parts) == 2 and p.suffix in ('.py', '.rs', '.ps1')
+        return name in ('setup/f10.json', 'setup/original/larp.exe') or (len(p.parts) == 2 and p.suffix in ('.py', '.rs', '.ps1', '.json'))
     if p.parts[0] == 'launcher':
         suffix = name[len('launcher/'):]
-        return suffix in LAUNCHER_FILES or suffix.startswith(PREFIXES)
+        return False  # launcher source is embedded in the compiled executable
     return p.parts[0] == 'bin' and len(p.parts) >= 2 and p.suffix.lower() in ('.exe', '.dll', '.dxil', '.txt', '.ini', '.json', '.md', '.license', '.pdb', '.bin', '.views', '.interface')
 
 def plan(tree):
@@ -135,7 +138,7 @@ def plan(tree):
         files[name] = (size, row['sha'])
     if total > MAX_TOTAL or len(files) > 4000:
         raise ValueError('Release exceeds size limit')
-    for required in ('update.json', 'Build VOID.cmd', 'launcher/package.json', 'launcher/src-tauri/Cargo.toml', 'launcher/src-tauri/tauri.conf.json', 'setup/update.py', 'setup/f10.py', 'setup/reuse_engine.py', 'bin/larp.exe'):
+    for required in ('update.json', 'setup/update.py', 'bin/larp.exe'):
         if required not in files:
             raise ValueError('Release missing ' + required)
     return files
@@ -212,6 +215,20 @@ def no_running_processes():
         if any(r and r[0].casefold() == exe.casefold() for r in csv.reader(output.splitlines())):
             raise RuntimeError('Close all VOID and larp.exe instances before updating')
 
+def effective_files(root, files):
+    files = dict(files)
+    # A source-only repository contains stock larp.exe; do not downgrade an
+    # existing locally patched engine. A published patched engine and its
+    # metadata must be synchronized together.
+    if 'bin/larp.exe' in files and 'setup/f10.json' not in files:
+        engine = checked(root, 'bin/larp.exe')
+        if engine.is_file() and not binary_matches(engine, files['bin/larp.exe']):
+            backup = checked(root, 'setup/original/larp.exe')
+            marker = checked(root, 'setup/f10.json')
+            if marker.is_file() and backup.is_file() and binary_matches(backup, files['bin/larp.exe']):
+                files.pop('bin/larp.exe')
+    return files
+
 def stage_binary(root, stage, files):
     names = []
     for name, info in files.items():
@@ -229,7 +246,7 @@ def stage_binary(root, stage, files):
                 out.write(chunk); remaining -= len(chunk)
             if response.read(1): raise ValueError('Oversized asset: ' + name)
         if not binary_matches(dst, info):
-            raise ValueError('SHA-256 mismatch: ' + name)
+            raise ValueError('File digest mismatch: ' + name)
         names.append(name)
     return sorted(names, key=lambda n: n == 'VOID.exe')
 
@@ -316,11 +333,17 @@ def apply_locked(current, target, commit, pid):
     try:
         if version(target) < version(current) or not SHA.fullmatch(commit): raise ValueError('Update is older or invalid')
         wait_for_launcher(pid); no_running_processes()
-        v, token, files = release()
+        v, token, files = release(current)
         if v != target or token != commit:
             raise ValueError('Release changed; check again')
         stage.mkdir(parents=True); backup.mkdir()
-        names = stage_binary(root, stage, files)
+        names = stage_binary(root, stage, effective_files(root, files))
+        if 'bin/larp.exe' in files and 'setup/f10.json' in files:
+            engine = checked(stage if 'bin/larp.exe' in names else root, 'bin/larp.exe')
+            marker = checked(stage if 'setup/f10.json' in names else root, 'setup/f10.json')
+            expected = json.loads(marker.read_text(encoding='utf-8'))['binary']
+            if not binary_matches(engine, (engine.stat().st_size, expected)):
+                raise ValueError('Published engine metadata does not match binary')
         no_running_processes()
         install_files(root, stage, backup, names)
         success = True
