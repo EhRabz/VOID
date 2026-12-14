@@ -1,7 +1,7 @@
 ## [3.3.5] — Standalone native installer
 
-- Store runtime, caches, saves, launcher settings, logs and update transactions under `%LOCALAPPDATA%\VOID`; replace the launcher at its original path across drives.
-- Non-overwriting legacy user-data migration; original files retained.
+- Store runtime, caches, launcher settings, logs and update transactions under `%LOCALAPPDATA%\VOID`; replace the launcher at its original path across drives.
+- Save and player data use the Windows Documents known folder (`VOID/data`), with non-overwriting legacy migration; original files retained.
 
 - Replaced the launcher's Python update subprocess with a native Rust updater and embedded release manifest.
 - Added first-run runtime installation, verified release and Git blob downloads, staging and interrupted-update recovery.

@@ -51,8 +51,35 @@ pub(super) fn migrate(old:&Path,new:&Path)->Reply<()>{
     if !fs::symlink_metadata(&old_launcher).is_ok_and(|m|reparse(&m))&&!fs::symlink_metadata(&new_launcher).is_ok_and(|m|reparse(&m)){
         for name in ["settings.json","launch.ini"]{copy_missing(&old_launcher.join(name),&new_launcher.join(name))?;}
     }
-    for name in ["game-dir.txt","data","logs","forge","mfg"]{copy_missing(&old.join(name),&new.join(name))?;}
+    for name in ["game-dir.txt","logs","forge","mfg"]{copy_missing(&old.join(name),&new.join(name))?;}
     fs::write(marker,b"Legacy user data copied; original files retained.").map_err(err)
+}
+// Documents is resolved via the platform's known-folder API (including redirected folders).
+pub(super) fn prepare_data(root:&Path,data:&Path,old:Option<&Path>)->Reply<()>{
+    let parent=data.parent().ok_or("Missing Documents VOID directory")?;
+    for p in [parent,data]{
+        fs::create_dir_all(p).map_err(err)?;
+        let m=fs::symlink_metadata(p).map_err(err)?;
+        if reparse(&m)||!m.is_dir(){return Err("VOID save directory must be a regular directory".into())}
+    }
+    let marker=root.join(".documents-data-imported");
+    if marker.exists(){return Ok(())}
+    // Avoid merging two potentially incompatible save sets. An existing Documents
+    // data directory takes priority; both legacy copies remain available for import.
+    if fs::read_dir(data).map_err(err)?.next().is_none(){
+        let local=root.join("data");
+        if local.is_dir()&&!fs::symlink_metadata(&local).map_err(err).is_ok_and(|m|reparse(&m)){
+            copy_missing(&local,data)?;
+        }
+        if fs::read_dir(data).map_err(err)?.next().is_none(){
+            if let Some(old)=old{
+                if old.join("launcher/settings.json").is_file()||old.join("bin/larp.exe").is_file(){
+                    copy_missing(&old.join("data"),data)?;
+                }
+            }
+        }
+    }
+    fs::write(marker,b"Documents data initialized; legacy originals retained.").map_err(err)
 }
 #[cfg(test)]mod tests{
     use super::*;
@@ -63,7 +90,10 @@ pub(super) fn migrate(old:&Path,new:&Path)->Reply<()>{
         fs::create_dir_all(b.path().join("launcher")).unwrap();fs::write(b.path().join("launcher/settings.json"),b"new").unwrap();
         migrate(a.path(),b.path()).unwrap();
         assert_eq!(fs::read(b.path().join("launcher/settings.json")).unwrap(),b"new");
-        assert_eq!(fs::read(b.path().join("data/save")).unwrap(),b"save");
+        let docs=tempfile::tempdir().unwrap();let data=docs.path().join("VOID/data");
+        prepare_data(b.path(),&data,Some(a.path())).unwrap();
+        assert_eq!(fs::read(data.join("save")).unwrap(),b"save");
+        assert!(!b.path().join("data").exists());
         assert!(a.path().join("data/save").exists());
     }
 }
