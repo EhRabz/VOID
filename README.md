@@ -1,6 +1,7 @@
+<!-- VOID 3.3.5 distribution: native updater, no Python required for installation. -->
 <div align="center">
 
-<img src="launcher/public/void-3.3.4.png" alt="VOID" width="340">
+<img src="launcher/public/void-3.3.5.png" alt="VOID" width="340">
 
 # VOID
 
@@ -8,7 +9,7 @@
 
 · Developed by [EhRabz](https://github.com/EhRabz)
 
-![Version](https://img.shields.io/badge/version-3.3.4-white?style=flat-square)
+![Version](https://img.shields.io/badge/version-3.3.5-white?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-555555?style=flat-square)
 ![Status](https://img.shields.io/badge/status-experimental-orange?style=flat-square)
 ![License](https://img.shields.io/badge/license-GPL--3.0-555555?style=flat-square)
@@ -127,9 +128,9 @@ The scheduling subsystem investigates how CPU-recorded work reaches the GPU, inc
 | Scheduling GPU trace (light) | Captures GPU timing and submission-gap information |
 | Scheduling Reflex sleep off | Tests disabling the pre-tick Reflex sleep while retaining its initialization and markers |
 
-### Current version: 3.3.4
+### Current version: 3.3.5
 
-Version 3.3.4 adds F9 system information and retains binary-only updates alongside Submission Readiness & Session Diagnostics, including long-session performance graphs, optional NVIDIA hardware telemetry and the Reflex sleep experiment.
+Version 3.3.5 adds F9 system information and retains binary-only updates alongside Submission Readiness & Session Diagnostics, including long-session performance graphs, optional NVIDIA hardware telemetry and the Reflex sleep experiment.
 
 Eight-worker async compute remains disabled because the title's original context-tracking capacity is insufficient. Full command-list consolidation and dependency-aware GPU parallelization are still development goals, not completed features.
 
@@ -166,3 +167,9 @@ Use your own lawfully obtained game files. No game assets or user saves are dist
 Built to push the translation layer further.
 
 </div>
+
+### Single-executable installation (3.3.5+)
+
+Download **VOID.exe** from GitHub Releases into a writable folder and open it. Select **Install runtime** on first run. The native updater checks the stable release and downloads verified DLLs, shaders and other runtime dependencies. The compiled patched engine and original backup are packed into VOID.exe by the developer build; end users do not need Python, Rust, update.json or a source checkout to install or update. The game itself is not included. Optional developer/Forge analysis scripts may still require Python.
+
+For maintainers: run the normal `Build VOID.cmd` before publishing. It builds/verifies the engine first and packages it into the launcher. Upload only the resulting root VOID.exe to a matching stable release tag. Do not upload the bare Cargo executable. If interrupted, close all VOID instances and run `VOID.exe --void-recover`. Native update progress is logged in `.void-update/last-update.log`.

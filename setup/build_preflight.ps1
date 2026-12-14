@@ -1,7 +1,7 @@
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$targets = @((Join-Path $root 'VOID.exe'), (Join-Path $root 'bin\larp.exe'))
-foreach ($p in Get-Process -Name VOID,larp -ErrorAction SilentlyContinue) {
+$targets = @((Join-Path $root 'VOID.exe'), (Join-Path $root 'bin\larp.exe'), (Join-Path $root '.void-update\void-update-worker.exe'))
+foreach ($p in Get-Process -Name VOID,larp,void-update-worker -ErrorAction SilentlyContinue) {
     try { $path = $p.Path } catch { $path = $null }
     if (-not $path -or $targets -contains $path) {
         Write-Host "Close $($p.ProcessName) (PID $($p.Id)) before building." -ForegroundColor Yellow

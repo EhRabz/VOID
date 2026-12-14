@@ -22,7 +22,13 @@ if errorlevel 1 goto fail
 set "RUSTFLAGS="
 set "CARGO_ENCODED_RUSTFLAGS="
 set "CARGO_TARGET_DIR=%~dp0launcher\target"
-if /i "%~1"=="engine" goto engine
+if /i "%~1"=="launcher" goto launcher
+echo Building VOID engine (unchanged builds are skipped)...
+if /i "%~1"=="clean" set "VOID_FORCE_ENGINE_BUILD=1"
+%PYTHON_CMD% "%~dp0setup\f10.py"
+if errorlevel 1 goto fail
+if /i "%~1"=="engine" goto complete
+:launcher
 pushd "%~dp0launcher"
 call pnpm install --frozen-lockfile
 if errorlevel 1 (popd & goto fail)
@@ -37,15 +43,8 @@ cargo build --release --locked --timings
 if errorlevel 1 (popd & popd & goto fail)
 popd
 popd
-copy /y "%CARGO_TARGET_DIR%\release\void-launcher.exe" "%~dp0VOID.exe" >nul
+%PYTHON_CMD% "%~dp0setup\pack_release.py" "%CARGO_TARGET_DIR%\release\void-launcher.exe"
 if errorlevel 1 goto fail
-if /i "%~1"=="launcher" goto shortcut
-:engine
-echo Building VOID engine (unchanged builds are skipped)...
-if /i "%~1"=="clean" set "VOID_FORCE_ENGINE_BUILD=1"
-%PYTHON_CMD% "%~dp0setup\f10.py"
-if errorlevel 1 goto fail
-if /i "%~1"=="engine" goto complete
 :shortcut
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0setup\shortcut.ps1"
 if errorlevel 1 echo Desktop shortcut could not be created. Open VOID.exe directly.

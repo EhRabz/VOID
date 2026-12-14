@@ -1,3 +1,11 @@
+## [3.3.5] — Standalone native installer
+
+- Replaced the launcher's Python update subprocess with a native Rust updater and embedded release manifest.
+- Added first-run runtime installation, verified release and Git blob downloads, staging and interrupted-update recovery.
+- Pack the compiled VOID engine and its original backup into the root VOID.exe; publish a single release asset.
+- Build engine before packing launcher; refuse mismatched engine versions and recipes.
+- Windows compilation and fresh-machine installation still require testing.
+
 ## [3.3.4] — Build iteration
 
 - Preserve Cargo artifacts and avoid rewriting identical patched engine sources.

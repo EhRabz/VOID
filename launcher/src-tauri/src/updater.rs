@@ -1,46 +1,337 @@
-//! GitHub update check and detached binary installer.
+//! Native update planner and detached self-update worker. No Python at runtime.
 use super::{err, Launcher, Reply};
-use std::{fs, path::Path, process::{Command, Stdio}};
+use reqwest::blocking::Client;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{collections::{BTreeMap, BTreeSet}, fs, io::{Read, Seek, SeekFrom, Write}, path::{Path, PathBuf}, process::Command, time::{Duration, Instant}};
 use tauri::{AppHandle, State};
+
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-fn python(root: &Path, args: &[&str], detached: bool) -> Reply<Option<serde_json::Value>> {
-    for (program, first) in [("py", Some("-3")), ("python", None)] {
-        let mut cmd = Command::new(program);
-        if let Some(a) = first { cmd.arg(a); }
-        cmd.arg(root.join("setup/update.py")).args(args).current_dir(root);
-        #[cfg(windows)] { use std::os::windows::process::CommandExt; cmd.creation_flags(if detached { 0x00000010 } else { 0x08000000 }); }
-        if detached {
-            // New console remains open during installation; worker waits for this launcher to exit.
-            match cmd.spawn() { Ok(_) => return Ok(None), Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue, Err(e) => return Err(err(e)) }
-        } else {
-            cmd.stdin(Stdio::null());
-            match cmd.output() {
-                Ok(o) if o.status.success() => return serde_json::from_slice(&o.stdout).map(Some).map_err(err),
-                Ok(o) => return Err(String::from_utf8_lossy(&o.stderr).trim().to_owned()),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-                Err(e) => return Err(err(e)),
-            }
-        }
+const MANIFEST: &str = include_str!("../../../update.json");
+const API: &str = "https://api.github.com/repos/EhRabz/VOID";
+const RAW: &str = "https://raw.githubusercontent.com/EhRabz/VOID/";
+const MAX_FILE: u64 = 128 * 1024 * 1024;
+const MAX_EXE: u64 = 512 * 1024 * 1024;
+const MAX_TOTAL: u64 = 1024 * 1024 * 1024;
+const MAGIC: &[u8;8] = b"VOIDPK01";
+const PENDING: &str = ".void-update/pending";
+const TX: &str = ".void-update/native-transaction";
+
+fn hex(s: &str, n: usize) -> bool { s.len()==n && s.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)) }
+fn version(s: &str) -> Reply<[u32;3]> {
+    let p: Vec<_> = s.split('.').collect();
+    if p.len()!=3 || p.iter().any(|v|v.is_empty() || (v.len()>1 && v.starts_with('0')) || !v.bytes().all(|c|c.is_ascii_digit())) {return Err("Invalid release version".into())}
+    Ok([p[0].parse::<u32>().map_err(err)?,p[1].parse::<u32>().map_err(err)?,p[2].parse::<u32>().map_err(err)?])
+}
+fn manifest(v: &Value, wanted: &str) -> Reply<()> {
+    if v["schema"].as_u64()!=Some(1)||v["channel"].as_str()!=Some("stable")||v["version"].as_str()!=Some(wanted) {return Err("Release manifest does not match version".into())}
+    version(wanted)?; Ok(())
+}
+fn embedded_manifest() -> Reply<()> {manifest(&serde_json::from_str(MANIFEST).map_err(err)?,VERSION)}
+fn client()->Reply<Client>{Client::builder().user_agent("VOID-Native-Updater").timeout(Duration::from_secs(120)).build().map_err(err)}
+fn read_url(c:&Client,url:&str,limit:u64)->Reply<Vec<u8>>{
+    let mut response=c.get(url).send().map_err(err)?.error_for_status().map_err(err)?;
+    let mut data=Vec::new();
+    (&mut response).take(limit+1).read_to_end(&mut data).map_err(err)?;
+    if data.len() as u64>limit{return Err("Download exceeds limit".into())} Ok(data)
+}
+fn api(c:&Client,path:&str)->Reply<Value>{serde_json::from_slice(&read_url(c,&format!("{API}{path}"),16*1024*1024)?).map_err(err)}
+fn raw(commit:&str,name:&str)->Reply<String>{
+    if !hex(commit,40){return Err("Invalid Git commit".into())}
+    let mut u=reqwest::Url::parse(RAW).map_err(err)?;
+    {let mut p=u.path_segments_mut().map_err(|_|"Invalid raw URL".to_owned())?;p.pop_if_empty();p.push(commit);for part in name.split('/'){p.push(part);}}
+    Ok(u.to_string())
+}
+fn sha256(data:&[u8])->String{format!("{:x}",Sha256::digest(data))}
+fn file_sha256(path:&Path)->Reply<String>{
+    let mut f=fs::File::open(path).map_err(err)?;let mut h=Sha256::new();let mut b=[0u8;65536];
+    loop{let n=f.read(&mut b).map_err(err)?;if n==0{break}h.update(&b[..n]);}Ok(format!("{:x}",h.finalize()))
+}
+// Git object IDs are SHA-1 over the blob header and contents. Release executable
+// authenticity/integrity is separately checked against GitHub's SHA-256 digest.
+fn sha1(data:&[u8])->String{
+    let mut padded=data.to_vec();let bits=(data.len() as u64)*8;
+    padded.push(0x80);while padded.len()%64!=56{padded.push(0)}padded.extend_from_slice(&bits.to_be_bytes());
+    let mut h=[0x67452301u32,0xefcdab89,0x98badcfe,0x10325476,0xc3d2e1f0];
+    for block in padded.chunks_exact(64){
+        let mut w=[0u32;80];for (i,b) in block.chunks_exact(4).enumerate(){w[i]=u32::from_be_bytes(b.try_into().unwrap())}
+        for i in 16..80{w[i]=(w[i-3]^w[i-8]^w[i-14]^w[i-16]).rotate_left(1)}
+        let [mut a,mut b,mut c,mut d,mut e]=h;
+        for (i,&word) in w.iter().enumerate(){let (f,k)=match i{0..=19=>((b&c)|(!b&d),0x5a827999),20..=39=>(b^c^d,0x6ed9eba1),40..=59=>((b&c)|(b&d)|(c&d),0x8f1bbcdc),_=>(b^c^d,0xca62c1d6)};
+            let t=a.rotate_left(5).wrapping_add(f).wrapping_add(e).wrapping_add(k).wrapping_add(word);e=d;d=c;c=b.rotate_left(30);b=a;a=t;}
+        for(i,v)in[a,b,c,d,e].into_iter().enumerate(){h[i]=h[i].wrapping_add(v)}
     }
-    Err("Python 3.10 or newer is required for the binary updater.".into())
+    h.iter().map(|v|format!("{v:08x}")).collect::<Vec<_>>().join("")
 }
-#[tauri::command]
-pub(super) async fn update_check(state: State<'_, Launcher>) -> Reply<serde_json::Value> {
-    let root = state.root.clone();
-    tauri::async_runtime::spawn_blocking(move || python(&root, &["check", VERSION], false)?.ok_or_else(|| "Missing update response".into())).await.map_err(err)?
+fn git_blob(data:&[u8])->String{let mut b=format!("blob {}\0",data.len()).into_bytes();b.extend_from_slice(data);sha1(&b)}
+fn safe(name:&str)->Reply<()>{
+    if name.is_empty()||name.len()>240||name.starts_with('/')||name.contains('\\')||name.contains(':'){return Err("Unsafe update path".into())}
+    for part in name.split('/'){
+        let stem=part.split('.').next().unwrap_or("").to_ascii_uppercase();
+        if part.is_empty()||part=="."||part==".."||part.ends_with('.')||part.ends_with(' ')||part.chars().any(|c|c.is_control()||"<>\"|?*".contains(c))||matches!(stem.as_str(),"CON"|"PRN"|"AUX"|"NUL"|"CONIN$"|"CONOUT$")||["COM","LPT"].iter().any(|p|stem.strip_prefix(*p).is_some_and(|n|n.len()==1&&n.as_bytes()[0].is_ascii_digit())){
+            return Err(format!("Unsafe update path: {name}"))
+        }
+    }Ok(())
 }
-#[tauri::command]
-pub(super) fn update_install(app: AppHandle, state: State<Launcher>, version: String, commit: String) -> Reply<()> {
-    let mut child = state.child.lock().map_err(err)?;
-    if let Some(p) = child.as_mut() { if p.try_wait().map_err(err)?.is_none() { return Err("Stop the game before installing an update.".into()); } }
-    if commit.len() != 40 || !commit.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) || version.len() > 32 || !version.bytes().all(|b| b.is_ascii_digit() || b == b'.') { return Err("Invalid update version or commit".into()); }
-    let area = state.root.join(".void-update");
-    fs::create_dir_all(&area).map_err(err)?;
-    let pending = area.join("pending");
-    fs::OpenOptions::new().create_new(true).write(true).open(&pending).map_err(|_| "Another update is pending. See .void-update for recovery information.".to_owned())?;
-    let pid = std::process::id().to_string();
-    if let Err(e) = python(&state.root, &["apply", VERSION, &version, &commit, &pid], true) { let _ = fs::remove_file(&pending); return Err(e); }
-    drop(child);
-    app.exit(0);
-    Ok(())
+fn checked(root:&Path,name:&str)->Reply<PathBuf>{
+    safe(name)?;let mut p=root.to_path_buf();
+    for part in name.split('/'){p.push(part);match fs::symlink_metadata(&p){
+        Ok(m)=>{if m.file_type().is_symlink(){return Err(format!("Symlink: {}",p.display()))}
+            #[cfg(windows)] {use std::os::windows::fs::MetadataExt;if m.file_attributes()&0x400!=0{return Err(format!("Reparse point: {}",p.display()))}}
+        },Err(e) if e.kind()==std::io::ErrorKind::NotFound=>{},Err(e)=>return Err(err(e))}}
+    Ok(p)
+}
+fn managed(name:&str)->bool{
+    if matches!(name,"update.json"|"README.md"|"LICENSE"|"changelog.md"){return true}
+    let p:Vec<_>=name.split('/').collect();let ext=name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    if p.first()==Some(&"setup"){return p.len()==2&&matches!(ext.as_str(),"py"|"ps1"|"json")&&name!="setup/f10.json"&&name!="setup/update.py"&&!p[1].starts_with("test_")}
+    p.first()==Some(&"bin")&&p.len()>=2&&name!="bin/larp.exe"&&matches!(ext.as_str(),"exe"|"dll"|"dxil"|"txt"|"ini"|"json"|"md"|"license"|"pdb"|"bin"|"views"|"interface")
+}
+#[derive(Clone)]struct Item{size:u64,digest:String,url:String}
+impl Item{
+    fn matches(&self,p:&Path)->Reply<bool>{
+        if !p.is_file()||fs::metadata(p).map_err(err)?.len()!=self.size{return Ok(false)}
+        Ok(if self.digest.len()==64{file_sha256(p)?==self.digest}else{git_blob(&fs::read(p).map_err(err)?)==self.digest})
+    }
+    fn download(&self,c:&Client,dst:&Path)->Reply<()>{
+        let data=read_url(c,&self.url,self.size)?;
+        if data.len() as u64!=self.size || (if self.digest.len()==64{sha256(&data)}else{git_blob(&data)})!=self.digest{return Err(format!("Digest mismatch: {}",dst.display()))}
+        fs::create_dir_all(dst.parent().ok_or("Missing parent")?).map_err(err)?;fs::write(dst,data).map_err(err)
+    }
+}
+struct Plan{v:String,token:String,files:BTreeMap<String,Item>}
+fn release(c:&Client)->Reply<Option<Plan>>{
+    embedded_manifest()?;
+    let r=api(c,"/releases/latest")?;
+    let tag=r["tag_name"].as_str().ok_or("Missing release tag")?;
+    let v=tag.strip_prefix('v').unwrap_or(tag);
+    if version(v)?<version(VERSION)?{return Ok(None)}
+    if r["draft"].as_bool()!=Some(false)||r["prerelease"].as_bool()!=Some(false){return Err("Not a stable release".into())}
+    let a:Vec<_>=r["assets"].as_array().ok_or("Missing assets")?.iter().filter(|a|a["name"].as_str()==Some("VOID.exe")).collect();
+    if a.len()!=1{return Err("Release must contain exactly one VOID.exe".into())}
+    let a=a[0];let digest=a["digest"].as_str().and_then(|s|s.strip_prefix("sha256:")).filter(|s|hex(s,64)).ok_or("Missing release SHA-256")?;
+    let size=a["size"].as_u64().filter(|n|*n>0&&*n<=MAX_EXE).ok_or("Invalid release size")?;
+    let url=format!("https://github.com/EhRabz/VOID/releases/download/{tag}/VOID.exe");
+    if a["browser_download_url"].as_str()!=Some(url.as_str())||a["state"].as_str()!=Some("uploaded"){return Err("Invalid release asset".into())}
+    let mut commit=api(c,"/git/ref/heads/main")?["object"]["sha"].as_str().ok_or("Missing main commit")?.to_owned();
+    let read_manifest=|id:&str|->Reply<Value>{serde_json::from_slice(&read_url(c,&raw(id,"update.json")?,65536)?).map_err(err)};
+    if manifest(&read_manifest(&commit)?,v).is_err(){
+        commit=api(c,&format!("/commits/{tag}"))?["sha"].as_str().ok_or("Missing release commit")?.to_owned();
+        manifest(&read_manifest(&commit)?,v)?;
+    }
+    if !hex(&commit,40){return Err("Invalid release commit".into())}
+    let tree=api(c,&format!("/git/commits/{commit}"))?["tree"]["sha"].as_str().filter(|s|hex(s,40)).ok_or("Invalid tree")?.to_owned();
+    let tree=api(c,&format!("/git/trees/{tree}?recursive=1"))?;
+    if tree["truncated"].as_bool()!=Some(false){return Err("Incomplete repository tree".into())}
+    let mut files=BTreeMap::new();let mut seen=BTreeSet::new();let mut total=size;
+    for row in tree["tree"].as_array().ok_or("Missing tree entries")?{
+        let n=row["path"].as_str().ok_or("Missing path")?;
+        if row["type"].as_str()==Some("tree")||!managed(n){continue}
+        safe(n)?;
+        if !seen.insert(n.to_ascii_lowercase())||row["type"].as_str()!=Some("blob")||!matches!(row["mode"].as_str(),Some("100644"|"100755")){return Err("Unsafe repository object".into())}
+        let s=row["size"].as_u64().filter(|n|*n<=MAX_FILE).ok_or("Invalid file size")?;
+        let hash=row["sha"].as_str().filter(|s|hex(s,40)).ok_or("Invalid blob digest")?;
+        total=total.checked_add(s).ok_or("Size overflow")?;
+        files.insert(n.to_owned(),Item{size:s,digest:hash.to_owned(),url:raw(&commit,n)?});
+    }
+    if total>MAX_TOTAL||files.len()>4000||!files.contains_key("update.json")||!files.contains_key("bin/SDL3.dll"){return Err("Incomplete or oversized runtime".into())}
+    files.insert("VOID.exe".into(),Item{size,digest:digest.into(),url});
+    let token=sha256(format!("{commit}:{v}:{digest}:{size}").as_bytes())[..40].to_owned();
+    Ok(Some(Plan{v:v.into(),token,files}))
+}
+
+#[derive(Deserialize)]struct EngineMarker{version:String,binary:String,original:String}
+struct Payload{marker:Vec<u8>,engine:Vec<u8>,original:Vec<u8>}
+impl Payload{
+    fn read(path:&Path,wanted:&str)->Reply<Self>{
+        let mut f=fs::File::open(path).map_err(err)?;let size=f.metadata().map_err(err)?.len();
+        if size<32||size>MAX_EXE{return Err("Invalid packed executable".into())}
+        f.seek(SeekFrom::End(-32)).map_err(err)?;let mut tail=[0;32];f.read_exact(&mut tail).map_err(err)?;
+        if &tail[24..]!=MAGIC{return Err("Release is missing the embedded VOID engine; publish a packed build.".into())}
+        let sizes=[u64::from_le_bytes(tail[0..8].try_into().unwrap()),u64::from_le_bytes(tail[8..16].try_into().unwrap()),u64::from_le_bytes(tail[16..24].try_into().unwrap())];
+        if sizes[0]==0||sizes[0]>MAX_FILE||sizes[1]==0||sizes[1]>65536||sizes[2]==0||sizes[2]>MAX_FILE||sizes.iter().sum::<u64>()+32>=size{return Err("Invalid engine payload lengths".into())}
+        f.seek(SeekFrom::End(-((sizes.iter().sum::<u64>()+32) as i64))).map_err(err)?;
+        let mut engine=vec![0;sizes[0] as usize];let mut marker=vec![0;sizes[1] as usize];let mut original=vec![0;sizes[2] as usize];
+        f.read_exact(&mut engine).map_err(err)?;f.read_exact(&mut marker).map_err(err)?;f.read_exact(&mut original).map_err(err)?;
+        let m:EngineMarker=serde_json::from_slice(&marker).map_err(err)?;
+        if m.version!=wanted||m.binary!=sha256(&engine)||m.original!=sha256(&original)||!engine.starts_with(b"MZ")||!original.starts_with(b"MZ"){return Err("Embedded engine integrity/version mismatch".into())}
+        Ok(Self{marker,engine,original})
+    }
+    fn entries(&self)->[(&'static str,&[u8]);3]{[("bin/larp.exe",&self.engine),("setup/f10.json",&self.marker),("setup/original/larp.exe",&self.original)]}
+}
+fn same_bytes(p:&Path,b:&[u8])->Reply<bool>{Ok(p.is_file()&&fs::metadata(p).map_err(err)?.len()==b.len() as u64&&file_sha256(p)?==sha256(b))}
+pub(super)fn runtime_available(root:&Path)->bool{
+    let read=(||->Reply<bool>{
+        if !checked(root,"bin/larp.exe")?.is_file()||!checked(root,"bin/SDL3.dll")?.is_file()||!checked(root,"setup/original/larp.exe")?.is_file(){return Ok(false)}
+        let p=checked(root,"setup/f10.json")?;
+        let m:EngineMarker=serde_json::from_slice(&fs::read(p).map_err(err)?).map_err(err)?;
+        Ok(m.version==VERSION&&hex(&m.binary,64)&&hex(&m.original,64))
+    })();
+    read.unwrap_or(false)
+}
+#[tauri::command]pub(super)fn runtime_ready(state:State<Launcher>)->bool{runtime_available(&state.root)}
+fn check(root:&Path)->Reply<Value>{
+    let bootstrap=!runtime_available(root);
+    let c=client()?;
+    let Some(p)=release(&c)? else{
+        if bootstrap{return Err("Publish this VOID version on GitHub before installing its runtime.".into())}
+        return Ok(json!({"version":VERSION,"commit":"","available":false,"bootstrap":false}))
+    };
+    let mut available=version(&p.v)?>version(VERSION)?||bootstrap;
+    if !available{
+        for(n,i)in &p.files{if !i.matches(&checked(root,n)?)?{available=true;break}}
+        if !available{let payload=Payload::read(&checked(root,"VOID.exe")?,&p.v)?;for(n,b)in payload.entries(){if !same_bytes(&checked(root,n)?,b)?{available=true;break}}}
+    }
+    Ok(json!({"version":p.v,"commit":p.token,"available":available,"bootstrap":bootstrap}))
+}
+#[derive(Serialize,Deserialize)]struct JournalItem{name:String,existed:bool}
+fn allowed_install(n:&str)->bool{managed(n)||matches!(n,"VOID.exe"|"bin/larp.exe"|"setup/f10.json"|"setup/original/larp.exe")}
+fn rollback(root:&Path,tx:&Path)->Reply<()>{
+    let journal=checked(tx,"journal.json")?;
+    if !journal.is_file(){return Ok(())}
+    let items:Vec<JournalItem>=serde_json::from_slice(&fs::read(journal).map_err(err)?).map_err(err)?;
+    let backup=checked(tx,"backup")?;
+    for i in &items{if !allowed_install(&i.name){return Err("Invalid recovery journal".into())}if i.existed&&!checked(&backup,&i.name)?.is_file(){return Err("Missing recovery backup".into())}}
+    for i in items.iter().rev(){let dst=checked(root,&i.name)?;if i.existed{
+        fs::create_dir_all(dst.parent().ok_or("Missing parent")?).map_err(err)?;
+        fs::copy(checked(&backup,&i.name)?,dst).map_err(err)?;
+    }else if dst.is_file(){fs::remove_file(dst).map_err(err)?}}
+    fs::write(checked(tx,"settled")?,b"rolled back").map_err(err)
+}
+fn install(root:&Path,tx:&Path,names:&[String])->Reply<()>{
+    let stage=checked(tx,"stage")?;let backup=checked(tx,"backup")?;fs::create_dir_all(&backup).map_err(err)?;
+    let mut items=Vec::new();
+    for n in names{
+        if !allowed_install(n){return Err("Invalid install path".into())}
+        let dst=checked(root,n)?;let src=checked(&stage,n)?;
+        if !src.is_file()||(dst.exists()&&!dst.is_file()){return Err(format!("Invalid destination: {n}"))}
+        let existed=dst.is_file();if existed{let b=checked(&backup,n)?;fs::create_dir_all(b.parent().ok_or("Missing parent")?).map_err(err)?;fs::copy(&dst,b).map_err(err)?;}
+        items.push(JournalItem{name:n.clone(),existed});
+    }
+    let journal=checked(tx,"journal.json")?;let mut f=fs::File::create(&journal).map_err(err)?;
+    f.write_all(&serde_json::to_vec(&items).map_err(err)?).map_err(err)?;f.sync_all().map_err(err)?;drop(f);
+    for i in &items{
+        let result=(||->Reply<()>{let dst=checked(root,&i.name)?;fs::create_dir_all(dst.parent().ok_or("Missing parent")?).map_err(err)?;
+            fs::rename(checked(&stage,&i.name)?,dst).map_err(err)})();
+        if let Err(e)=result{rollback(root,tx)?;return Err(e)}
+    }
+    fs::write(checked(tx,"settled")?,b"installed").map_err(err)
+}
+fn process_list()->Reply<String>{
+    let mut c=Command::new("tasklist.exe");c.args(["/FO","CSV","/NH"]);
+    #[cfg(windows)]{use std::os::windows::process::CommandExt;c.creation_flags(0x08000000);}
+    let o=c.output().map_err(err)?;if !o.status.success(){return Err("Could not inspect running processes".into())}Ok(String::from_utf8_lossy(&o.stdout).into_owned())
+}
+fn processes()->Reply<Vec<(String,u32)>>{
+    Ok(process_list()?.lines().filter_map(|l|{let mut p=l.split(',');let n=p.next()?.trim_matches('"').to_ascii_lowercase();let id=p.next()?.trim_matches('"').parse().ok()?;Some((n,id))}).collect())
+}
+fn wait_parent(pid:u32)->Reply<()>{
+    let end=Instant::now()+Duration::from_secs(45);
+    while processes()?.iter().any(|(_,id)|*id==pid){if Instant::now()>end{return Err("Launcher did not close".into())}std::thread::sleep(Duration::from_millis(300));}Ok(())
+}
+fn no_running()->Reply<()>{
+    if processes()?.iter().any(|(n,p)|*p!=std::process::id()&&matches!(n.as_str(),"void.exe"|"larp.exe"|"void-update-worker.exe")){return Err("Close other VOID and game instances before updating".into())}Ok(())
+}
+fn lock(root:&Path)->Reply<fs::File>{
+    let p=checked(root,".void-update/native.lock")?;let mut o=fs::OpenOptions::new();o.create(true).read(true).write(true);
+    #[cfg(windows)]{use std::os::windows::fs::OpenOptionsExt;o.share_mode(0);}
+    o.open(p).map_err(|e|format!("Updater already active or lock unavailable: {e}"))
+}
+#[cfg(windows)]fn console_open(){
+    #[link(name="kernel32")]unsafe extern "system"{fn AllocConsole()->i32;fn SetConsoleTitleW(title:*const u16)->i32;}
+    let t:Vec<u16>="VOID update / runtime installation".encode_utf16().chain(Some(0)).collect();
+    unsafe{AllocConsole();SetConsoleTitleW(t.as_ptr());}
+}
+#[cfg(not(windows))]fn console_open(){}
+#[cfg(windows)]fn console_line(s:&str){
+    #[link(name="kernel32")]unsafe extern "system"{fn GetStdHandle(which:u32)->*mut std::ffi::c_void;fn WriteConsoleW(handle:*mut std::ffi::c_void,buffer:*const u16,count:u32,written:*mut u32,reserved:*mut std::ffi::c_void)->i32;}
+    let t:Vec<u16>=format!("{s}\r\n").encode_utf16().collect();let mut written=0;
+    unsafe{let h=GetStdHandle((-11i32)as u32);if !h.is_null()&&h as isize != -1{WriteConsoleW(h,t.as_ptr(),t.len() as u32,&mut written,std::ptr::null_mut());}}
+}
+#[cfg(not(windows))]fn console_line(s:&str){eprintln!("{s}")}
+fn log(root:&Path,s:&str){console_line(s);if let Ok(p)=checked(root,".void-update/last-update.log"){if let Ok(mut f)=fs::OpenOptions::new().create(true).append(true).open(p){let _=writeln!(f,"{s}");}}}
+fn apply(root:&Path,target:&str,token:&str,pid:u32)->Reply<()>{
+    let _lock=lock(root)?;let pending=checked(root,PENDING)?;
+    if fs::read_to_string(&pending).map_err(err)?!="native-v1"{return Err("No native update is pending".into())}
+    let tx=checked(root,TX)?;
+    if tx.exists(){return Err("Previous transaction needs recovery".into())}
+    let result=(||->Reply<()>{
+        wait_parent(pid)?;no_running()?;
+        let c=client()?;let p=release(&c)?.ok_or("No compatible release")?;
+        if p.v!=target||p.token!=token{return Err("Release changed; check again".into())}
+        if tx.exists(){return Err("Previous transaction needs recovery".into())}
+        let stage=checked(&tx,"stage")?;fs::create_dir_all(&stage).map_err(err)?;
+        let mut names=Vec::new();
+        for(n,i)in &p.files{if !i.matches(&checked(root,n)?)?{log(root,&format!("Downloading {n}"));i.download(&c,&checked(&stage,n)?)?;names.push(n.clone())}}
+        let exe=if names.iter().any(|n|n=="VOID.exe"){checked(&stage,"VOID.exe")?}else{checked(root,"VOID.exe")?};
+        let payload=Payload::read(&exe,target)?;
+        for(n,b)in payload.entries(){if !same_bytes(&checked(root,n)?,b)?{let d=checked(&stage,n)?;fs::create_dir_all(d.parent().ok_or("Missing parent")?).map_err(err)?;fs::write(d,b).map_err(err)?;names.push(n.into())}}
+        names.sort_by_key(|n|n=="VOID.exe");no_running()?;install(root,&tx,&names)?;
+        log(root,&format!("VOID {target} installed: {} changed files",names.len()));Ok(())
+    })();
+    let unsettled=checked(&tx,"journal.json")?.exists()&&!checked(&tx,"settled")?.exists();
+    if !unsettled{
+        if tx.exists(){fs::remove_dir_all(&tx).map_err(err)?}
+        fs::remove_file(&pending).map_err(err)?;
+    }
+    result?;
+    Command::new(checked(root,"VOID.exe")?).current_dir(root).spawn().map_err(err)?;Ok(())
+}
+fn recover(root:&Path)->Reply<()>{
+    let _lock=lock(root)?;no_running()?;
+    let p=checked(root,PENDING)?;
+    if fs::read_to_string(&p).map_err(err)?!="native-v1"{return Err("Not a native update; use the previous updater recovery procedure".into())}
+    let tx=checked(root,TX)?;
+    if tx.exists(){if !checked(&tx,"settled")?.exists(){rollback(root,&tx)?}fs::remove_dir_all(tx).map_err(err)?}
+    fs::remove_file(p).map_err(err)?;log(root,"Recovery complete.");Ok(())
+}
+#[cfg(windows)]fn message(s:&str){
+    #[link(name="user32")]unsafe extern "system"{fn MessageBoxW(hwnd:*mut std::ffi::c_void,text:*const u16,caption:*const u16,kind:u32)->i32;}
+    let a:Vec<u16>=s.encode_utf16().chain(Some(0)).collect();let b:Vec<u16>="VOID updater".encode_utf16().chain(Some(0)).collect();
+    unsafe{MessageBoxW(std::ptr::null_mut(),a.as_ptr(),b.as_ptr(),0x10);}
+}
+#[cfg(not(windows))]fn message(s:&str){eprintln!("{s}")}
+pub(super)fn startup_pending(root:&Path)->bool{
+    if checked(root,PENDING).is_ok_and(|p|p.exists()){
+        message("VOID update in progress or interrupted. If the updater is no longer running, close all VOID instances and run VOID.exe --void-recover.");
+        return true
+    }
+    if let Ok(p)=checked(root,".void-update/void-update-worker.exe"){let _=fs::remove_file(p);}
+    false
+}
+pub(super)fn worker_mode()->bool{
+    let a:Vec<_>=std::env::args().collect();
+    let result=match a.get(1).map(String::as_str){
+        Some("--void-update-worker") if a.len()==6=>{console_open();let root=PathBuf::from(&a[2]);log(&root,"Preparing verified VOID runtime installation...");let r=a[5].parse::<u32>().map_err(err).and_then(|pid|apply(&root,&a[3],&a[4],pid));if let Err(e)=&r{log(&root,e)}r},
+        Some("--void-recover")=>std::env::current_exe().map_err(err).and_then(|p|recover(p.parent().ok_or("No installation folder")?)),
+        _=>return false
+    };
+    if let Err(e)=result{message(&format!("{e}\nSee .void-update/last-update.log. If an update is interrupted, run VOID.exe --void-recover after closing all instances."))}
+    true
+}
+#[tauri::command]pub(super)async fn update_check(state:State<'_,Launcher>)->Reply<Value>{
+    let root=state.root.clone();tauri::async_runtime::spawn_blocking(move||check(&root)).await.map_err(err)?
+}
+#[tauri::command]pub(super)fn update_install(app:AppHandle,state:State<Launcher>,version:String,commit:String)->Reply<()>{
+    let mut child=state.child.lock().map_err(err)?;
+    if let Some(p)=child.as_mut(){if p.try_wait().map_err(err)?.is_none(){return Err("Stop the game before updating".into())}}
+    if !hex(&commit,40)||self::version(&version)?<self::version(VERSION)?{return Err("Invalid update target".into())}
+    let root=&state.root;let area=checked(root,".void-update")?;fs::create_dir_all(&area).map_err(err)?;
+    let pending=checked(root,PENDING)?;let mut f=fs::OpenOptions::new().create_new(true).write(true).open(&pending).map_err(|_|"Another update is pending".to_owned())?;
+    if let Err(e)=f.write_all(b"native-v1").and_then(|_|f.sync_all()){drop(f);let _=fs::remove_file(&pending);return Err(err(e))}drop(f);
+    let result=(||->Reply<()>{
+        let worker=checked(root,".void-update/void-update-worker.exe")?;
+        fs::copy(std::env::current_exe().map_err(err)?,&worker).map_err(err)?;
+        Command::new(worker).arg("--void-update-worker").arg(root).arg(&version).arg(&commit).arg(std::process::id().to_string()).current_dir(root).spawn().map_err(err)?;
+        Ok(())
+    })();
+    if let Err(e)=result{let _=fs::remove_file(pending);return Err(e)}
+    drop(child);app.exit(0);Ok(())
+}
+#[cfg(test)]mod tests{
+    use super::*;
+    #[test]fn hashes(){assert_eq!(sha1(b"abc"),"a9993e364706816aba3e25717850c26c9cd0d89d");assert_eq!(git_blob(b"hello"),"b6fc4c620b67d95f953a5c1c1230aaab5db5a1b0");}
+    #[test]fn paths(){for n in ["../a","bin/CON.txt","bin/a\\b","bin/a.","C:/foo"]{assert!(safe(n).is_err())}assert!(safe("bin/SDL3.dll").is_ok());assert!(!managed("launcher/settings.json"));}
+    #[test]fn versions(){assert!(version("3.10.0").unwrap()>version("3.9.9").unwrap());assert!(version("3.03.2").is_err());}
 }

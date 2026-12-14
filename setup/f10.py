@@ -368,7 +368,7 @@ def install():
         BACKUP.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(BIN,BACKUP)
     tmp=BIN.with_suffix('.new'); shutil.copy2(new,tmp); os.replace(tmp,BIN)
-    MARKER.write_text(json.dumps({'binary':sha(BIN),'revision':revision,'recall_audit':1,'recall_residency':1,'schedule':1}),encoding='utf-8')
+    MARKER.write_text(json.dumps({'binary':sha(BIN),'revision':revision,'recall_audit':1,'recall_residency':1,'schedule':1,'version':env['VOID_RELEASE_VERSION'],'original':ORIGINAL}),encoding='utf-8')
     print(f'Engine installed in {time.monotonic()-started:.1f}s. Original executable preserved.')
 
 if __name__=='__main__':
