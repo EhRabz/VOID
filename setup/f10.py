@@ -1,5 +1,5 @@
 from pathlib import Path
-import hashlib, json, os, re, shutil, subprocess, sys, urllib.request, zipfile
+import hashlib, json, os, re, shutil, subprocess, sys, time, urllib.request, zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
 BIN = ROOT / 'bin' / 'larp.exe'
@@ -289,7 +289,7 @@ def void_perf(s):
                 line("Resolution", super::void_resolution(), Tone::Value),
                 Row { band: Band::Head, spans: head },
             ];''')
-    return s + "\nstatic VOID_OUTPUT: AtomicU64 = AtomicU64::new(0);\n\npub(super) fn void_output(w: u32, h: u32) {\n    VOID_OUTPUT.store((u64::from(w) << 32) | u64::from(h), Ordering::Relaxed);\n}\n\npub(super) fn void_resolution() -> String {\n    let size = VOID_OUTPUT.load(Ordering::Relaxed);\n    if size == 0 { return \"Pending\".into(); }\n    format!(\"{} x {}\", size >> 32, size as u32)\n}\n\npub(super) fn void_cpu() -> &'static str {\n    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();\n    NAME.get_or_init(|| {\n        #[cfg(target_arch = \"x86_64\")]\n        {\n            use std::arch::x86_64::__cpuid;\n            if unsafe { __cpuid(0x80000000) }.eax >= 0x80000004 {\n                let mut bytes = Vec::with_capacity(48);\n                for leaf in 0x80000002..=0x80000004 {\n                    let r = unsafe { __cpuid(leaf) };\n                    for v in [r.eax, r.ebx, r.ecx, r.edx] {\n                        bytes.extend_from_slice(&v.to_le_bytes());\n                    }\n                }\n                let name = String::from_utf8_lossy(&bytes);\n                let name = name.trim_matches('\\0').trim();\n                if !name.is_empty() { return name.to_owned(); }\n            }\n        }\n        \"Unknown CPU\".into()\n    })\n}\n\npub(super) fn void_gpu() -> &'static str {\n    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();\n    if let Some(name) = NAME.get() { return name; }\n    if let Some(name) = crate::host::host_if_initialized().and_then(|host| host.void_adapter_name()) {\n        return NAME.get_or_init(|| name);\n    }\n    \"Unknown GPU\"\n}\n\npub(super) const VOID_VERSION: &str = concat!(\"VOID V\", env!(\"VOID_RELEASE_VERSION\"));\n"
+    return s + "\nstatic VOID_OUTPUT: AtomicU64 = AtomicU64::new(0);\n\npub(super) fn void_output(w: u32, h: u32) {\n    VOID_OUTPUT.store((u64::from(w) << 32) | u64::from(h), Ordering::Relaxed);\n}\n\npub(super) fn void_resolution() -> String {\n    let size = VOID_OUTPUT.load(Ordering::Relaxed);\n    if size == 0 { return \"Pending\".into(); }\n    format!(\"{} x {}\", size >> 32, size as u32)\n}\n\npub(super) fn void_cpu() -> &'static str {\n    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();\n    NAME.get_or_init(|| {\n        #[cfg(target_arch = \"x86_64\")]\n        {\n            use std::arch::x86_64::__cpuid;\n            if __cpuid(0x80000000).eax >= 0x80000004 {\n                let mut bytes = Vec::with_capacity(48);\n                for leaf in 0x80000002..=0x80000004 {\n                    let r = __cpuid(leaf);\n                    for v in [r.eax, r.ebx, r.ecx, r.edx] {\n                        bytes.extend_from_slice(&v.to_le_bytes());\n                    }\n                }\n                let name = String::from_utf8_lossy(&bytes);\n                let name = name.trim_matches('\\0').trim();\n                if !name.is_empty() { return name.to_owned(); }\n            }\n        }\n        \"Unknown CPU\".into()\n    })\n}\n\npub(super) fn void_gpu() -> &'static str {\n    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();\n    if let Some(name) = NAME.get() { return name; }\n    if let Some(name) = crate::host::host_if_initialized().and_then(|host| host.void_adapter_name()) {\n        return NAME.get_or_init(|| name);\n    }\n    \"Unknown GPU\"\n}\n\npub(super) const VOID_VERSION: &str = concat!(\"VOID V\", env!(\"VOID_RELEASE_VERSION\"));\n"
 
 def void_overlay(s):
     return swap(s, '        let texel = texel(format)?;\n        let buffers:', '        super::perf::void_output(width, height);\n        let texel = texel(format)?;\n        let buffers:')
@@ -307,17 +307,21 @@ def void_host(s):
 
     pub(crate) fn adapter_memory(&self) -> u64 {''')
 
+def recipe_revision():
+    return hashlib.sha256(Path(__file__).read_bytes()+(ROOT/'launcher'/'package.json').read_bytes()+b''.join((ROOT/'setup'/n).read_bytes() for n in ('f10_batch.rs','f10_actions.rs','f10_view.rs','f10_mouse.rs','f10_mouse_window.rs','recall_audit.rs','recall_residency.rs','schedule.rs'))).hexdigest()
+
 def install():
+    started = time.monotonic()
     if os.name != 'nt': raise RuntimeError('Run on Windows.')
     if not BIN.is_file(): raise RuntimeError('Extract the complete VOID package first.')
     if len(sys.argv)>1 and sys.argv[1]=='restore': return restore()
     current = sha(BIN)
-    revision = hashlib.sha256(Path(__file__).read_bytes()+b''.join((ROOT/'setup'/n).read_bytes() for n in ('f10_batch.rs','f10_actions.rs','f10_view.rs','f10_mouse.rs','f10_mouse_window.rs','recall_audit.rs','recall_residency.rs','schedule.rs'))).hexdigest()
+    revision = recipe_revision()
     if MARKER.is_file() and BACKUP.is_file() and sha(BACKUP) == ORIGINAL:
         try:
             marker = json.loads(MARKER.read_text(encoding='utf-8'))
-            if marker.get('binary') == current and marker.get('revision') == revision:
-                print('F10 appearance already built.'); return
+            if not os.environ.get('VOID_FORCE_ENGINE_BUILD') and marker.get('binary') == current and marker.get('revision') == revision:
+                print('Engine cache hit: verified executable and recipe unchanged.'); return
         except (ValueError, OSError): pass
     if current != ORIGINAL and (not BACKUP.is_file() or sha(BACKUP) != ORIGINAL):
         raise RuntimeError('Original VOID executable could not be verified. Extract into a fresh directory.')
@@ -341,13 +345,22 @@ def install():
     for p,b in originals.items():
         if blob(b)!=HASHES[p]: raise RuntimeError('Pinned source mismatch: '+p)
     patched={PERF:void_perf(originals[PERF].decode()),OVERLAY:void_overlay(originals[OVERLAY].decode()),SMALL:void_small(originals[SMALL].decode()),HOST:void_host(schedule_host(originals[HOST].decode())),MIPS:schedule_line(adaptive_residency(recall_audit(originals[MIPS].decode()))),CARDZONES:forge_timing(originals[CARDZONES].decode()),LOOK:mouse_look(batch_only(skin(originals[LOOK].decode()))),MENU:mouse_menu(menu_only(originals[MENU].decode())),DLSS:dlss_live(originals[DLSS].decode()),MOUSE:mouse_window(originals[MOUSE].decode()),SETTINGS:mouse_exports(originals[SETTINGS].decode()),LIFECYCLE:mouse_lifecycle(originals[LIFECYCLE].decode())}
-    for p,s in patched.items(): (source/p).write_bytes(s.encode())
+    changed = 0
+    for p,s in patched.items():
+        dest=source/p
+        data=s.encode()
+        if not dest.exists() or dest.read_bytes()!=data:
+            dest.write_bytes(data)
+            changed += 1
+    print(f'Engine source: {changed} changed, {len(patched)-changed} reused.',flush=True)
     env=os.environ.copy()
     for k in ('RUSTFLAGS','CARGO_ENCODED_RUSTFLAGS','VOID_BUILD_ID'): env.pop(k,None)
     env['CARGO_TARGET_DIR']=str(WORK/'target')
     env['VOID_RELEASE_VERSION']=json.loads((ROOT/'launcher'/'package.json').read_text(encoding='utf-8'))['version']
     print('Compiling VOID engine with F9 system information and existing diagnostics. Original executable remains in place until build succeeds.',flush=True)
-    subprocess.run(['cargo','build','--release','--locked','-p','larp'],cwd=source,env=env,check=True)
+    if os.environ.get('VOID_FORCE_ENGINE_BUILD'):
+        subprocess.run(['cargo','clean'],cwd=source,env=env,check=True)
+    subprocess.run(['cargo','build','--release','--locked','--timings','-p','larp'],cwd=source,env=env,check=True)
     new=WORK/'target'/'release'/'larp.exe'
     if not new.is_file() or new.stat().st_size<1000000: raise RuntimeError('Build output missing.')
     if BACKUP.exists() and sha(BACKUP)!=ORIGINAL: raise RuntimeError('Existing backup differs from original; refusing to overwrite.')
@@ -356,7 +369,7 @@ def install():
         shutil.copy2(BIN,BACKUP)
     tmp=BIN.with_suffix('.new'); shutil.copy2(new,tmp); os.replace(tmp,BIN)
     MARKER.write_text(json.dumps({'binary':sha(BIN),'revision':revision,'recall_audit':1,'recall_residency':1,'schedule':1}),encoding='utf-8')
-    print('VOID F10 appearance built. The original executable is preserved in setup.')
+    print(f'Engine installed in {time.monotonic()-started:.1f}s. Original executable preserved.')
 
 if __name__=='__main__':
     try: install()

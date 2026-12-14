@@ -1,3 +1,11 @@
+## [3.3.4] — Build iteration
+
+- Preserve Cargo artifacts and avoid rewriting identical patched engine sources.
+- Add engine-only and explicit clean builds, Cargo timing reports and process preflight.
+- Restrict pnpm optional architecture selection to Windows x64.
+- Synchronize versioned icons and metadata; remove unnecessary CPUID unsafe blocks.
+- Windows build and performance validation pending.
+
 ## [3.3.3] — F9 system information
 
 - Added build version, selected GPU, CPU model and active output resolution to the detailed F9 performance panel.

@@ -17,31 +17,39 @@ if errorlevel 1 (
 )
 %PYTHON_CMD% -c "import sys; sys.exit(0 if sys.version_info >= (3,10) else 1)"
 if errorlevel 1 (echo Python 3.10 or newer is required. & goto fail)
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0setup\build_preflight.ps1"
+if errorlevel 1 goto fail
 set "RUSTFLAGS="
 set "CARGO_ENCODED_RUSTFLAGS="
 set "CARGO_TARGET_DIR=%~dp0launcher\target"
+if /i "%~1"=="engine" goto engine
 pushd "%~dp0launcher"
 call pnpm install --frozen-lockfile
 if errorlevel 1 (popd & goto fail)
 call pnpm build
 if errorlevel 1 (popd & goto fail)
 pushd src-tauri
-rem Force only the launcher package to rebuild its Windows icon resources.
-cargo clean -p void-launcher --release
-if errorlevel 1 (popd & popd & goto fail)
-cargo build --release --locked
+if /i "%~1"=="clean" (
+    cargo clean
+    if errorlevel 1 (popd & popd & goto fail)
+)
+cargo build --release --locked --timings
 if errorlevel 1 (popd & popd & goto fail)
 popd
 popd
 copy /y "%CARGO_TARGET_DIR%\release\void-launcher.exe" "%~dp0VOID.exe" >nul
 if errorlevel 1 goto fail
 if /i "%~1"=="launcher" goto shortcut
-echo Building VOID F10 and live upscaling...
+:engine
+echo Building VOID engine (unchanged builds are skipped)...
+if /i "%~1"=="clean" set "VOID_FORCE_ENGINE_BUILD=1"
 %PYTHON_CMD% "%~dp0setup\f10.py"
 if errorlevel 1 goto fail
+if /i "%~1"=="engine" goto complete
 :shortcut
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0setup\shortcut.ps1"
 if errorlevel 1 echo Desktop shortcut could not be created. Open VOID.exe directly.
+:complete
 echo Build complete. Open VOID.exe.
 pause
 exit /b 0
