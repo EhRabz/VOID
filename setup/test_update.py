@@ -8,10 +8,26 @@ class UpdateTests(unittest.TestCase):
   self.assertGreater(update.version('3.10.0'),update.version('3.9.9'))
   for v in ['3.3','3.03.2','3.3.2-beta','v3.3.2','3.3.2/..',None]:
    with self.assertRaises(ValueError):update.version(v)
- def test_check_pins_commit(self):
-  commit='a'*40
-  with patch.object(update,'api',return_value={'object':{'sha':commit}}),patch.object(update,'manifest',return_value={'version':'3.4.0'}) as m:
-   self.assertTrue(update.check('3.3.2')['available']);m.assert_called_once_with(commit)
+ def test_check_pins_release(self):
+  token='a'*40
+  with patch.object(update,'release',return_value=('3.4.0',token,{})):
+   self.assertEqual(update.check('3.3.2'),{'version':'3.4.0','commit':token,'available':True})
+ def test_same_version_binary_change(self):
+  with tempfile.TemporaryDirectory() as d:
+   root=Path(d)
+   (root/'VOID.exe').write_bytes(b'old')
+   info=(3,update.hashlib.sha256(b'new').hexdigest(),'https://example.invalid')
+   with patch.object(update,'ROOT',root),patch.object(update,'release',return_value=('3.3.2','a'*40,{'VOID.exe':info})):
+    self.assertTrue(update.check('3.3.2')['available'])
+    (root/'VOID.exe').write_bytes(b'new')
+    self.assertFalse(update.check('3.3.2')['available'])
+ def test_stage_skips_unchanged(self):
+  with tempfile.TemporaryDirectory() as d:
+   root=Path(d)
+   (root/'VOID.exe').write_bytes(b'old')
+   info=(3,update.hashlib.sha256(b'old').hexdigest(),'https://example.invalid')
+   with patch.object(update.urllib.request,'urlopen',side_effect=AssertionError('unnecessary download')):
+    self.assertEqual(update.stage_binary(root,root/'stage',{'VOID.exe':info}),[])
  def test_paths(self):
   for name in ['../game','bin/../save','C:/game','bin/CON.txt','bin/a.','bin/a\\b']:
    with self.assertRaises(ValueError):update.safe_path(name)
