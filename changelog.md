@@ -1,5 +1,7 @@
 ## [3.4.0] — Experimental SM 6.10
 
+- Add NVIDIA developer-account and driver-install confirmation before selecting SM 6.10. Link official 635.05 download; require actual GPU capability probe after installation. Return to SM 6.6 on failed checks. Strip ANSI escape sequences and unrelated engine logs from compatibility popup.
+
 - Rename developer engine and menu helpers, build folder and runtime engine marker to VOID names. Preserve pinned upstream source attribution and legal notices.
 
 - Default SM 6.6, optional SM 6.10 with local Agility 621 and DXC installation, signature/hash checks, capability probe and isolated pipeline cache. Use actual selected adapter and existing triangle-position replacements. Driver updates remain manual. Windows build/runtime testing outstanding.

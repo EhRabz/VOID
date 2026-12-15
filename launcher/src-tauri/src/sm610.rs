@@ -114,7 +114,14 @@ pub(super) fn probe(root:&Path)->Reply<String>{
  let mut c=Command::new(exe);
  quiet(&mut c).current_dir(&bin).arg("sm610-probe").env("VOID_REQUIRE_SM610","1").env("LARP_SM_6_10","1").env_remove("LARP_AGILITY").env("LARP_SHADER_REPLACE",bin.join("shader-replace")).env("LARP_NO_MODS","1").env("LARP_LOG","info");
  let out=c.output().map_err(err)?;
- let stdout=String::from_utf8_lossy(&out.stdout);let stderr=String::from_utf8_lossy(&out.stderr);
+ let stdout=strip_ansi(&String::from_utf8_lossy(&out.stdout));let stderr=strip_ansi(&String::from_utf8_lossy(&out.stderr));
  if out.status.success(){if let Some(line)=stdout.lines().find_map(|l|l.strip_prefix("VOID_SM610 OK ")){return Ok(line.to_owned())}}
- Err(format!("SM 6.10 unavailable: {} {}\nUpdate to a compatible GPU driver or select SM 6.6. Driver support: https://devblogs.microsoft.com/directx/agility-sdk-1-621-retail-and-shader-model-6-10/",stdout.trim(),stderr.trim()))
+ let diagnostic=stderr.lines().chain(stdout.lines()).find(|l|l.contains("SM 6.10 is not exposed")||l.contains("VOID_SM610 ERROR")||l.starts_with("Error:")).unwrap_or("The selected adapter failed the SM 6.10 capability probe.");
+ Err(format!("{diagnostic}\nUpdate to a compatible driver or select SM 6.6."))
+}
+
+fn strip_ansi(s:&str)->String{
+ let mut out=String::new();let mut chars=s.chars().peekable();
+ while let Some(c)=chars.next(){if c=='\x1b'&&chars.peek()==Some(&'['){chars.next();for n in chars.by_ref(){if ('@'..='~').contains(&n){break}}}else if !c.is_control()||c=='\n'||c=='\t'{out.push(c)}}
+ out
 }
