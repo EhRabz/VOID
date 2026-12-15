@@ -231,8 +231,10 @@ def void_control_metadata(s):
 
 def void_camera_mouse(s):
     # Keep one settings source; publish delay to the existing camera hook.
-    s=swap(s,'    crate::vehicle::set_auto_center_mode(s.vehicle_auto_center);','''    crate::vehicle::set_auto_center_mode(s.vehicle_auto_center);
-    crate::vehicle::void_set_auto_center_delay(void_camera_delay_from(&s.entries));''')
+    s=swap(s,'    VEHICLE_AUTO_CENTER_MODE.store(s.vehicle_auto_center as u8, Ordering::Relaxed);\n    crate::vehicle::set_auto_center_mode(s.vehicle_auto_center);','''    let camera_mode = if s.vehicle_auto_center == AutoCenterMode::On {AutoCenterMode::Auto} else {s.vehicle_auto_center};
+    VEHICLE_AUTO_CENTER_MODE.store(camera_mode as u8, Ordering::Relaxed);
+    crate::vehicle::void_set_auto_center_delay(void_camera_delay_from(&s.entries));
+    crate::vehicle::set_auto_center_mode(camera_mode);''')
     s=swap(s,'        let profile = infer_profile(&custom);','''        // Legacy native "on" becomes delayed recenter; explicit off stays off.
         if auto_center == AutoCenterMode::On { auto_center = AutoCenterMode::Auto; }
         let profile = infer_profile(&custom);''')
@@ -263,7 +265,13 @@ pub(crate) fn void_set_auto_center_delay(seconds:f32) {
     s=swap(s,'< AUTO_CENTER_IDLE_DELAY_US','< AUTO_CENTER_IDLE_DELAY_US.load(Ordering::Relaxed)')
     s=swap(s,'let hook_auto_center = ac_mode != AutoCenterMode::On || crate::mousehook::active();','let hook_auto_center = true; // install the verified hook at startup even when disabled')
     s=swap(s,'        AutoCenterMode::Off => AutoCenterMode::On,\n            AutoCenterMode::On => AutoCenterMode::Auto,','        AutoCenterMode::Off => AutoCenterMode::Auto,\n            AutoCenterMode::On => AutoCenterMode::Auto,')
-    s=swap(s,'        assert_eq!(cycle_auto_center(), AutoCenterMode::On);','        assert_eq!(cycle_auto_center(), AutoCenterMode::Auto);')
+    s=swap(s,'        assert_eq!(cycle_auto_center(), AutoCenterMode::On);','''        assert_eq!(cycle_auto_center(), AutoCenterMode::Auto);
+        void_set_auto_center_delay(3.0);
+        assert!(should_bypass_auto_center_at(AutoCenterMode::Auto, 1_000_000, 3_999_999));
+        assert!(!should_bypass_auto_center_at(AutoCenterMode::Auto, 1_000_000, 4_000_000));
+        void_set_auto_center_delay(0.0);
+        assert!(!should_bypass_auto_center_at(AutoCenterMode::Auto, 1_000_000, 1_000_000));
+        void_set_auto_center_delay(1.5);''')
     return s
 
 def void_profile_storage(s):
