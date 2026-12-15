@@ -179,3 +179,11 @@ For maintainers: run the normal `Build VOID.cmd` before publishing. It builds/ve
 All launcher-generated runtime folders live under `%LOCALAPPDATA%\VOID`: engine/DLLs/shaders, cache, launcher settings and WebView data, Forge data, logs, and update staging/recovery. `VOID.exe` remains wherever you put it and is replaced in place by the updater. Save and player data live in the Windows Documents known folder under `VOID/data` (including redirected Documents). Existing adjacent user data is copied once without replacing existing files; originals and previous upstream shader caches are left intact. Developer source/build trees remain in the checkout. A new runtime installation is required before playing if the matching engine is not yet installed locally.
 
 Existing Documents saves take priority. When Documents data is empty, the launcher copies legacy data from LocalAppData first, then from a recognized older installation if needed. Old saves are never deleted; use Import saves to select another source.
+
+### 3.3.6 compiler and cache options
+
+- Normal build: upstream Thin LTO. `Build VOID.cmd dist`: upstream Fat LTO / one codegen unit. `Build VOID.cmd fast`: no cross-crate LTO for build-time comparison. These are experimental profiles; benchmark before distribution.
+- `Build VOID.cmd shaders`: recheck DXC and replacement shader build inputs. Content-addressed build cache is stored in `%LOCALAPPDATA%\VOID\build-shader-cache`, independent of Cargo clean. Worker settings remain upstream (override with LARP_DXC_JOBS).
+- Set DXC or DXC_6_10 to the path of a working compiler. SM 6.10 detection uses an actual compile probe; unavailable compilers retain the existing fallback and emit one warning.
+- Existing `%LOCALAPPDATA%\larp\cache` files are copied without overwriting on first Play; existing upstream translator and driver cache validation remains intact. F9 displays shader cache hits/misses. Developer build statistics: `setup/f10-build/shader-build-report.json`.
+- Developer replacement shader outputs are still separate from the repo's published runtime shader set. A compatible compiler and Windows benchmark are required to validate newer variants before shipping them.

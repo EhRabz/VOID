@@ -54,6 +54,18 @@ pub(super) fn migrate(old:&Path,new:&Path)->Reply<()>{
     for name in ["game-dir.txt","logs","forge","mfg"]{copy_missing(&old.join(name),&new.join(name))?;}
     fs::write(marker,b"Legacy user data copied; original files retained.").map_err(err)
 }
+// Keep both cache generations. The upstream translator keys entries by
+// source, settings and GPU capabilities; D3D12 validates driver pipeline blobs.
+pub(super) fn migrate_shader_cache(root:&Path)->Reply<()>{
+    let marker=root.join(".legacy-cache-imported-v1");
+    if marker.exists(){return Ok(())}
+    let local=std::env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA is missing")?;
+    let old=PathBuf::from(local).join("larp").join("cache");
+    if !old.is_dir(){return Ok(())}
+    let dest=root.join("cache");
+    copy_missing(&old,&dest)?;
+    fs::write(marker,b"Copied missing legacy cache files; compatibility verified by engine; originals retained.").map_err(err)
+}
 // Documents is resolved via the platform's known-folder API (including redirected folders).
 pub(super) fn prepare_data(root:&Path,data:&Path,old:Option<&Path>)->Reply<()>{
     let parent=data.parent().ok_or("Missing Documents VOID directory")?;

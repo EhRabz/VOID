@@ -1,3 +1,13 @@
+## [3.3.6] — Shader and compiler optimization
+
+- Copy legacy runtime cache without overwriting or deleting existing files; retain upstream compatibility checks.
+- Add persistent SHA-256 replacement shader build cache and compiler capability probes, including SM 6.10 fallback reporting.
+- Report shader build hits/misses and cumulative worker time; show runtime shader cache counts in detailed F9.
+- Remove obsolete classic F10 rendering helpers; keep active settings/input logic.
+- Keep Thin LTO default; add optional Fat LTO and no-LTO build profiles for testing.
+- Keep standalone installer, LocalAppData runtime and Documents save paths.
+- Windows build, GPU benchmarks, and distribution of newly compiled replacement shaders remain unverified/outstanding.
+
 ## [3.3.5] — Standalone native installer
 
 - Store runtime, caches, launcher settings, logs and update transactions under `%LOCALAPPDATA%\VOID`; replace the launcher at its original path across drives.

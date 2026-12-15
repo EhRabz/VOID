@@ -1,4 +1,5 @@
 from pathlib import Path
+import shader_build
 import hashlib, json, os, re, shutil, subprocess, sys, time, urllib.request, zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -20,7 +21,8 @@ HOST = 'crates/larp-gpu/src/host.rs'
 PERF = 'crates/larp-gpu/src/overlay/perf.rs'
 OVERLAY = 'crates/larp-gpu/src/overlay.rs'
 SMALL = 'crates/larp-gpu/src/overlay/painted/small.rs'
-HASHES = {PERF:'fbecd2c2685cd8ce382a189496bf0eb58ff56a0e', OVERLAY:'98a15af76778d4fe275169199bad4b6db425b97f', SMALL:'0bae023f7658adecf0f539a542fb23bd64377784', HOST:'a543e0c84b7fc81f1d3c91cfc1ada28e458672fd', MIPS:'999ec4634fc3adae75d437a65c11f5c5f9d8119f', CARDZONES:'9221835fc974a6cc8ac1ebfd6af30fdcb128f59c', LOOK:'8a9db65c5bf1afec6dcd70e800f9678b6707d3fa', MENU:'4e41c3f47cf60a2375c5d4d864785367836a66b1', DLSS:'2556fcefa90c47a23ad225e12c02e4dfdced299b', MOUSE:'92a27a16ce657a5d870502d3f154aa87f3a304a2', SETTINGS:'82cbe9fa25e863edb012f98211174a8d671d004d', LIFECYCLE:'32ab5612b497c01bcd547bc60297582a1820dba9'}
+BUILD_RS = 'apps/larp/build.rs'
+HASHES = {BUILD_RS:'2329f6fe5eb650e9c4d94f325b57097652137529', PERF:'fbecd2c2685cd8ce382a189496bf0eb58ff56a0e', OVERLAY:'98a15af76778d4fe275169199bad4b6db425b97f', SMALL:'0bae023f7658adecf0f539a542fb23bd64377784', HOST:'a543e0c84b7fc81f1d3c91cfc1ada28e458672fd', MIPS:'999ec4634fc3adae75d437a65c11f5c5f9d8119f', CARDZONES:'9221835fc974a6cc8ac1ebfd6af30fdcb128f59c', LOOK:'8a9db65c5bf1afec6dcd70e800f9678b6707d3fa', MENU:'4e41c3f47cf60a2375c5d4d864785367836a66b1', DLSS:'2556fcefa90c47a23ad225e12c02e4dfdced299b', MOUSE:'92a27a16ce657a5d870502d3f154aa87f3a304a2', SETTINGS:'82cbe9fa25e863edb012f98211174a8d671d004d', LIFECYCLE:'32ab5612b497c01bcd547bc60297582a1820dba9'}
 
 def sha(p): return hashlib.sha256(p.read_bytes()).hexdigest()
 def blob(b): return hashlib.sha1(b'blob '+str(len(b)).encode()+b'\0'+b).hexdigest()
@@ -307,8 +309,59 @@ def void_host(s):
 
     pub(crate) fn adapter_memory(&self) -> u64 {''')
 
+def clean_classic(s):
+    # These rendering-only helpers were made unreachable by menu_only in prior releases.
+    def cut(start,end):
+        nonlocal s
+        a=s.index(start);b=s.index(end,a);s=s[:a]+s[b:]
+    cut('/// Words / characters of ', 'pub(super) fn setting_label')
+    cut('fn title_row(', '/// The menu as it stands,')
+    cut('/// The classic panel for the menu as it stands.', '#[cfg(test)]')
+    s=swap(s,'use larp_gpu::overlay::{self, Band, Panel, Row, Span, Tone};','use larp_gpu::overlay;')
+    for line in ['const COLUMNS: u16 = 76;','const LABEL_AT: u16 = 2;','const VALUE_AT: u16 = 34;','const WHEN_AT: u16 = 60;','/// Rows of the selected option\'s description.\nconst ABOUT_ROWS: usize = 2;','/// Rows of when its change takes effect.\nconst EFFECT_ROWS: usize = 2;']:
+        s=swap(s,line+'\n','')
+    return s
+
+def shader_build_patch(s):
+    s=swap(s,'let mut command = Command::new(dxc);', '''let mut command = Command::new(std::env::var_os("VOID_DXC_PYTHON").expect("VOID shader cache Python"));
+    command.arg(std::env::var_os("VOID_DXC_WRAPPER").expect("VOID shader cache wrapper")).arg(dxc);''')
+    # Recheck content keys on each build-script execution, not mtime.
+    s=swap(s,'if modified(&to).is_some_and(|made| Some(made) >= from && Some(made) >= include) {\n                continue;\n            }','')
+    s=swap(s,'if modified(&to).is_some_and(|made| Some(made) >= from && Some(made) >= include) {\n                    continue;\n                }','')
+    s=swap(s,'if modified(&to) < from','if std::fs::read(&to).ok() != std::fs::read(path).ok()')
+    s=swap(s,'let mut include = None;\n    newest_include(&shaders, &mut include);','')
+    s=swap(s,'let from = modified(path);','')
+    a=s.index('fn modified(');b=s.index('fn dxc()',a);s=s[:a]+s[b:]
+    s=swap(s,'use std::time::SystemTime;\n','')
+    s=swap(s,'println!("cargo:rerun-if-env-changed=LARP_DXC_JOBS");','''println!("cargo:rerun-if-env-changed=LARP_DXC_JOBS");
+    for key in ["VOID_SHADER_INPUTS","VOID_DXC_IDENTITIES","VOID_DXC_WRAPPER","VOID_SM610_AVAILABLE","VOID_DXC_CACHE"] {
+        println!("cargo:rerun-if-env-changed={key}");
+    }''')
+    a=s.index('fn dxc_6_10(');b=s.index('fn parallel_jobs()',a)
+    s=s[:a]+'''fn dxc_6_10(_base: &Path) -> Option<PathBuf> {
+    if std::env::var("VOID_SM610_AVAILABLE").as_deref() != Ok("1") { return None; }
+    std::env::var_os("DXC_6_10").map(PathBuf::from)
+}
+
+'''+s[b:]
+    # Report the real missing capability once instead of once per shader variant.
+    s=swap(s,'let mut active_jobs = Vec::with_capacity(jobs.len());','''if need_6_10 && compiler_6_10.is_none() {
+            println!("cargo:warning=SM 6.10 unavailable: using upstream SM 6.6 fallback; set DXC_6_10 to a compatible compiler.");
+        }
+        let mut active_jobs = Vec::with_capacity(jobs.len());''')
+    s=swap(s,'''                    println!(
+                        "cargo:warning={}: no shader model 6.10 compile (set DXC_6_10 to dxc 1.10 or newer)",
+                        job.0.display()
+                    );''','')
+    return s
+
+def perf_cache_stats(s):
+    return swap(s,'            let [made, loaded, making, waiting] = crate::pipeline::host_counts();','''            let (hits, misses) = crate::shader_cache::counts();
+            rows.push(line("Shader cache H/M", format!("{hits}/{misses}"), Tone::Value));
+            let [made, loaded, making, waiting] = crate::pipeline::host_counts();''')
+
 def recipe_revision():
-    return hashlib.sha256(Path(__file__).read_bytes()+(ROOT/'launcher'/'package.json').read_bytes()+b''.join((ROOT/'setup'/n).read_bytes() for n in ('f10_batch.rs','f10_actions.rs','f10_view.rs','f10_mouse.rs','f10_mouse_window.rs','recall_audit.rs','recall_residency.rs','schedule.rs'))).hexdigest()
+    return hashlib.sha256(Path(__file__).read_bytes()+(ROOT/'launcher'/'package.json').read_bytes()+b''.join((ROOT/'setup'/n).read_bytes() for n in ('f10_batch.rs','f10_actions.rs','f10_view.rs','f10_mouse.rs','f10_mouse_window.rs','recall_audit.rs','recall_residency.rs','schedule.rs','shader_build.py'))).hexdigest()
 
 def install():
     started = time.monotonic()
@@ -317,10 +370,12 @@ def install():
     if len(sys.argv)>1 and sys.argv[1]=='restore': return restore()
     current = sha(BIN)
     revision = recipe_revision()
+    profile=os.environ.get('VOID_ENGINE_PROFILE','release')
+    if profile not in ('release','dist','fast'): raise ValueError('Unknown engine profile')
     if MARKER.is_file() and BACKUP.is_file() and sha(BACKUP) == ORIGINAL:
         try:
             marker = json.loads(MARKER.read_text(encoding='utf-8'))
-            if not os.environ.get('VOID_FORCE_ENGINE_BUILD') and marker.get('binary') == current and marker.get('revision') == revision:
+            if not os.environ.get('VOID_FORCE_ENGINE_BUILD') and marker.get('binary') == current and marker.get('revision') == revision and marker.get('profile') == profile and not os.environ.get('VOID_RECHECK_SHADERS'):
                 print('Engine cache hit: verified executable and recipe unchanged.'); return
         except (ValueError, OSError): pass
     if current != ORIGINAL and (not BACKUP.is_file() or sha(BACKUP) != ORIGINAL):
@@ -344,7 +399,7 @@ def install():
         originals={p:z.read(source.name+'/'+p).replace(b'\r\n',b'\n') for p in HASHES}
     for p,b in originals.items():
         if blob(b)!=HASHES[p]: raise RuntimeError('Pinned source mismatch: '+p)
-    patched={PERF:void_perf(originals[PERF].decode()),OVERLAY:void_overlay(originals[OVERLAY].decode()),SMALL:void_small(originals[SMALL].decode()),HOST:void_host(schedule_host(originals[HOST].decode())),MIPS:schedule_line(adaptive_residency(recall_audit(originals[MIPS].decode()))),CARDZONES:forge_timing(originals[CARDZONES].decode()),LOOK:mouse_look(batch_only(skin(originals[LOOK].decode()))),MENU:mouse_menu(menu_only(originals[MENU].decode())),DLSS:dlss_live(originals[DLSS].decode()),MOUSE:mouse_window(originals[MOUSE].decode()),SETTINGS:mouse_exports(originals[SETTINGS].decode()),LIFECYCLE:mouse_lifecycle(originals[LIFECYCLE].decode())}
+    patched={BUILD_RS:shader_build_patch(originals[BUILD_RS].decode()),PERF:perf_cache_stats(void_perf(originals[PERF].decode())),OVERLAY:void_overlay(originals[OVERLAY].decode()),SMALL:void_small(originals[SMALL].decode()),HOST:void_host(schedule_host(originals[HOST].decode())),MIPS:schedule_line(adaptive_residency(recall_audit(originals[MIPS].decode()))),CARDZONES:forge_timing(originals[CARDZONES].decode()),LOOK:mouse_look(batch_only(skin(originals[LOOK].decode()))),MENU:clean_classic(mouse_menu(menu_only(originals[MENU].decode()))),DLSS:dlss_live(originals[DLSS].decode()),MOUSE:mouse_window(originals[MOUSE].decode()),SETTINGS:mouse_exports(originals[SETTINGS].decode()),LIFECYCLE:mouse_lifecycle(originals[LIFECYCLE].decode())}
     changed = 0
     for p,s in patched.items():
         dest=source/p
@@ -357,18 +412,24 @@ def install():
     for k in ('RUSTFLAGS','CARGO_ENCODED_RUSTFLAGS','VOID_BUILD_ID'): env.pop(k,None)
     env['CARGO_TARGET_DIR']=str(WORK/'target')
     env['VOID_RELEASE_VERSION']=json.loads((ROOT/'launcher'/'package.json').read_text(encoding='utf-8'))['version']
-    print('Compiling VOID engine with F9 system information and existing diagnostics. Original executable remains in place until build succeeds.',flush=True)
+    shader_id=shader_build.configure(source,WORK,env)
+    if profile=='fast': env['CARGO_PROFILE_RELEASE_LTO']='off'
+    print(f'Compiling VOID engine: {profile} profile. Original executable remains in place until build succeeds.',flush=True)
     if os.environ.get('VOID_FORCE_ENGINE_BUILD'):
         subprocess.run(['cargo','clean'],cwd=source,env=env,check=True)
-    subprocess.run(['cargo','build','--release','--locked','--timings','-p','larp'],cwd=source,env=env,check=True)
-    new=WORK/'target'/'release'/'larp.exe'
+    args=['--profile','dist'] if profile=='dist' else ['--release']
+    build_start=time.monotonic()
+    subprocess.run(['cargo','build',*args,'--locked','--timings','-p','larp'],cwd=source,env=env,check=True)
+    shader_build.report(WORK)
+    print(f'Cargo engine build wall time: {time.monotonic()-build_start:.1f}s',flush=True)
+    new=WORK/'target'/('dist' if profile=='dist' else 'release')/'larp.exe'
     if not new.is_file() or new.stat().st_size<1000000: raise RuntimeError('Build output missing.')
     if BACKUP.exists() and sha(BACKUP)!=ORIGINAL: raise RuntimeError('Existing backup differs from original; refusing to overwrite.')
     if not BACKUP.exists():
         BACKUP.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(BIN,BACKUP)
     tmp=BIN.with_suffix('.new'); shutil.copy2(new,tmp); os.replace(tmp,BIN)
-    MARKER.write_text(json.dumps({'binary':sha(BIN),'revision':revision,'recall_audit':1,'recall_residency':1,'schedule':1,'version':env['VOID_RELEASE_VERSION'],'original':ORIGINAL}),encoding='utf-8')
+    MARKER.write_text(json.dumps({'binary':sha(BIN),'revision':revision,'recall_audit':1,'recall_residency':1,'schedule':1,'version':env['VOID_RELEASE_VERSION'],'original':ORIGINAL,'profile':profile,'shader_build_id':shader_id}),encoding='utf-8')
     print(f'Engine installed in {time.monotonic()-started:.1f}s. Original executable preserved.')
 
 if __name__=='__main__':

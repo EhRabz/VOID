@@ -22,6 +22,9 @@ if errorlevel 1 goto fail
 set "RUSTFLAGS="
 set "CARGO_ENCODED_RUSTFLAGS="
 set "CARGO_TARGET_DIR=%~dp0launcher\target"
+if /i "%~1"=="dist" set "VOID_ENGINE_PROFILE=dist"
+if /i "%~1"=="fast" set "VOID_ENGINE_PROFILE=fast"
+if /i "%~1"=="shaders" set "VOID_RECHECK_SHADERS=1"
 if /i "%~1"=="launcher" goto launcher
 echo Building VOID engine (unchanged builds are skipped)...
 if /i "%~1"=="clean" set "VOID_FORCE_ENGINE_BUILD=1"
