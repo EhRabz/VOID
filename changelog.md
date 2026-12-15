@@ -1,3 +1,11 @@
+## [3.5.9] — Automated Windows builds
+
+- Compile the pinned engine and native launcher on a GitHub-hosted Windows x64 runner.
+- Validate version consistency, run packaging and Discord IPC unit tests, and package the verified engine and original backup inside VOID.exe.
+- Automatically publish successful new versions with matching numeric title and tag, changelog, and packed VOID.exe asset.
+- Retain build artifacts and logs, never replace existing releases, and prevent stale builds from publishing.
+- Local Build VOID.cmd remains supported. Gameplay and GPU validation still require a real gaming PC.
+
 ## [3.5.8] — Accurate F9 GPU identity
 
 - Snapshot physical DXGI adapter names and LUIDs before NVAPI, MFG Unlocker and other optional mod hooks load.

@@ -1,0 +1,139 @@
+name: Windows build and release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: void-windows-main
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    env:
+      CARGO_TERM_COLOR: always
+      RUST_BACKTRACE: 1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate release version and prepare notes
+        id: version
+        shell: pwsh
+        run: |
+          python setup/ci_release.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Install developer tools
+        shell: pwsh
+        run: |
+          npm install --global pnpm@10
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustup toolchain install 1.98.1 --profile minimal --component rustfmt --component clippy --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustup default 1.98.1-x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustc --version
+      - name: Packaging unit tests
+        run: python -m unittest discover -s setup -p test_pack_release.py
+      - name: Compile engine
+        shell: pwsh
+        run: |
+          & ./setup/build_preflight.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python setup/void_engine.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Compile launcher frontend
+        working-directory: launcher
+        shell: pwsh
+        run: |
+          pnpm install --frozen-lockfile
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Compile native launcher
+        working-directory: launcher/src-tauri
+        shell: pwsh
+        run: |
+          $env:CARGO_TARGET_DIR = Join-Path $env:GITHUB_WORKSPACE 'launcher/target'
+          cargo build --release --locked --timings
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --release --locked discord_presence::tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Package verified executable
+        shell: pwsh
+        run: |
+          python setup/pack_release.py launcher/target/release/void-launcher.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-FileHash VOID.exe -Algorithm SHA256
+      - name: Upload packed executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: VOID-${{ steps.version.outputs.version }}
+          path: |
+            VOID.exe
+            release-notes.md
+          if-no-files-found: error
+          retention-days: 14
+      - name: Preserve compiler diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            setup/engine-build/shader-build-report.json
+            setup/engine-build/target/cargo-timings/
+            launcher/target/cargo-timings/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  release:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: VOID-${{ needs.build.outputs.version }}
+      - name: Publish matching numbered release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          head=$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)
+          if [[ "$head" != "$GITHUB_SHA" ]]; then
+            echo "Main has advanced. This build is retained as an artifact only."
+            exit 0
+          fi
+          if gh release view "$VERSION" >/dev/null 2>&1; then
+            echo "Release $VERSION already exists; leaving it unchanged."
+            exit 0
+          fi
+          # Never reuse an existing tag pointing to a different commit.
+          tag=$(gh api "repos/$GH_REPO/commits/$VERSION" --jq .sha 2>/dev/null || true)
+          if [[ -n "$tag" && "$tag" != "$GITHUB_SHA" ]]; then
+            echo "::error::Existing tag points to a different commit."
+            exit 1
+          fi
+          test -s VOID.exe
+          test -s release-notes.md
+          gh release create "$VERSION" VOID.exe --title "$VERSION" --target "$GITHUB_SHA" --notes-file release-notes.md

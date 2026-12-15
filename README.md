@@ -1,4 +1,4 @@
-<!-- VOID 3.5.8 distribution: native updater, no Python required for installation. -->
+<!-- VOID 3.5.9 distribution: native updater, no Python required for installation. -->
 <div align="center">
 
 <img src="launcher/public/void-3.5.2.png" alt="VOID" width="340">
@@ -9,7 +9,7 @@
 
 · Developed by [EhRabz](https://github.com/EhRabz)
 
-![Version](https://img.shields.io/badge/version-3.5.8-white?style=flat-square)
+![Version](https://img.shields.io/badge/version-3.5.9-white?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-555555?style=flat-square)
 ![Status](https://img.shields.io/badge/status-experimental-orange?style=flat-square)
 ![License](https://img.shields.io/badge/license-GPL--3.0-555555?style=flat-square)
@@ -76,7 +76,7 @@ The normal build compiles the launcher and prepares the patched engine. The orig
 
 The native launcher checks GitHub Releases on startup. Download the compiled `VOID.exe` from Releases for a consumer installation. The patched engine and original backup are packed into the executable; verified runtime dependencies are retrieved from the matching repository revision. Updates retain user settings, saves and existing VOID caches, download only missing or changed files, and support interrupted-update recovery. No Python, Rust, source checkout or compilation is required for consumers.
 
-**Maintainers:** Push the matching source and runtime dependencies, set `update.json` to the version, run `Build VOID.cmd` and publish the resulting packed root `VOID.exe` as the sole required release asset with a matching version tag. Do not publish the bare Cargo launcher executable.
+**Maintainers:** Push matching source, runtime dependencies and version fields to `main`. The [Windows release workflow](https://github.com/EhRabz/VOID/actions/workflows/windows-release.yml) compiles the engine and launcher on Windows, tests and packages the root `VOID.exe`, then publishes the matching numbered release if it does not already exist. Failed builds never publish a release; existing releases are not overwritten. Manual builds remain supported. Do not publish the bare Cargo launcher executable.
 
 Older Python-updater installations may need to download the new executable manually once. The commands below are for developers, not regular updates.
 
@@ -129,9 +129,9 @@ The scheduling subsystem investigates how CPU-recorded work reaches the GPU, inc
 | Scheduling GPU trace (light) | Captures GPU timing and submission-gap information |
 | Scheduling Reflex sleep off | Tests disabling the pre-tick Reflex sleep while retaining its initialization and markers |
 
-### Current version: 3.5.8
+### Current version: 3.5.9
 
-Version 3.5.8 fixes F9 GPU reporting with a pre-mod DXGI adapter snapshot. Version 3.5.7 adds optional Discord Rich Presence for gameplay sessions. Version 3.5.6 adds driving camera auto-recenter and adjustable idle delay in both control menus. Version 3.5.5 exposes Keyboard Driving in the launcher and F10; restart the game to apply. Selecting Classic PC enables keyboard driving. Version 3.5.4 replaces control connector lines with adjacent key badges in every profile and gameplay context. Version 3.5.3 adds control profiles, contextual keyboard and mouse callouts, and four additional menu bindings. Windows runtime validation is pending. Version 3.5.2 introduces a GitHub release picker and the F10 Controls tab for live gameplay key rebinding. Version 3.5.1 fixes F9 hardware label overlap and F10 settings synchronization, exposes DittoSR in F10, and prepares its runtime before gameplay for supported live switching. MFG Unlocker changes require restart; controlled Forge captures remain locked. Version 3.5.0 adds DittoSR 0.7.1 as a built-in upscaler with automatic dependency installation and verification on launch. Forge Native now respects saved graphics and performance settings, including Reflex pre-tick sleep. Controlled captures disclose their temporary overrides. Full precompile remains the default, with optional demand-first startup, adaptive shader workers, Warm Cache and Clear Cache. Experimental SM 6.10 remains available; SM 6.6 is the default. Windows validation of the new DittoSR integration is pending.
+Version 3.5.9 adds automated Windows builds and release publishing through GitHub Actions. Version 3.5.8 fixes F9 GPU reporting with a pre-mod DXGI adapter snapshot. Version 3.5.7 adds optional Discord Rich Presence for gameplay sessions. Version 3.5.6 adds driving camera auto-recenter and adjustable idle delay in both control menus. Version 3.5.5 exposes Keyboard Driving in the launcher and F10; restart the game to apply. Selecting Classic PC enables keyboard driving. Version 3.5.4 replaces control connector lines with adjacent key badges in every profile and gameplay context. Version 3.5.3 adds control profiles, contextual keyboard and mouse callouts, and four additional menu bindings. Windows runtime validation is pending. Version 3.5.2 introduces a GitHub release picker and the F10 Controls tab for live gameplay key rebinding. Version 3.5.1 fixes F9 hardware label overlap and F10 settings synchronization, exposes DittoSR in F10, and prepares its runtime before gameplay for supported live switching. MFG Unlocker changes require restart; controlled Forge captures remain locked. Version 3.5.0 adds DittoSR 0.7.1 as a built-in upscaler with automatic dependency installation and verification on launch. Forge Native now respects saved graphics and performance settings, including Reflex pre-tick sleep. Controlled captures disclose their temporary overrides. Full precompile remains the default, with optional demand-first startup, adaptive shader workers, Warm Cache and Clear Cache. Experimental SM 6.10 remains available; SM 6.6 is the default. Windows validation of the new DittoSR integration is pending.
 
 Eight-worker async compute remains disabled because the title's original context-tracking capacity is insufficient. Full command-list consolidation and dependency-aware GPU parallelization are still development goals, not completed features.
 
@@ -173,7 +173,7 @@ Built to push the translation layer further.
 
 Download **VOID.exe** from GitHub Releases into a writable folder and open it. Select **Install runtime** on first run. The native updater checks the stable release and downloads verified DLLs, shaders and other runtime dependencies. The compiled patched engine and original backup are packed into VOID.exe by the developer build; end users do not need Python, Rust, update.json or a source checkout to install or update. The game itself is not included. Optional developer/Forge analysis scripts may still require Python.
 
-For maintainers: run the normal `Build VOID.cmd` before publishing. It builds/verifies the engine first and packages it into the launcher. Upload only the resulting root VOID.exe to a matching stable release tag. Do not upload the bare Cargo executable. If interrupted, close all VOID instances and run `VOID.exe --void-recover`. Native update progress is logged in `.void-update/last-update.log`.
+For maintainers: GitHub Actions builds and publishes new versions from `main`. For a manual fallback, run the normal `Build VOID.cmd` and upload only the resulting root VOID.exe to a matching stable release tag. Do not upload the bare Cargo executable. If interrupted, close all VOID instances and run `VOID.exe --void-recover`. Native update progress is logged in `.void-update/last-update.log`.
 
 ### Runtime storage (3.3.5)
 
