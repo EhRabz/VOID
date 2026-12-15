@@ -228,6 +228,21 @@ def void_control_metadata(s):
 
 
 def void_profile_storage(s):
+    # Existing Classic PC profiles default to driving if no explicit value exists.
+    s=swap(s, '        if let Some(v) = custom.get("keyboard_driving") {', '''        if !custom.contains_key("keyboard_driving") && infer_profile(&custom) == Profile::Classic {
+            keyboard_driving = true;
+        }
+        if let Some(v) = custom.get("keyboard_driving") {''')
+    # Startup-only setting, save it when explicitly selecting the Classic profile.
+    s=swap(s, '        apply_profile_to(&mut s.raw_text, &mut s.entries, p);\n        s.profile = p;\n    })\n}', '''        apply_profile_to(&mut s.raw_text, &mut s.entries, p);
+        s.profile = p;
+        if p == Profile::Classic {
+            s.keyboard_driving = true;
+            s.entries.insert("keyboard_driving".to_owned(), "1".to_owned());
+            s.raw_text = upsert_ini_key(&s.raw_text, "keyboard_driving", &[], "1");
+        }
+    })
+}''')
     s=swap(s,'fn apply_profile_to(raw_text: &mut String, entries: &mut HashMap<String, String>, p: Profile) {','''fn apply_profile_to(raw_text: &mut String, entries: &mut HashMap<String, String>, p: Profile) {
     let current = infer_profile(entries);
     if p == current { return; }

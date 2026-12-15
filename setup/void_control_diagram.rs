@@ -15,9 +15,22 @@
             c.text(geo.x(x+9.0),geo.y(y0+66.0),label,tabfont,if active{INK}else{WHITE});
             add_hit(&mut hits,w,h,geo.x(x),geo.y(y0+49.0),geo.x(x+160.0),geo.y(y0+84.0),MouseHit::Context(i));
         }
+        let offset=if *context==1 {
+            let wanted=void_controls::keyboard_driving_wanted();
+            let running=crate::vehicle::keyboard_driving();
+            let y=y0+91.0;
+            c.rect(geo.x(x0),geo.y(y),geo.x(x0+664.0),geo.y(y+34.0),WHITE,0.09,true);
+            let status=if wanted==running{if wanted{"On"}else{"Off"}}else if wanted{"On (restart required)"}else{"Off (restart required)"};
+            c.text(geo.x(x0+9.0),geo.y(y+17.0),"Keyboard Driving",tabfont,WHITE);
+            c.text_right(geo.x(x0+654.0),geo.y(y+17.0),status,small,if wanted{PINK}else{DIM});
+            add_hit(&mut hits,w,h,geo.x(x0),geo.y(y),geo.x(x0+664.0),geo.y(y+34.0),MouseHit::KeyboardDriving);
+            42.0
+        }else{0.0};
         let mut named=bindings.clone();
         named.push(("VOID overlay".into(),"F9".into()));named.push(("VOID settings".into(),"F10".into()));
-        if *context<3 {
+        if *context==1 && void_controls::keyboard_driving_wanted() {
+            named.push(("Vehicle fire".into(),"Mouse1".into()));
+        }else if *context<3 {
             named.push((["Shoot","Accelerate","Throttle up"][*context].into(),"Mouse1".into()));
             named.push((["Aim","Brake","Throttle down"][*context].into(),"Mouse2".into()));
         }
@@ -29,9 +42,9 @@
         let row_h=28.0;
         let label_font=(BODY_FACE,geo.px(17.0),400);
         let badge_font=(BODY_FACE,geo.px(15.0),400);
-        let ky=y0+99.0+top_rows as f32*row_h+14.0;
+        let ky=y0+99.0+offset+top_rows as f32*row_h+14.0;
         let bottom_y=ky+193.0;
-        for (group,start_y) in [(&named[..split],y0+99.0),(&named[split..],bottom_y)] {
+        for (group,start_y) in [(&named[..split],y0+99.0+offset),(&named[split..],bottom_y)] {
             for (i,(label,binding)) in group.iter().enumerate() {
                 let x=x0+(i%2) as f32*340.0;
                 let y=start_y+(i/2) as f32*row_h;

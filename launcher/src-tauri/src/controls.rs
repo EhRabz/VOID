@@ -575,7 +575,7 @@ const CLASSIC_PRESET: &[(&str, &str)] = &[
 ];
 
 #[derive(Serialize)]
-pub(super) struct Binding {profile:String,key:&'static str,label:&'static str,description:&'static str,binding:String,default_binding:String}
+pub(super) struct Binding {keyboard_driving:bool,profile:String,key:&'static str,label:&'static str,description:&'static str,binding:String,default_binding:String}
 fn text_at(root:&Path)->Reply<String>{
     for name in ["controls.ini","data/7952987A/controls.ini","bin/controls.ini"] {
         let p=super::updater::checked(root,name)?;
@@ -597,6 +597,11 @@ fn filled(text:&str)->(String,HashMap<String,String>){
             }
         }
     }
+    if !map.contains_key("keyboard_driving") {
+        let v=if keyboard_driving(&map){"1"}else{"0"};
+        text=upsert_ini_key(&text,"keyboard_driving",&[],v);
+        map.insert("keyboard_driving".into(),v.into());
+    }
     (text,map)
 }
 fn active_profile(map:&HashMap<String,String>)->&str {
@@ -605,10 +610,15 @@ fn active_profile(map:&HashMap<String,String>)->&str {
         _=>if CONTROLS.iter().any(|m|map.contains_key(m.key)||m.aliases.iter().any(|a|map.contains_key(*a))){"custom"}else{"modern"}
     }
 }
+fn keyboard_driving(map:&HashMap<String,String>)->bool {
+    map.get("keyboard_driving").map(|v|matches!(v.to_ascii_lowercase().as_str(),"1"|"true"|"on"))
+        .unwrap_or_else(||active_profile(map)=="classic")
+}
 fn classic_value(m:&ControlMeta)->&'static str {CLASSIC_PRESET.iter().find(|(k,_)|*k==m.key).map(|(_,v)|*v).unwrap_or(m.default_text)}
 fn switch_profile(text:&str,target:&str,reset:bool)->String {
     let mut text=text.to_owned();let map=parse_ini_text(&text);
     let current=active_profile(&map);
+    if target=="classic" {text=upsert_ini_key(&text,"keyboard_driving",&[],"1");}
     if current==target&&!reset{return text;}
     if current=="custom"&&!reset {
         for m in CONTROLS {
@@ -629,7 +639,7 @@ fn rows(text:&str)->Vec<Binding>{
     CONTROLS.iter().map(|m|{
         let shown=std::iter::once(m.key).chain(m.aliases.iter().copied()).find_map(|k|map.get(k))
             .and_then(|v|names(v)).unwrap_or_else(||names(m.default_text).unwrap_or_else(||m.default_text.into()));
-        Binding{profile:active_profile(&map).to_owned(),key:m.key,label:m.label,description:m.about,binding:shown,default_binding:names(m.default_text).unwrap_or_else(||m.default_text.into())}
+        Binding{keyboard_driving:keyboard_driving(&map),profile:active_profile(&map).to_owned(),key:m.key,label:m.label,description:m.about,binding:shown,default_binding:names(m.default_text).unwrap_or_else(||m.default_text.into())}
     }).collect()
 }
 #[tauri::command]
@@ -643,7 +653,10 @@ pub(super) fn controls_edit(state:State<Launcher>,key:String,action:String,vk:Op
     if let Some(p)=child.as_mut(){if p.try_wait().map_err(err)?.is_none(){return Err("Stop the game before editing controls".into())}}
     super::updater::no_running()?;
     let (mut text,_)=filled(&text_at(&state.root)?);
-    if action=="profile" {
+    if action=="keyboard-driving" {
+        if !matches!(key.as_str(),"0"|"1"){return Err("Invalid keyboard driving setting".into())}
+        text=upsert_ini_key(&text,"keyboard_driving",&[],&key);
+    }else if action=="profile" {
         if !matches!(key.as_str(),"modern"|"classic"|"custom"){return Err("Unknown profile".into())}
         text=switch_profile(&text,&key,false);
     }else if action=="reset-all" {
@@ -675,5 +688,6 @@ pub(super) fn controls_edit(state:State<Launcher>,key:String,action:String,vk:Op
 mod tests{
  use super::*;
  #[test]fn metadata_and_aliases(){assert_eq!(CONTROLS.len(),44);let text=upsert_ini_key("# keep\nsensitivity = 2\nA = Shift\nsprint = Q\n","sprint",&["a"],"F");let r=rows(&text);assert_eq!(r.iter().find(|r|r.key=="sprint").unwrap().binding,"F");assert!(text.contains("sensitivity = 2"));assert!(!text.contains("A = Shift"));}
+ #[test]fn keyboard_driving_setting(){let (text,map)=filled("profile = classic\n");assert!(keyboard_driving(&map));assert!(text.contains("keyboard_driving = 1"));let (_,map)=filled("profile = classic\nkeyboard_driving = 0\n");assert!(!keyboard_driving(&map));assert!(keyboard_driving(&parse_ini_text(&switch_profile("profile = modern\n","classic",false))));}
  #[test]fn mouse_and_keys(){assert_eq!(vk_name(parse_vk("MOUSE4").unwrap()),"Mouse4");assert_eq!(normalize_rebind_vk(0xA1),0x10);assert_eq!(names("none").as_deref(),Some("Unbound"));}
 }

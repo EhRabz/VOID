@@ -1,3 +1,11 @@
+## [3.5.5] — Keyboard Driving
+
+- Add Keyboard Driving toggle to launcher Controls → Driving and F10 Controls → Driving.
+- Save the option to controls.ini; use movement keys for gas and brake/reverse when enabled. Restart the game to apply the setting.
+- Enable keyboard driving when selecting Classic PC; preserve explicit settings when loading existing profiles.
+- Correct driving mouse reference while keyboard driving is enabled.
+- Synchronize release metadata. Windows build and gameplay validation pending.
+
 ## [3.5.4] — Cleaner controls reference
 
 - Replace overlapping connector lines with adjacent key badges in the launcher and F10.
