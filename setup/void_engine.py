@@ -130,7 +130,7 @@ pub fn void_live_scale(scale: f64) -> bool {
     ask_scale(scale); true
 }
 pub fn void_live_upscaler(which: &str) -> bool {
-    let u = match which { "dlss" => DLSS, fsr" => FSR, "dittosr" => DITTO, "off" => OWN, _ => return false };
+    let u = match which { "dlss" => DLSS, "fsr" => FSR, "dittosr" => DITTO, "off" => OWN, _ => return false };
     if !live() || !wanted() || !ready(u) { return false; }
     ask_upscaler(Some(u)); true
 }
