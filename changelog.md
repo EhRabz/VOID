@@ -1,5 +1,7 @@
 ## [3.3.7] — Console and clean startup
 
+- Fix cleanup patch anchor to match the already-replaced VOID view function. Check cleanup ranges against the pinned sources after the relevant preceding transforms; print full traceback and missing anchor names for source-patch failures.
+
 - Follow-up warning cleanup: remove retired F10 layout, rendering helpers, preset/restart/heap menu code, unused imports/variable, obsolete worker retirement implementation and inactive heap reporting. Remove unused direct Windows launcher dependency. Retain compiler warnings and SM 6.10 fallback; Windows build must confirm remaining warnings.
 
 - Default-on Console auto-scroll toggle; preserve manual reading position when disabled.

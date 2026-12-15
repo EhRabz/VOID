@@ -469,4 +469,8 @@ def install():
 
 if __name__=='__main__':
     try: install()
-    except (Exception,KeyboardInterrupt) as e: print('F10 build failed:',e,file=sys.stderr); sys.exit(1)
+    except (Exception,KeyboardInterrupt) as e:
+        import traceback
+        traceback.print_exc()
+        print('F10 build failed:',e,file=sys.stderr)
+        sys.exit(1)

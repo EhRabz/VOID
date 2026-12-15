@@ -13,7 +13,9 @@ def cut(s, first, following):
     if s.count(first) != 1:
         raise RuntimeError("Unexpected cleanup start: " + first[:120])
     a=s.index(first)
-    b=s.index(following,a+len(first))
+    b=s.find(following,a+len(first))
+    if b < 0:
+        raise RuntimeError("Missing cleanup end anchor " + repr(following) + " after " + repr(first))
     return s[:a]+s[b:]
 
 def look(s):
@@ -21,7 +23,7 @@ def look(s):
     s=replace(s,"use crate::modules::gameinput::mouse;\n","")
     s=cut(s,"/// The tested options' places:","/// The tabs with the options there are,")
     s=cut(s,"fn upper(text: &str, chinese: bool)","/// The sizes of the new look's text:")
-    s=cut(s,"fn heap_name(mb: Option<u32>)","fn view(s: &State) -> View {")
+    s=cut(s,"fn heap_name(mb: Option<u32>)","fn view(s:&State)->View {")
     s=cut(s,"fn opt_of<'a>","/// Shows the menu as it stands in the new look,")
     # The old layout tests only exercised the deleted upstream table.
     s=cut(s,"    #[test]\n    fn untested_tabs()","    fn sample(ask_reset: bool)")
