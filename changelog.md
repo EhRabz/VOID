@@ -1,3 +1,11 @@
+## [3.5.3] — Control profiles and keyboard layout
+
+- Classic PC, Standard and persistent Custom control profiles in launcher and F10.
+- Contextual keyboard and mouse callout diagrams; numpad bindings remain editable without drawing the numpad.
+- Expose Pause, Map, Confirm and Cancel in both binding editors.
+- Reset Custom to Classic PC; share controls.ini with the live F10 editor.
+- Synchronize release manifest, launcher package and engine build version for native updating. Windows compilation and runtime validation pending.
+
 ## [3.5.2] — Release selection and live controls
 
 - Click the bottom-left launcher version beside Check Updates to retrieve published stable releases from GitHub and choose an installation target, including supported downgrades. Only packed native-updater releases (3.3.5+) with a verified executable are installable; older releases or missing assets are listed but disabled.
