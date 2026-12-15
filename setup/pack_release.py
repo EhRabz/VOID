@@ -44,8 +44,22 @@ def main():
     if len(sys.argv) != 2:
         raise ValueError("Usage: pack_release.py PATH_TO_COMPILED_LAUNCHER")
     version = json.loads((ROOT / "update.json").read_text(encoding="utf-8"))["version"]
-    if json.loads((ROOT / "launcher" / "package.json").read_text(encoding="utf-8"))["version"] != version:
-        raise ValueError("Launcher and release manifest versions differ")
+    for relative in ("launcher/package.json", "launcher/src-tauri/tauri.conf.json"):
+        if json.loads((ROOT / relative).read_text(encoding="utf-8"))["version"] != version:
+            raise ValueError("Release version mismatch: " + relative)
+    import re
+    cargo = (ROOT / "launcher/src-tauri/Cargo.toml").read_text(encoding="utf-8")
+    if not re.search(r'^version\s*=\s*"' + re.escape(version) + r'"\s*
+    pack(Path(sys.argv[1]), BIN, MARKER, BACKUP, ROOT / "VOID.exe", version, recipe_revision(), ORIGINAL)
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, KeyError) as e:
+        print("VOID release packaging failed:", e, file=sys.stderr)
+        sys.exit(1)
+, cargo, re.M):
+        raise ValueError("Release version mismatch: Cargo.toml")
     pack(Path(sys.argv[1]), BIN, MARKER, BACKUP, ROOT / "VOID.exe", version, recipe_revision(), ORIGINAL)
 
 if __name__ == "__main__":

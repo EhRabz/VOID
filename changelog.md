@@ -1,3 +1,10 @@
+## [3.5.4] — Cleaner controls reference
+
+- Replace overlapping connector lines with adjacent key badges in the launcher and F10.
+- Apply the same layout to Classic PC, Standard and Custom across On foot, Driving, Aircraft and Puzzles.
+- Keep the keyboard and mouse visual, with active keys highlighted. Display multiple assigned keys, unbound controls and numpad bindings in the reference.
+- Synchronize all version metadata for the native updater. Windows build and runtime validation pending.
+
 ## [3.5.3] — Control profiles and keyboard layout
 
 - Classic PC, Standard and persistent Custom control profiles in launcher and F10.
