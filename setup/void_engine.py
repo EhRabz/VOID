@@ -226,6 +226,72 @@ def void_control_metadata(s):
     at = s.index(marker, start)
     return s[:at] + '\n' + "    ControlMeta { key: \"confirm\", aliases: &[], label: \"Confirm (A)\", about: \"Confirm / accept in menus.\", default_text: \"Enter\" },\n    ControlMeta { key: \"cancel\", aliases: &[], label: \"Cancel (B)\", about: \"Cancel / go back in menus.\", default_text: \"Backspace\" },\n    ControlMeta { key: \"pause\", aliases: &[], label: \"Pause (Start)\", about: \"Open the pause menu.\", default_text: \"P\" },\n    ControlMeta { key: \"map\", aliases: &[], label: \"Map (Start)\", about: \"Open the game menu / map shortcut.\", default_text: \"M\" }," + s[at:]
 
+
+def void_profile_storage(s):
+    s=swap(s,'fn apply_profile_to(raw_text: &mut String, entries: &mut HashMap<String, String>, p: Profile) {','''fn apply_profile_to(raw_text: &mut String, entries: &mut HashMap<String, String>, p: Profile) {
+    let current = infer_profile(entries);
+    if p == current { return; }
+    if current == Profile::Custom {
+        for m in CONTROLS {
+            let value = std::iter::once(m.key).chain(m.aliases.iter().copied())
+                .find_map(|k| entries.get(k)).cloned().unwrap_or_else(||m.default_text.to_owned());
+            let backup = format!("void_custom_{}", m.key);
+            entries.insert(backup.clone(), value.clone());
+            *raw_text = upsert_ini_key(raw_text, &backup, &[], &value);
+        }
+    }
+    if p == Profile::Custom {
+        let names = binding_key_names();
+        *raw_text = remove_ini_keys(raw_text, &names);
+        entries.retain(|k, _| !names.contains(&k.as_str()));
+        for m in CONTROLS {
+            let backup = format!("void_custom_{}", m.key);
+            let value = entries.get(&backup).cloned().unwrap_or_else(||void_classic_binding(m.key).to_owned());
+            entries.insert(m.key.to_owned(), value.clone());
+            *raw_text = upsert_ini_key(raw_text, m.key, m.aliases, &value);
+        }
+    }''')
+    s=swap(s,'pub(crate) fn rebind_control(control_key: &str, raw_vk: u8)', '''pub(crate) fn void_prepare_custom(s: &mut LiveStore) {
+    if s.profile != Profile::Custom {
+        apply_profile_to(&mut s.raw_text, &mut s.entries, Profile::Custom);
+        s.profile = Profile::Custom;
+    }
+}
+pub(crate) fn void_classic_binding(key: &str) -> &'static str {
+    CLASSIC_PRESET.iter().find(|(k,_)| *k == key).map(|(_,v)| *v)
+        .or_else(||CONTROLS.iter().find(|m|m.key==key).map(|m|m.default_text)).unwrap_or("none")
+}
+pub(crate) fn void_reset_custom() -> Result<PathBuf, String> {
+    mutate_and_save(|s| {
+        let names = binding_key_names();
+        s.raw_text = remove_ini_keys(&s.raw_text, &names);
+        s.entries.retain(|k,_| !names.contains(&k.as_str()) && !k.starts_with("void_custom_"));
+        for m in CONTROLS {
+            let value = void_classic_binding(m.key);
+            let backup = format!("void_custom_{}",m.key);
+            s.entries.insert(m.key.to_owned(),value.to_owned());
+            s.entries.insert(backup.clone(),value.to_owned());
+            s.raw_text = upsert_ini_key(&s.raw_text,m.key,m.aliases,value);
+            s.raw_text = upsert_ini_key(&s.raw_text,&backup,&[],value);
+        }
+        mark_custom(s);
+    })
+}
+pub(crate) fn rebind_control(control_key: &str, raw_vk: u8)''')
+    for name in ['pub(crate) fn rebind_control(', 'pub(crate) fn clear_control(']:
+        start=s.index(name)
+        at=s.index('mutate_and_save(|s| {',start)+len('mutate_and_save(|s| {')
+        s=s[:at]+'\n        void_prepare_custom(s);'+s[at:]
+    return s
+
+def void_control_diagram(s):
+    s=swap(s,'    help_title: String,','    diagram: Option<(String, usize, Vec<(String, String)>)>,\n    help_title: String,')
+    s=swap(s,'            help_title: "T".into(),','            diagram: None,\n            help_title: "T".into(),')
+    start=s.index('    let (hx0, hx1):')
+    end=s.index('    // The foot:',start)
+    return s[:start]+'    if let Some((profile, context, bindings)) = &v.diagram {\n'+(ROOT/'setup'/'void_control_diagram.rs').read_text(encoding='utf-8')+'\n    } else {\n'+s[start:end]+'    }\n'+s[end:]
+
+
 def mouse_window(s):
     s=swap(s,'#[cfg(windows)]\npub fn handle_window_message(', (ROOT/'setup'/'void_menu_mouse_window.rs').read_text(encoding='utf-8')+'\n#[cfg(windows)]\npub fn handle_window_message(')
     s=swap(s,'    use windows_sys::Win32::UI::WindowsAndMessaging as wm;\n\n    if !mnk_enabled() {','    use windows_sys::Win32::UI::WindowsAndMessaging as wm;\n\n    if void_menu_mouse(hwnd,message,wparam,lparam) {return true;}\n    if !mnk_enabled() {')
@@ -406,7 +472,7 @@ def archive_prefix(z):
     return prefix
 
 def recipe_revision():
-    return hashlib.sha256(Path(__file__).read_bytes()+(ROOT/'launcher'/'package.json').read_bytes()+b''.join((ROOT/'setup'/n).read_bytes() for n in ('void_menu_batch.rs','void_menu_actions.rs','void_menu_view.rs','void_menu_mouse.rs','void_menu_mouse_window.rs','recall_audit.rs','recall_residency.rs','schedule.rs','shader_build.py','cold_pipeline.py','headless_warm.py','warning_cleanup.py','sm610.py'))).hexdigest()
+    return hashlib.sha256(Path(__file__).read_bytes()+(ROOT/'launcher'/'package.json').read_bytes()+b''.join((ROOT/'setup'/n).read_bytes() for n in ('void_menu_batch.rs','void_menu_actions.rs','void_menu_view.rs','void_control_diagram.rs','void_menu_mouse.rs','void_menu_mouse_window.rs','recall_audit.rs','recall_residency.rs','schedule.rs','shader_build.py','cold_pipeline.py','headless_warm.py','warning_cleanup.py','sm610.py'))).hexdigest()
 
 def install():
     started = time.monotonic()
@@ -443,10 +509,10 @@ def install():
     for p,b in originals.items():
         if blob(b)!=HASHES[p]: raise RuntimeError('Pinned source mismatch: '+p)
     patched={WARM_MAIN:headless_warm.warm_main(originals[WARM_MAIN].decode()),WARM_RUN:originals[WARM_RUN].decode()+headless_warm.RUN,WARM_GPU:originals[WARM_GPU].decode()+headless_warm.GPU,WARM_HLE:originals[WARM_HLE].decode()+'\npub use larp_gpu::pipeline::{void_warm_init, void_warm_shader, void_warm_pipelines};\n',PIPELINE_MAKE:patch_pipeline(originals[PIPELINE_MAKE].decode())+headless_warm.MAKE,BUILD_RS:shader_build_patch(originals[BUILD_RS].decode()),PERF:perf_cache_stats(void_perf(originals[PERF].decode())),OVERLAY:void_overlay(originals[OVERLAY].decode()),SMALL:void_small(originals[SMALL].decode()),HOST:void_host(schedule_host(originals[HOST].decode())),MIPS:schedule_line(adaptive_residency(recall_audit(originals[MIPS].decode()))),CARDZONES:forge_timing(originals[CARDZONES].decode()),LOOK:mouse_look(batch_only(skin(originals[LOOK].decode()))),MENU:clean_classic(mouse_menu(menu_only(originals[MENU].decode()))),DLSS:dlss_live(originals[DLSS].decode()),MOUSE:mouse_window(originals[MOUSE].decode()),SETTINGS:mouse_exports(originals[SETTINGS].decode()),LIFECYCLE:mouse_lifecycle(originals[LIFECYCLE].decode())}
-    patched[LOOK]=warning_cleanup.look(patched[LOOK])
+    patched[LOOK]=void_control_diagram(warning_cleanup.look(patched[LOOK]))
     patched[MENU]=warning_cleanup.menu(patched[MENU]) + """\n pub(super) fn void_begin_rebind(s: &mut State, control_idx: usize) {\n    if control_idx >= mouse::CONTROLS.len() {return;}\n    mouse::set_capturing_rebind(true);\n    s.menu.rebind = Some(Rebind {control_idx, wait_release:true});\n    s.menu.note=Some("Press a key or Mouse3/4/5. Esc cancels; Delete clears.".into());\n}\n"""
     patched[SETTINGS]=warning_cleanup.settings(patched[SETTINGS])
-    patched[MOUSE]=void_control_metadata(warning_cleanup.mouse(patched[MOUSE]))
+    patched[MOUSE]=void_profile_storage(void_control_metadata(warning_cleanup.mouse(patched[MOUSE])))
     patched[PIPELINE_MAKE]=warning_cleanup.pipeline(patched[PIPELINE_MAKE])
     patched[CLEAN_EXTRA]=warning_cleanup.extra(originals[CLEAN_EXTRA].decode())
     patched[CLEAN_FILE]=warning_cleanup.file(originals[CLEAN_FILE].decode())

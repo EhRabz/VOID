@@ -163,8 +163,9 @@ fn batch_set(s:&mut State,i:usize,to:usize) {
 fn batch_reset(s:&mut State,items:&[Item]) {
     if batch_locked(){s.menu.note=Some("Forge capture: settings locked for a consistent benchmark.".into());return;}
     if items.iter().all(|item|{let Item::Batch(i)=*item;i>=CONTROL_FIRST}) {
-        let mut edit=void_controls::ControlsImport::default();
-        for item in items {let Item::Batch(i)=*item;let meta=void_controls::CONTROLS[i-CONTROL_FIRST];if let Some(value)=void_controls::clean_binding(meta.default_text){edit.binds.push((meta.key,value));}}
+        if items.len()>1 {s.menu.note=Some(match void_controls::void_reset_custom(){Ok(_)=>"Custom reset to Classic PC.".into(),Err(e)=>format!("Could not save bindings: {e}")});return;}
+        let mut edit=void_controls::ControlsImport::default();edit.profile=Some(void_controls::Profile::Custom);
+        for item in items {let Item::Batch(i)=*item;let meta=void_controls::CONTROLS[i-CONTROL_FIRST];if let Some(value)=void_controls::clean_binding(void_controls::void_classic_binding(meta.key)){edit.binds.push((meta.key,value));}}
         s.menu.note=Some(match void_controls::import_controls(&edit){Ok(_)=>"Default bindings restored and saved.".into(),Err(e)=>format!("Could not save bindings: {e}")});return;
     }
     let mut map=batch_read();for item in items {let Item::Batch(i)=*item;let f=&BATCH[i];map.insert(f.key.to_owned(),f.choices[f.default].into());}
@@ -174,9 +175,18 @@ fn batch_reset(s:&mut State,items:&[Item]) {
         s.menu.note=Some("Defaults saved. Supported upscaling and FG changes requested; other changes need restart.".into());
     }
 }
+static VOID_CONTROL_CONTEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+fn control_context()->usize {VOID_CONTROL_CONTEXT.load(std::sync::atomic::Ordering::Relaxed)}
+fn control_in_context(k:&str,context:usize)->bool {
+    if k.starts_with("flight_") {return context==2;}
+    if ["handbrake","horn","radio_wheel","headlights"].contains(&k) {return context==1;}
+    if ["left_stick_drag","right_stick_drag","right_stick_mouse"].contains(&k) {return context==3;}
+    if ["menu","pause","map","confirm","cancel","view","dpad_up","dpad_down","dpad_left","dpad_right"].contains(&k) {return true;}
+    context==0 || context==1 && ["move_up","move_down","move_left","move_right","enter_vehicle","look_behind","shoot_key","aim_key"].contains(&k)
+}
 fn tabs(_s:&State)->Vec<Tab> {
     let section=|title, ids:&[usize]| Section{title,items:ids.iter().map(|&i|Item::Batch(i)).collect()};
     vec![Tab{name:"Display",sections:vec![section("Output",&[0,1,2,3]),section("Startup",&[4])]},
          Tab{name:"Performance",sections:vec![section("Upscaling",&[5,6,7]),section("Frames",&[21,22,8,9,20]),section("Memory & CPU",&[10,11,12,13,14,15,16,17,18,19])]},
-         Tab{name:"Controls",sections:vec![section("Movement & actions",&(CONTROL_FIRST..CONTROL_FIRST+24).collect::<Vec<_>>()),section("Additional & aircraft",&(CONTROL_FIRST+24..BATCH.len()).collect::<Vec<_>>())]}]
+         Tab{name:"Controls",sections:vec![section("Keyboard & mouse",&(CONTROL_FIRST..BATCH.len()).filter(|&i|control_in_context(BATCH[i].key,control_context())).collect::<Vec<_>>())]}]
 }
