@@ -1,6 +1,7 @@
 from pathlib import Path
 import shader_build
 from cold_pipeline import patch_pipeline
+import headless_warm
 import hashlib, json, os, re, shutil, subprocess, sys, time, urllib.request, zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -24,7 +25,11 @@ OVERLAY = 'crates/larp-gpu/src/overlay.rs'
 SMALL = 'crates/larp-gpu/src/overlay/painted/small.rs'
 BUILD_RS = 'apps/larp/build.rs'
 PIPELINE_MAKE = 'crates/larp-gpu/src/pipeline/make.rs'
-HASHES = {PIPELINE_MAKE:'b757cb10c8a188377528b4bab507e8dac051247e', BUILD_RS:'2329f6fe5eb650e9c4d94f325b57097652137529', PERF:'fbecd2c2685cd8ce382a189496bf0eb58ff56a0e', OVERLAY:'98a15af76778d4fe275169199bad4b6db425b97f', SMALL:'0bae023f7658adecf0f539a542fb23bd64377784', HOST:'a543e0c84b7fc81f1d3c91cfc1ada28e458672fd', MIPS:'999ec4634fc3adae75d437a65c11f5c5f9d8119f', CARDZONES:'9221835fc974a6cc8ac1ebfd6af30fdcb128f59c', LOOK:'8a9db65c5bf1afec6dcd70e800f9678b6707d3fa', MENU:'4e41c3f47cf60a2375c5d4d864785367836a66b1', DLSS:'2556fcefa90c47a23ad225e12c02e4dfdced299b', MOUSE:'92a27a16ce657a5d870502d3f154aa87f3a304a2', SETTINGS:'82cbe9fa25e863edb012f98211174a8d671d004d', LIFECYCLE:'32ab5612b497c01bcd547bc60297582a1820dba9'}
+WARM_MAIN = 'apps/larp/src/main.rs'
+WARM_RUN = 'apps/larp/src/run.rs'
+WARM_GPU = 'crates/larp-gpu/src/pipeline.rs'
+WARM_HLE = 'crates/larp-hle/src/lib.rs'
+HASHES = {WARM_MAIN:'d263b530b8feb95ae9516c6a674c73d1d2699ab7', WARM_RUN:'fa3905053a0b0f6118491012939a765dffc54408', WARM_GPU:'648a981b1c81184896e70952bd532b08239e5429', WARM_HLE:'5216b97b0338f5c2ba9a5014b3214464937e5b9d', PIPELINE_MAKE:'b757cb10c8a188377528b4bab507e8dac051247e', BUILD_RS:'2329f6fe5eb650e9c4d94f325b57097652137529', PERF:'fbecd2c2685cd8ce382a189496bf0eb58ff56a0e', OVERLAY:'98a15af76778d4fe275169199bad4b6db425b97f', SMALL:'0bae023f7658adecf0f539a542fb23bd64377784', HOST:'a543e0c84b7fc81f1d3c91cfc1ada28e458672fd', MIPS:'999ec4634fc3adae75d437a65c11f5c5f9d8119f', CARDZONES:'9221835fc974a6cc8ac1ebfd6af30fdcb128f59c', LOOK:'8a9db65c5bf1afec6dcd70e800f9678b6707d3fa', MENU:'4e41c3f47cf60a2375c5d4d864785367836a66b1', DLSS:'2556fcefa90c47a23ad225e12c02e4dfdced299b', MOUSE:'92a27a16ce657a5d870502d3f154aa87f3a304a2', SETTINGS:'82cbe9fa25e863edb012f98211174a8d671d004d', LIFECYCLE:'32ab5612b497c01bcd547bc60297582a1820dba9'}
 
 def sha(p): return hashlib.sha256(p.read_bytes()).hexdigest()
 def blob(b): return hashlib.sha1(b'blob '+str(len(b)).encode()+b'\0'+b).hexdigest()
@@ -379,7 +384,7 @@ def perf_cache_stats(s):
             let [made, loaded, making, waiting] = crate::pipeline::host_counts();''')
 
 def recipe_revision():
-    return hashlib.sha256(Path(__file__).read_bytes()+(ROOT/'launcher'/'package.json').read_bytes()+b''.join((ROOT/'setup'/n).read_bytes() for n in ('f10_batch.rs','f10_actions.rs','f10_view.rs','f10_mouse.rs','f10_mouse_window.rs','recall_audit.rs','recall_residency.rs','schedule.rs','shader_build.py','cold_pipeline.py'))).hexdigest()
+    return hashlib.sha256(Path(__file__).read_bytes()+(ROOT/'launcher'/'package.json').read_bytes()+b''.join((ROOT/'setup'/n).read_bytes() for n in ('f10_batch.rs','f10_actions.rs','f10_view.rs','f10_mouse.rs','f10_mouse_window.rs','recall_audit.rs','recall_residency.rs','schedule.rs','shader_build.py','cold_pipeline.py','headless_warm.py'))).hexdigest()
 
 def install():
     started = time.monotonic()
@@ -411,7 +416,7 @@ def install():
         originals={p:z.read(source.name+'/'+p).replace(b'\r\n',b'\n') for p in HASHES}
     for p,b in originals.items():
         if blob(b)!=HASHES[p]: raise RuntimeError('Pinned source mismatch: '+p)
-    patched={PIPELINE_MAKE:patch_pipeline(originals[PIPELINE_MAKE].decode()),BUILD_RS:shader_build_patch(originals[BUILD_RS].decode()),PERF:perf_cache_stats(void_perf(originals[PERF].decode())),OVERLAY:void_overlay(originals[OVERLAY].decode()),SMALL:void_small(originals[SMALL].decode()),HOST:void_host(schedule_host(originals[HOST].decode())),MIPS:schedule_line(adaptive_residency(recall_audit(originals[MIPS].decode()))),CARDZONES:forge_timing(originals[CARDZONES].decode()),LOOK:mouse_look(batch_only(skin(originals[LOOK].decode()))),MENU:clean_classic(mouse_menu(menu_only(originals[MENU].decode()))),DLSS:dlss_live(originals[DLSS].decode()),MOUSE:mouse_window(originals[MOUSE].decode()),SETTINGS:mouse_exports(originals[SETTINGS].decode()),LIFECYCLE:mouse_lifecycle(originals[LIFECYCLE].decode())}
+    patched={WARM_MAIN:headless_warm.warm_main(originals[WARM_MAIN].decode()),WARM_RUN:originals[WARM_RUN].decode()+headless_warm.RUN,WARM_GPU:originals[WARM_GPU].decode()+headless_warm.GPU,WARM_HLE:originals[WARM_HLE].decode()+'\npub use larp_gpu::pipeline::{void_warm_init, void_warm_shader, void_warm_pipelines};\n',PIPELINE_MAKE:patch_pipeline(originals[PIPELINE_MAKE].decode())+headless_warm.MAKE,BUILD_RS:shader_build_patch(originals[BUILD_RS].decode()),PERF:perf_cache_stats(void_perf(originals[PERF].decode())),OVERLAY:void_overlay(originals[OVERLAY].decode()),SMALL:void_small(originals[SMALL].decode()),HOST:void_host(schedule_host(originals[HOST].decode())),MIPS:schedule_line(adaptive_residency(recall_audit(originals[MIPS].decode()))),CARDZONES:forge_timing(originals[CARDZONES].decode()),LOOK:mouse_look(batch_only(skin(originals[LOOK].decode()))),MENU:clean_classic(mouse_menu(menu_only(originals[MENU].decode()))),DLSS:dlss_live(originals[DLSS].decode()),MOUSE:mouse_window(originals[MOUSE].decode()),SETTINGS:mouse_exports(originals[SETTINGS].decode()),LIFECYCLE:mouse_lifecycle(originals[LIFECYCLE].decode())}
     changed = 0
     for p,s in patched.items():
         dest=source/p
