@@ -22,11 +22,12 @@ def compiler_id(p):
 
 def candidates():
     seen=set()
-    paths=[os.environ.get('DXC_6_10'),os.environ.get('DXC'),shutil.which('dxc')]
+    paths=[os.environ.get('DXC')]
     local=Path(os.environ.get('LOCALAPPDATA',''))/'VOID'/'tools'
     if local.is_dir(): paths+=list(local.glob('**/x64/dxc.exe'))
     kits=Path(os.environ.get('ProgramFiles(x86)',r'C:\Program Files (x86)'))/'Windows Kits'/'10'/'bin'
     if kits.is_dir(): paths+=sorted(kits.glob('*/x64/dxc.exe'),reverse=True)
+    paths += [shutil.which('dxc'),os.environ.get('DXC_6_10')]
     for p in paths:
         if not p: continue
         p=Path(shutil.which(str(p)) or p).resolve()
@@ -53,13 +54,18 @@ def configure(source,work,env):
         stamp=cache/'probes'/f'{ids[str(p)]}-{profile}.json'
         try: return json.loads(stamp.read_text()) is True
         except (OSError,ValueError):
-            ok=probe(p,profile);atomic(stamp,json.dumps(ok).encode());return ok
+            ok=probe(p,profile)
+            if ok: atomic(stamp,b'true')
+            return ok
     explicit=os.environ.get('DXC')
     preferred=Path(shutil.which(explicit) or explicit).resolve() if explicit else None
     base=next((p for p in tools if p==preferred and supports(p,'cs_6_6')),None)
     if base is None: base=next((p for p in tools if supports(p,'cs_6_6')),None)
     if base is None: raise RuntimeError('No working Shader Model 6.6 DXC compiler.')
-    modern=next((p for p in tools if supports(p,'cs_6_10')),None)
+    explicit_modern=os.environ.get('DXC_6_10')
+    preferred_modern=Path(shutil.which(explicit_modern) or explicit_modern).resolve() if explicit_modern else None
+    modern=next((p for p in tools if p==preferred_modern and supports(p,'cs_6_10')),None)
+    if modern is None: modern=next((p for p in tools if supports(p,'cs_6_10')),None)
     env['DXC']=str(base)
     if modern: env['DXC_6_10']=str(modern)
     else: env.pop('DXC_6_10',None)
@@ -82,7 +88,11 @@ def configure(source,work,env):
     print('DXC 6.6:',base,flush=True)
     print('DXC 6.10:',modern or 'unavailable; retaining supported 6.6 fallback',flush=True)
     print('Replacement shader workers:',env.get('LARP_DXC_JOBS','upstream automatic (max 4)'),flush=True)
-    return hashlib.sha256(json.dumps([ids,str(base),str(modern),h.hexdigest()],sort_keys=True).encode()).hexdigest()
+    build_key=hashlib.sha256(json.dumps([ids,str(base),str(modern),h.hexdigest()],sort_keys=True).encode())
+    for p in sorted((source/'shaders'/'replace').rglob('*')):
+        if p.is_file() and p.suffix.lower() in ('.hlsl','.views','.interface'):
+            build_key.update(str(p.relative_to(source)).replace('\\','/').encode()+b'\0'+bytes.fromhex(digest(p)))
+    return build_key.hexdigest()
 
 def run_cached(tool,args):
     start=time.perf_counter()

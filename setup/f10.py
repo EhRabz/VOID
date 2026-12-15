@@ -325,6 +325,10 @@ def clean_classic(s):
 def shader_build_patch(s):
     s=swap(s,'let mut command = Command::new(dxc);', '''let mut command = Command::new(std::env::var_os("VOID_DXC_PYTHON").expect("VOID shader cache Python"));
     command.arg(std::env::var_os("VOID_DXC_WRAPPER").expect("VOID shader cache wrapper")).arg(dxc);''')
+    s=swap(s,'    std::fs::rename(&part, to).map_err(|e| format!("{}: {e}", to.display()))','''    if std::fs::read(&part).ok() == std::fs::read(to).ok() {
+        return std::fs::remove_file(&part).map_err(|e| format!("{}: {e}", part.display()));
+    }
+    std::fs::rename(&part, to).map_err(|e| format!("{}: {e}", to.display()))''')
     # Recheck content keys on each build-script execution, not mtime.
     s=swap(s,'if modified(&to).is_some_and(|made| Some(made) >= from && Some(made) >= include) {\n                continue;\n            }','')
     s=swap(s,'if modified(&to).is_some_and(|made| Some(made) >= from && Some(made) >= include) {\n                    continue;\n                }','')
@@ -356,6 +360,13 @@ def shader_build_patch(s):
     return s
 
 def perf_cache_stats(s):
+    s=swap(s,'pub(crate) fn second(busy_percent: Option<f64>, copied_mb: f64) {','''pub(crate) fn second(busy_percent: Option<f64>, copied_mb: f64) {
+    static TICKS: AtomicU64 = AtomicU64::new(0);
+    if TICKS.fetch_add(1, Ordering::Relaxed) % 10 == 0 {
+        let (hits, misses) = crate::shader_cache::counts();
+        let [made, loaded, making, waiting] = crate::pipeline::host_counts();
+        tracing::info!(hits, misses, made, loaded, making, waiting, "VOID shader/pipeline cache");
+    }''')
     return swap(s,'            let [made, loaded, making, waiting] = crate::pipeline::host_counts();','''            let (hits, misses) = crate::shader_cache::counts();
             rows.push(line("Shader cache H/M", format!("{hits}/{misses}"), Tone::Value));
             let [made, loaded, making, waiting] = crate::pipeline::host_counts();''')
@@ -372,12 +383,6 @@ def install():
     revision = recipe_revision()
     profile=os.environ.get('VOID_ENGINE_PROFILE','release')
     if profile not in ('release','dist','fast'): raise ValueError('Unknown engine profile')
-    if MARKER.is_file() and BACKUP.is_file() and sha(BACKUP) == ORIGINAL:
-        try:
-            marker = json.loads(MARKER.read_text(encoding='utf-8'))
-            if not os.environ.get('VOID_FORCE_ENGINE_BUILD') and marker.get('binary') == current and marker.get('revision') == revision and marker.get('profile') == profile and not os.environ.get('VOID_RECHECK_SHADERS'):
-                print('Engine cache hit: verified executable and recipe unchanged.'); return
-        except (ValueError, OSError): pass
     if current != ORIGINAL and (not BACKUP.is_file() or sha(BACKUP) != ORIGINAL):
         raise RuntimeError('Original VOID executable could not be verified. Extract into a fresh directory.')
     if not shutil.which('cargo'): raise RuntimeError('Rust and MSVC build tools required.')
@@ -413,6 +418,12 @@ def install():
     env['CARGO_TARGET_DIR']=str(WORK/'target')
     env['VOID_RELEASE_VERSION']=json.loads((ROOT/'launcher'/'package.json').read_text(encoding='utf-8'))['version']
     shader_id=shader_build.configure(source,WORK,env)
+    if MARKER.is_file() and BACKUP.is_file() and sha(BACKUP) == ORIGINAL:
+        try:
+            marker = json.loads(MARKER.read_text(encoding='utf-8'))
+            if not os.environ.get('VOID_FORCE_ENGINE_BUILD') and marker.get('binary') == current and marker.get('revision') == revision and marker.get('profile') == profile and marker.get('shader_build_id') == shader_id and not os.environ.get('VOID_RECHECK_SHADERS'):
+                print('Engine cache hit: verified executable and recipe unchanged.'); return
+        except (ValueError, OSError): pass
     if profile=='fast': env['CARGO_PROFILE_RELEASE_LTO']='off'
     print(f'Compiling VOID engine: {profile} profile. Original executable remains in place until build succeeds.',flush=True)
     if os.environ.get('VOID_FORCE_ENGINE_BUILD'):
