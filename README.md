@@ -1,7 +1,7 @@
-<!-- VOID 3.3.5 distribution: native updater, no Python required for installation. -->
+<!-- VOID 3.3.7 distribution: native updater, no Python required for installation. -->
 <div align="center">
 
-<img src="launcher/public/void-3.3.5.png" alt="VOID" width="340">
+<img src="launcher/public/void-3.3.7.png" alt="VOID" width="340">
 
 # VOID
 
@@ -9,7 +9,7 @@
 
 · Developed by [EhRabz](https://github.com/EhRabz)
 
-![Version](https://img.shields.io/badge/version-3.3.5-white?style=flat-square)
+![Version](https://img.shields.io/badge/version-3.3.7-white?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-555555?style=flat-square)
 ![Status](https://img.shields.io/badge/status-experimental-orange?style=flat-square)
 ![License](https://img.shields.io/badge/license-GPL--3.0-555555?style=flat-square)
@@ -36,6 +36,8 @@ VOID is under active development. Experimental features are evaluated against th
 - **Forge** — shader experimentation, native benchmarking, GPU timing captures and session analysis.
 - **Recall** — texture reuse and residency research, with isolated baseline and adaptive eviction tests.
 - **Scheduling** — synchronization and submission diagnostics, fence-query experiments and recording-order tests.
+- **Shader cache controls** — demand-first startup, adaptive compilation workers, headless Warm Cache and confirmed Clear Cache.
+- **Live console** — default-on auto-scroll, Copy All and saved session logs.
 - **Save import** — import existing saves without modifying the source files.
 
 ## Installation
@@ -72,12 +74,11 @@ The normal build compiles the launcher and prepares the patched engine. The orig
 
 ### Updating an existing installation
 
-The launcher checks GitHub Releases on startup. Only `VOID.exe` is uploaded to Releases; runtime executables, DLLs, shaders, JSON and Python helpers are synchronized from the matching repository version. The updater checks hashes, downloads only missing or changed files, retains user settings and caches, and rolls back failed installations. No source compilation occurs during updates. Python 3.10+ is required for the updater helper.
+The native launcher checks GitHub Releases on startup. Download the compiled `VOID.exe` from Releases for a consumer installation. The patched engine and original backup are packed into the executable; verified runtime dependencies are retrieved from the matching repository revision. Updates retain user settings, saves and existing VOID caches, download only missing or changed files, and support interrupted-update recovery. No Python, Rust, source checkout or compilation is required for consumers.
 
-**Maintainers:** Push the complete runtime files to the repository, set `update.json` to the release version, then publish the compiled `VOID.exe` as the sole required release asset with the matching version tag. For a new patched engine, commit `bin/larp.exe`, `setup/f10.json` and the original engine backup together. If only the stock engine is committed, an existing locally patched engine with a matching original backup is retained; this does not deliver new engine patches.
+**Maintainers:** Push the matching source and runtime dependencies, set `update.json` to the version, run `Build VOID.cmd` and publish the resulting packed root `VOID.exe` as the sole required release asset with a matching version tag. Do not publish the bare Cargo launcher executable.
 
-Existing source-updater installations must install the new launcher and `setup/update.py` once manually. The commands below are for developers or initial source builds, not regular updates.
-
+Older Python-updater installations may need to download the new executable manually once. The commands below are for developers, not regular updates.
 
 | Command | Purpose |
 | --- | --- |
@@ -128,17 +129,17 @@ The scheduling subsystem investigates how CPU-recorded work reaches the GPU, inc
 | Scheduling GPU trace (light) | Captures GPU timing and submission-gap information |
 | Scheduling Reflex sleep off | Tests disabling the pre-tick Reflex sleep while retaining its initialization and markers |
 
-### Current version: 3.3.5
+### Current version: 3.3.7
 
-Version 3.3.5 adds F9 system information and retains binary-only updates alongside Submission Readiness & Session Diagnostics, including long-session performance graphs, optional NVIDIA hardware telemetry and the Reflex sleep experiment.
+Version 3.3.7 adds toggleable console auto-scroll, Copy All for the complete current console history, and removes automatic legacy shader cache migration. It retains demand-first cold startup, adaptive compilation workers, headless Warm Cache and Clear Cache, F9 system information, native updates and Forge diagnostics. Windows validation remains ongoing.
 
 Eight-worker async compute remains disabled because the title's original context-tracking capacity is insufficient. Full command-list consolidation and dependency-aware GPU parallelization are still development goals, not completed features.
 
 ## Benchmarking and bug reports
 
-For meaningful comparisons, use the same console profile, resolution, upscaler, save, route and capture mode. Warm the caches before measuring, keep frame generation disabled for native comparisons, and repeat tests when possible.
+For meaningful comparisons, use the same console profile, resolution, upscaler, save, route and capture mode. Test cold startup separately with Clear Cache, then repeat with a populated cache for steady-state benchmarks. Keep frame generation disabled for native comparisons and repeat tests when possible.
 
-Logs are saved locally in `logs/` during normal gameplay and `forge/logs/` during Forge captures. Settings are stored in `launcher/launch.ini`. Hardware telemetry is local; NVIDIA sampling may be unavailable on unsupported systems.
+Logs are saved under `%LOCALAPPDATA%\VOID\logs` during normal gameplay and `%LOCALAPPDATA%\VOID\forge\logs` during Forge captures. Settings are stored in `%LOCALAPPDATA%\VOID\launcher\launch.ini`. Hardware telemetry is local; NVIDIA sampling may be unavailable on unsupported systems.
 
 When opening an [issue](https://github.com/EhRabz/VOID/issues), include your VOID version, CPU, GPU, RAM, driver version, graphics settings, reproduction steps and relevant logs. Review logs for personal paths or other private information before sharing them.
 
