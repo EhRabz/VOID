@@ -85,7 +85,7 @@ pub(super) fn checked(root:&Path,name:&str)->Reply<PathBuf>{
 fn managed(name:&str)->bool{
     if matches!(name,"update.json"|"README.md"|"LICENSE"|"changelog.md"){return true}
     let p:Vec<_>=name.split('/').collect();let ext=name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
-    if p.first()==Some(&"setup"){return p.len()==2&&matches!(ext.as_str(),"py"|"ps1"|"json")&&name!="setup/engine.json"&&name!="setup/update.py"&&!p[1].starts_with("test_")}
+    if p.first()==Some(&"setup"){return p.len()==2&&matches!(ext.as_str(),"py"|"ps1"|"json")&&name!="setup/engine.json"&&name!="setup/f10.json"&&name!="setup/update.py"&&!p[1].starts_with("test_")}
     p.first()==Some(&"bin")&&p.len()>=2&&name!="bin/larp.exe"&&matches!(ext.as_str(),"exe"|"dll"|"dxil"|"txt"|"ini"|"json"|"md"|"license"|"pdb"|"bin"|"views"|"interface")
 }
 #[derive(Clone)]struct Item{size:u64,digest:String,url:String}
@@ -101,12 +101,13 @@ impl Item{
     }
 }
 struct Plan{v:String,token:String,files:BTreeMap<String,Item>}
-fn release(c:&Client)->Reply<Option<Plan>>{
+fn release(c:&Client,selected:Option<&str>)->Reply<Option<Plan>>{
     embedded_manifest()?;
-    let r=api(c,"/releases/latest")?;
+    let r=match selected {Some(v)=>{if version(v)?<[3,3,5]{return Err("Release predates the packed native updater".into())}api(c,&format!("/releases/tags/{v}"))?},None=>api(c,"/releases/latest")?};
     let tag=r["tag_name"].as_str().ok_or("Missing release tag")?;
     let v=tag.strip_prefix('v').unwrap_or(tag);
-    if version(v)?<version(VERSION)?{return Ok(None)}
+    if selected.is_some_and(|s|s!=v){return Err("Release tag changed".into())}
+    if selected.is_none()&&version(v)?<version(VERSION)?{return Ok(None)}
     if r["draft"].as_bool()!=Some(false)||r["prerelease"].as_bool()!=Some(false){return Err("Not a stable release".into())}
     let a:Vec<_>=r["assets"].as_array().ok_or("Missing assets")?.iter().filter(|a|a["name"].as_str()==Some("VOID.exe")).collect();
     if a.len()!=1{return Err("Release must contain exactly one VOID.exe".into())}
@@ -114,7 +115,7 @@ fn release(c:&Client)->Reply<Option<Plan>>{
     let size=a["size"].as_u64().filter(|n|*n>0&&*n<=MAX_EXE).ok_or("Invalid release size")?;
     let url=format!("https://github.com/EhRabz/VOID/releases/download/{tag}/VOID.exe");
     if a["browser_download_url"].as_str()!=Some(url.as_str())||a["state"].as_str()!=Some("uploaded"){return Err("Invalid release asset".into())}
-    let mut commit=api(c,"/git/ref/heads/main")?["object"]["sha"].as_str().ok_or("Missing main commit")?.to_owned();
+    let mut commit=if selected.is_some(){api(c,&format!("/commits/{tag}"))?["sha"].as_str().ok_or("Missing release commit")?.to_owned()}else{api(c,"/git/ref/heads/main")?["object"]["sha"].as_str().ok_or("Missing main commit")?.to_owned()};
     let read_manifest=|id:&str|->Reply<Value>{serde_json::from_slice(&read_url(c,&raw(id,"update.json")?,65536)?).map_err(err)};
     if manifest(&read_manifest(&commit)?,v).is_err(){
         commit=api(c,&format!("/commits/{tag}"))?["sha"].as_str().ok_or("Missing release commit")?.to_owned();
@@ -158,7 +159,7 @@ impl Payload{
         if m.version!=wanted||m.binary!=sha256(&engine)||m.original!=sha256(&original)||!engine.starts_with(b"MZ")||!original.starts_with(b"MZ"){return Err("Embedded engine integrity/version mismatch".into())}
         Ok(Self{marker,engine,original})
     }
-    fn entries(&self)->[(&'static str,&[u8]);3]{[("bin/larp.exe",&self.engine),("setup/engine.json",&self.marker),("setup/original/larp.exe",&self.original)]}
+    fn entries(&self,wanted:&str)->[(&'static str,&[u8]);3]{[("bin/larp.exe",&self.engine),(if version(wanted).is_ok_and(|v|v<[3,4,0]){"setup/f10.json"}else{"setup/engine.json"},&self.marker),("setup/original/larp.exe",&self.original)]}
 }
 fn same_bytes(p:&Path,b:&[u8])->Reply<bool>{Ok(p.is_file()&&fs::metadata(p).map_err(err)?.len()==b.len() as u64&&file_sha256(p)?==sha256(b))}
 pub(super)fn runtime_available(root:&Path)->bool{
@@ -174,19 +175,19 @@ pub(super)fn runtime_available(root:&Path)->bool{
 fn check(root:&Path,launcher:&Path)->Reply<Value>{
     let bootstrap=!runtime_available(root);
     let c=client()?;
-    let Some(p)=release(&c)? else{
+    let Some(p)=release(&c,None)? else{
         if bootstrap{return Err("Publish this VOID version on GitHub before installing its runtime.".into())}
         return Ok(json!({"version":VERSION,"commit":"","available":false,"bootstrap":false}))
     };
     let mut available=version(&p.v)?>version(VERSION)?||bootstrap;
     if !available{
         for(n,i)in &p.files{if !i.matches(&destination(root,launcher,n)?)?{available=true;break}}
-        if !available{let payload=Payload::read(launcher,&p.v)?;for(n,b)in payload.entries(){if !same_bytes(&checked(root,n)?,b)?{available=true;break}}}
+        if !available{let payload=Payload::read(launcher,&p.v)?;for(n,b)in payload.entries(&p.v){if !same_bytes(&checked(root,n)?,b)?{available=true;break}}}
     }
     Ok(json!({"version":p.v,"commit":p.token,"available":available,"bootstrap":bootstrap}))
 }
 #[derive(Serialize,Deserialize)]struct JournalItem{name:String,existed:bool}
-fn allowed_install(n:&str)->bool{managed(n)||matches!(n,"VOID.exe"|"bin/larp.exe"|"setup/engine.json"|"setup/original/larp.exe")}
+fn allowed_install(n:&str)->bool{managed(n)||matches!(n,"VOID.exe"|"bin/larp.exe"|"setup/engine.json"|"setup/f10.json"|"setup/original/larp.exe")}
 fn destination(root:&Path,launcher:&Path,name:&str)->Reply<PathBuf>{
     if name!="VOID.exe"{return checked(root,name)}
     if !launcher.is_absolute()||!launcher.extension().is_some_and(|e|e.to_string_lossy().eq_ignore_ascii_case("exe")){return Err("Invalid launcher path".into())}
@@ -282,7 +283,7 @@ fn apply(root:&Path,target:&str,token:&str,pid:u32)->Reply<()>{
     if tx.exists(){return Err("Previous transaction needs recovery".into())}
     let result=(||->Reply<()>{
         wait_parent(pid)?;no_running()?;
-        let c=client()?;let p=release(&c)?.ok_or("No compatible release")?;
+        let c=client()?;let p=match release(&c,Some(target)){Ok(Some(p)) if p.token==token=>p,_=>release(&c,None)?.ok_or("No compatible release")?};
         if p.v!=target||p.token!=token{return Err("Release changed; check again".into())}
         if tx.exists(){return Err("Previous transaction needs recovery".into())}
         let stage=checked(&tx,"stage")?;fs::create_dir_all(&stage).map_err(err)?;
@@ -290,7 +291,7 @@ fn apply(root:&Path,target:&str,token:&str,pid:u32)->Reply<()>{
         for(n,i)in &p.files{if !i.matches(&destination(root,launcher,n)?)?{log(root,&format!("Downloading {n}"));i.download(&c,&checked(&stage,n)?)?;names.push(n.clone())}}
         let exe=if names.iter().any(|n|n=="VOID.exe"){checked(&stage,"VOID.exe")?}else{launcher.to_path_buf()};
         let payload=Payload::read(&exe,target)?;
-        for(n,b)in payload.entries(){if !same_bytes(&checked(root,n)?,b)?{let d=checked(&stage,n)?;fs::create_dir_all(d.parent().ok_or("Missing parent")?).map_err(err)?;fs::write(d,b).map_err(err)?;names.push(n.into())}}
+        for(n,b)in payload.entries(target){if !same_bytes(&checked(root,n)?,b)?{let d=checked(&stage,n)?;fs::create_dir_all(d.parent().ok_or("Missing parent")?).map_err(err)?;fs::write(d,b).map_err(err)?;names.push(n.into())}}
         names.sort_by_key(|n|n=="VOID.exe");no_running()?;install(root,launcher,&tx,&names)?;
         log(root,&format!("VOID {target} installed: {} changed files",names.len()));Ok(())
     })();
@@ -334,13 +335,42 @@ pub(super)fn worker_mode()->bool{
     if let Err(e)=result{message(&format!("{e}\nSee .void-update/last-update.log. If an update is interrupted, run VOID.exe --void-recover after closing all instances."))}
     true
 }
+#[tauri::command]pub(super)async fn release_list()->Reply<Value>{
+    tauri::async_runtime::spawn_blocking(move||->Reply<Value>{
+        let c=client()?;let mut out=Vec::new();
+        for page in 1..=10 {
+            let data=api(&c,&format!("/releases?per_page=100&page={page}"))?;
+            let rows=data.as_array().ok_or("Invalid release list")?;
+            for r in rows {
+                if r["draft"].as_bool()!=Some(false)||r["prerelease"].as_bool()!=Some(false){continue}
+                let Some(tag)=r["tag_name"].as_str() else{continue};let Ok(v)=version(tag) else{continue};
+                let assets=r["assets"].as_array().ok_or("Missing release assets")?;
+                let files:Vec<_>=assets.iter().filter(|a|a["name"].as_str()==Some("VOID.exe")).collect();
+                let reason=if v<[3,3,5]{"Legacy release: manual installation required"}
+                else if files.len()!=1{"No compiled VOID.exe"}
+                else if !files[0]["digest"].as_str().and_then(|s|s.strip_prefix("sha256:")).is_some_and(|s|hex(s,64)){"Missing verified digest"}
+                else if files[0]["state"].as_str()!=Some("uploaded")||!files[0]["size"].as_u64().is_some_and(|n|n>0&&n<=MAX_EXE){"Invalid release asset"}
+                else{""};
+                out.push((v,json!({"version":tag,"installable":reason.is_empty(),"reason":reason,"current":tag==VERSION})));
+            }
+            if rows.len()<100{break}
+        }
+        out.sort_by(|a,b|b.0.cmp(&a.0));Ok(json!(out.into_iter().map(|(_,v)|v).collect::<Vec<_>>()))
+    }).await.map_err(err)?
+}
+#[tauri::command]pub(super)async fn release_plan(version:String)->Reply<Value>{
+    tauri::async_runtime::spawn_blocking(move||->Reply<Value>{
+        let c=client()?;let p=release(&c,Some(&version))?.ok_or("No compatible release")?;
+        Ok(json!({"version":p.v,"commit":p.token,"available":true}))
+    }).await.map_err(err)?
+}
 #[tauri::command]pub(super)async fn update_check(state:State<'_,Launcher>)->Reply<Value>{
     let root=state.root.clone();let exe=std::env::current_exe().map_err(err)?;tauri::async_runtime::spawn_blocking(move||check(&root,&exe)).await.map_err(err)?
 }
 #[tauri::command]pub(super)fn update_install(app:AppHandle,state:State<Launcher>,version:String,commit:String)->Reply<()>{
     let mut child=state.child.lock().map_err(err)?;
     if let Some(p)=child.as_mut(){if p.try_wait().map_err(err)?.is_none(){return Err("Stop the game before updating".into())}}
-    if !hex(&commit,40)||self::version(&version)?<self::version(VERSION)?{return Err("Invalid update target".into())}
+    if !hex(&commit,40)||self::version(&version)?<[3,3,5]{return Err("Invalid update target".into())}
     let root=&state.root;let area=checked(root,".void-update")?;fs::create_dir_all(&area).map_err(err)?;
     let launcher=std::env::current_exe().map_err(err)?;let record=serde_json::to_vec(&Pending{schema:2,launcher:launcher.clone()}).map_err(err)?;
     let pending=checked(root,PENDING)?;let mut f=fs::OpenOptions::new().create_new(true).write(true).open(&pending).map_err(|_|"Another update is pending".to_owned())?;
