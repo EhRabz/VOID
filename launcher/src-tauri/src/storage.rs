@@ -17,8 +17,7 @@ fn reparse(m:&fs::Metadata)->bool{
     false
 }
 // Copy only missing files; never follow links or replace newer local data.
-fn copy_missing(src:&Path,dst:&Path)->Reply<()>{copy_missing_with_progress(src,dst,&mut |_|{})}
-fn copy_missing_with_progress(src:&Path,dst:&Path,progress:&mut impl FnMut(u64))->Reply<()>{
+fn copy_missing(src:&Path,dst:&Path)->Reply<()>{
     let m=match fs::symlink_metadata(src){Ok(m)=>m,Err(e) if e.kind()==std::io::ErrorKind::NotFound=>return Ok(()),Err(e)=>return Err(err(e))};
     if reparse(&m){return Ok(())}
     match fs::symlink_metadata(dst){
@@ -30,14 +29,14 @@ fn copy_missing_with_progress(src:&Path,dst:&Path,progress:&mut impl FnMut(u64))
     }
     if m.is_dir(){
         fs::create_dir_all(dst).map_err(err)?;
-        for entry in fs::read_dir(src).map_err(err)?{let entry=entry.map_err(err)?;copy_missing_with_progress(&entry.path(),&dst.join(entry.file_name()),progress)?;}
+        for entry in fs::read_dir(src).map_err(err)?{let entry=entry.map_err(err)?;copy_missing(&entry.path(),&dst.join(entry.file_name()))?;}
     }else if m.is_file(){
         let parent=dst.parent().ok_or("Missing migration parent")?;
         fs::create_dir_all(parent).map_err(err)?;
         let mut temp=tempfile::NamedTempFile::new_in(parent).map_err(err)?;
-        let bytes=std::io::copy(&mut fs::File::open(src).map_err(err)?,&mut temp).map_err(err)?;
+        std::io::copy(&mut fs::File::open(src).map_err(err)?,&mut temp).map_err(err)?;
         temp.flush().map_err(err)?;
-        match temp.persist_noclobber(dst){Ok(_)=>progress(bytes),Err(e) if e.error.kind()==std::io::ErrorKind::AlreadyExists=>{},Err(e)=>return Err(err(e))}
+        match temp.persist_noclobber(dst){Ok(_)=>{},Err(e) if e.error.kind()==std::io::ErrorKind::AlreadyExists=>{},Err(e)=>return Err(err(e))}
     }
     Ok(())
 }
@@ -55,33 +54,15 @@ pub(super) fn migrate(old:&Path,new:&Path)->Reply<()>{
     for name in ["game-dir.txt","logs","forge","mfg"]{copy_missing(&old.join(name),&new.join(name))?;}
     fs::write(marker,b"Legacy user data copied; original files retained.").map_err(err)
 }
-// Keep both cache generations. The upstream translator keys entries by
-// source, settings and GPU capabilities; D3D12 validates driver pipeline blobs.
-pub(super) fn migrate_shader_cache(root:&Path,mut report:impl FnMut(u64,u64))->Reply<()>{
-    let marker=root.join(".legacy-cache-imported-v1");
-    if marker.exists(){return Ok(())}
-    let local=std::env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA is missing")?;
-    let old=PathBuf::from(local).join("larp").join("cache");
-    if !old.is_dir(){return Ok(())}
-    let dest=root.join("cache");
-    let mut files=0u64;let mut bytes=0u64;let mut last=std::time::Instant::now();
-    copy_missing_with_progress(&old,&dest,&mut |n|{
-        files+=1;bytes=bytes.saturating_add(n);
-        if last.elapsed()>=std::time::Duration::from_secs(1){
-            report(files,bytes);last=std::time::Instant::now();
-        }
-    })?;
-    report(files,bytes);
-    fs::write(marker,b"Copied missing legacy cache files; compatibility verified by engine; originals retained.").map_err(err)
-}
 pub(super) fn clear_runtime_cache(root:&Path)->Reply<()>{
     let cache=root.join("cache");
-    let marker=root.join(".legacy-cache-imported-v1");
-    // Do not follow a redirected cache root or migration marker.
-    if let Ok(m)=fs::symlink_metadata(&cache){if reparse(&m)||!m.is_dir(){return Err("Cache directory is not a regular directory".into())}}
-    if let Ok(m)=fs::symlink_metadata(&marker){if reparse(&m)||!m.is_file(){return Err("Cache migration marker is not a regular file".into())}}
-    // Explicit clean starts must not silently restore the previous legacy cache.
-    fs::write(&marker,b"User explicitly cleared runtime cache; do not reimport legacy cache.").map_err(err)?;
+    // Reject a redirected cache root. Do not touch other cache directories.
+    match fs::symlink_metadata(&cache){
+        Ok(m) if reparse(&m)||!m.is_dir()=>return Err("Cache directory is not a regular directory".into()),
+        Ok(_)=>{},
+        Err(e) if e.kind()==std::io::ErrorKind::NotFound=>{},
+        Err(e)=>return Err(err(e)),
+    }
     match fs::remove_dir_all(&cache){
         Ok(())=>{},
         Err(e) if e.kind()==std::io::ErrorKind::NotFound=>{},
@@ -118,6 +99,18 @@ pub(super) fn prepare_data(root:&Path,data:&Path,old:Option<&Path>)->Reply<()>{
 }
 #[cfg(test)]mod tests{
     use super::*;
+    #[test]fn clear_only_runtime_cache(){
+        let root=tempfile::tempdir().unwrap();
+        for dir in ["cache","launcher","build-shader-cache","forge"]{
+            fs::create_dir_all(root.path().join(dir)).unwrap();
+            fs::write(root.path().join(dir).join("keep"),b"test").unwrap();
+        }
+        clear_runtime_cache(root.path()).unwrap();
+        assert!(fs::read_dir(root.path().join("cache")).unwrap().next().is_none());
+        for dir in ["launcher","build-shader-cache","forge"]{assert!(root.path().join(dir).join("keep").is_file());}
+        assert!(!root.path().join(".legacy-cache-imported-v1").exists());
+        clear_runtime_cache(root.path()).unwrap();
+    }
     #[test]fn migration_does_not_overwrite(){
         let a=tempfile::tempdir().unwrap();let b=tempfile::tempdir().unwrap();
         fs::create_dir_all(a.path().join("launcher")).unwrap();fs::write(a.path().join("launcher/settings.json"),b"old").unwrap();

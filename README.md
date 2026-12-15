@@ -185,13 +185,17 @@ Existing Documents saves take priority. When Documents data is empty, the launch
 - Normal build: upstream Thin LTO. `Build VOID.cmd dist`: upstream Fat LTO / one codegen unit. `Build VOID.cmd fast`: no cross-crate LTO for build-time comparison. These are experimental profiles; benchmark before distribution.
 - `Build VOID.cmd shaders`: recheck DXC and replacement shader build inputs. Content-addressed build cache is stored in `%LOCALAPPDATA%\VOID\build-shader-cache`, independent of Cargo clean. Worker settings remain upstream (override with LARP_DXC_JOBS).
 - Set DXC or DXC_6_10 to the path of a working compiler. SM 6.10 detection uses an actual compile probe; unavailable compilers retain the existing fallback and emit one warning.
-- Existing `%LOCALAPPDATA%\larp\cache` files are copied without overwriting on first Play; existing upstream translator and driver cache validation remains intact. F9 displays shader cache hits/misses. Developer build statistics: `setup/f10-build/shader-build-report.json`.
+- Only VOID's own runtime cache is used. The launcher does not inspect or migrate legacy shader caches; upstream translator and driver cache validation remains intact. F9 displays shader cache hits/misses. Developer build statistics: `setup/f10-build/shader-build-report.json`.
 - Developer replacement shader outputs are still separate from the repo's published runtime shader set. A compatible compiler and Windows benchmark are required to validate newer variants before shipping them.
 
 ### Cold-start pipeline changes (3.3.6)
 
 Normal Play defaults to demand-first: no whole-queue menu/phase hold, bounded speculative admissions (256 graphics / 1024 total for compute admission), urgent first-use work prioritized, watchdog-fed required draw/dispatch waits preserved. Previously discovered pipelines are not eagerly replayed in this mode. Workers park and resume under graduated physical/commit memory limits; the initial automatic ceiling is six on 16 GB and twelve on 32 GB (CPU count may lower it). In-play background limits still apply. These defaults are provisional until Windows benchmarks pass. Cold traversal can stutter as new pipelines are encountered.
 
-Play has **Warm Cache** (upstream full menu preload plus known history, flush and exit; cannot predict all undiscovered world pipelines) and **Clear Cache** (runtime cache only, prevents automatic legacy reimport; preserves saves, settings, developer cache and isolated Forge variants). Performance settings expose automatic/manual worker ceilings and demand-first/full startup. F9 and session logs show active workers, caps, remaining jobs, throughput, physical/commit headroom and cache hits/misses.
+Play has **Warm Cache** (headless shader scan and recorded pipeline recipes, without opening the game; cannot predict undiscovered world pipelines) and **Clear Cache** (runtime cache only; preserves saves, settings, developer cache and isolated Forge variants). Performance settings expose automatic/manual worker ceilings and demand-first/full startup. F9 and session logs show active workers, caps, remaining jobs, throughput, physical/commit headroom and cache hits/misses.
 
-- Launcher responsiveness fix: Play, Warm Cache and Clear Cache run blocking disk operations off the UI thread. Cache migration reports copied files and MiB without locking status polling. No runtime cache is deleted automatically.
+- Launcher responsiveness fix: Play, Warm Cache and Clear Cache run blocking disk operations off the UI thread. No runtime cache is deleted automatically.
+
+### 3.3.7 — Console and clean startup
+
+Console auto-scroll is enabled by default and can be switched off while reading older output. Copy All copies every log line received since launcher start or the last Console Clear, including lines beyond the 8,000-row display window. Console Clear affects only the in-memory console, not saved logs. Automatic legacy shader cache migration is removed; existing VOID caches are retained and fresh installs start empty. Save/settings migration and explicit save import are unchanged.

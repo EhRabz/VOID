@@ -1,3 +1,12 @@
+## [3.3.7] — Console and clean startup
+
+- Default-on Console auto-scroll toggle; preserve manual reading position when disabled.
+- Copy All copies complete console history since opening the launcher or the last Console Clear, including output beyond the visible 8,000-row buffer.
+- Remove automatic legacy shader cache migration and its marker/progress logic. Keep existing VOID cache, headless Warm Cache and confirmed Clear Cache.
+- Preserve save/settings migration, saved log files and developer build cache.
+- Keep launch and cache deletion off the UI thread.
+- Windows build and clipboard behavior require validation.
+
 ## [3.3.6] — Shader and compiler optimization
 
 - Fix potential launcher hangs during large legacy cache migrations or runtime cache deletion by moving launch/cache work to a blocking worker and displaying migration progress.
@@ -5,11 +14,11 @@
 - Default cold startup to bounded demand-first pipeline scheduling instead of waiting for the entire speculative queue.
 - Preserve required pipeline waits; retain full preload as an explicit mode.
 - Graduated RAM/commit-aware compiler limits, conservative automatic worker ceilings and parked workers that resume as memory permits.
-- Add Warm Cache and confirmed Clear Cache controls to the Play tab, plus startup mode and shader compiler worker settings.
+- Add headless Warm Cache and confirmed Clear Cache controls to the Play tab, plus startup mode and shader compiler worker settings.
 - Report compile throughput, active workers, memory limits and deferred speculative admissions in logs and F9.
 
 
-- Copy legacy runtime cache without overwriting or deleting existing files; retain upstream compatibility checks.
+- Initially added legacy runtime cache migration (removed in 3.3.7); retain upstream compatibility checks.
 - Add persistent SHA-256 replacement shader build cache and compiler capability probes, including SM 6.10 fallback reporting.
 - Report shader build hits/misses and cumulative worker time; show runtime shader cache counts in detailed F9.
 - Remove obsolete classic F10 rendering helpers; keep active settings/input logic.
