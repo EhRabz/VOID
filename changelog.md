@@ -1,3 +1,12 @@
+## [3.5.7] — Discord Rich Presence
+
+- Native local Discord IPC integration using the VOID application ID.
+- Show Grand Theft Auto VI, VOID version and elapsed session time while the game runs; use the application's name and icon from Discord.
+- Clear activity on game exit and reconnect automatically when Discord becomes available.
+- Add a persistent opt-out toggle in launcher Settings → Game. Skip headless cache warming and Forge captures.
+- No bot token, account login, additional SDK or background executable. This does not change game capture.
+- Windows build and Discord desktop testing pending.
+
 ## [3.5.6] — Driving camera recenter
 
 - Add Camera Auto-Recenter toggle and 0–10 second delay slider (0.5-second increments) in launcher and F10 Controls → Driving.
