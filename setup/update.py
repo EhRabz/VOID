@@ -14,7 +14,7 @@ MAX_TOTAL = 1024 * 1024 * 1024
 ROOT_FILES = {'Build VOID.cmd', 'README.md', 'LICENSE', 'changelog.md', 'update.json'}
 LAUNCHER_FILES = {'index.html', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'tsconfig.json', 'src-tauri/Cargo.toml', 'src-tauri/Cargo.lock', 'src-tauri/build.rs', 'src-tauri/tauri.conf.json'}
 PREFIXES = ('src/', 'public/', 'src-tauri/src/', 'src-tauri/icons/', 'src-tauri/capabilities/', 'src-tauri/gen/schemas/')
-EXTRA = ('VOID.exe', 'setup/f10.json', 'setup/original/larp.exe', 'setup/f10-build/source.zip')
+EXTRA = ('VOID.exe', 'setup/engine.json', 'setup/original/larp.exe', 'setup/engine-build/source.zip')
 
 def version(v):
     if not isinstance(v, str) or len(v) > 32 or not VERSION.fullmatch(v):
@@ -113,7 +113,7 @@ def managed(name):
     if name in ROOT_FILES:
         return True
     if p.parts[0] == 'setup':
-        return name in ('setup/f10.json', 'setup/original/larp.exe') or (len(p.parts) == 2 and p.suffix in ('.py', '.rs', '.ps1', '.json'))
+        return name in ('setup/engine.json', 'setup/original/larp.exe') or (len(p.parts) == 2 and p.suffix in ('.py', '.rs', '.ps1', '.json'))
     if p.parts[0] == 'launcher':
         suffix = name[len('launcher/'):]
         return False  # launcher source is embedded in the compiled executable
@@ -220,11 +220,11 @@ def effective_files(root, files):
     # A source-only repository contains stock larp.exe; do not downgrade an
     # existing locally patched engine. A published patched engine and its
     # metadata must be synchronized together.
-    if 'bin/larp.exe' in files and 'setup/f10.json' not in files:
+    if 'bin/larp.exe' in files and 'setup/engine.json' not in files:
         engine = checked(root, 'bin/larp.exe')
         if engine.is_file() and not binary_matches(engine, files['bin/larp.exe']):
             backup = checked(root, 'setup/original/larp.exe')
-            marker = checked(root, 'setup/f10.json')
+            marker = checked(root, 'setup/engine.json')
             if marker.is_file() and backup.is_file() and binary_matches(backup, files['bin/larp.exe']):
                 files.pop('bin/larp.exe')
     return files
@@ -338,9 +338,9 @@ def apply_locked(current, target, commit, pid):
             raise ValueError('Release changed; check again')
         stage.mkdir(parents=True); backup.mkdir()
         names = stage_binary(root, stage, effective_files(root, files))
-        if 'bin/larp.exe' in files and 'setup/f10.json' in files:
+        if 'bin/larp.exe' in files and 'setup/engine.json' in files:
             engine = checked(stage if 'bin/larp.exe' in names else root, 'bin/larp.exe')
-            marker = checked(stage if 'setup/f10.json' in names else root, 'setup/f10.json')
+            marker = checked(stage if 'setup/engine.json' in names else root, 'setup/engine.json')
             expected = json.loads(marker.read_text(encoding='utf-8'))['binary']
             if not binary_matches(engine, (engine.stat().st_size, expected)):
                 raise ValueError('Published engine metadata does not match binary')

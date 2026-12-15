@@ -85,7 +85,7 @@ pub(super) fn checked(root:&Path,name:&str)->Reply<PathBuf>{
 fn managed(name:&str)->bool{
     if matches!(name,"update.json"|"README.md"|"LICENSE"|"changelog.md"){return true}
     let p:Vec<_>=name.split('/').collect();let ext=name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
-    if p.first()==Some(&"setup"){return p.len()==2&&matches!(ext.as_str(),"py"|"ps1"|"json")&&name!="setup/f10.json"&&name!="setup/update.py"&&!p[1].starts_with("test_")}
+    if p.first()==Some(&"setup"){return p.len()==2&&matches!(ext.as_str(),"py"|"ps1"|"json")&&name!="setup/engine.json"&&name!="setup/update.py"&&!p[1].starts_with("test_")}
     p.first()==Some(&"bin")&&p.len()>=2&&name!="bin/larp.exe"&&matches!(ext.as_str(),"exe"|"dll"|"dxil"|"txt"|"ini"|"json"|"md"|"license"|"pdb"|"bin"|"views"|"interface")
 }
 #[derive(Clone)]struct Item{size:u64,digest:String,url:String}
@@ -158,13 +158,13 @@ impl Payload{
         if m.version!=wanted||m.binary!=sha256(&engine)||m.original!=sha256(&original)||!engine.starts_with(b"MZ")||!original.starts_with(b"MZ"){return Err("Embedded engine integrity/version mismatch".into())}
         Ok(Self{marker,engine,original})
     }
-    fn entries(&self)->[(&'static str,&[u8]);3]{[("bin/larp.exe",&self.engine),("setup/f10.json",&self.marker),("setup/original/larp.exe",&self.original)]}
+    fn entries(&self)->[(&'static str,&[u8]);3]{[("bin/larp.exe",&self.engine),("setup/engine.json",&self.marker),("setup/original/larp.exe",&self.original)]}
 }
 fn same_bytes(p:&Path,b:&[u8])->Reply<bool>{Ok(p.is_file()&&fs::metadata(p).map_err(err)?.len()==b.len() as u64&&file_sha256(p)?==sha256(b))}
 pub(super)fn runtime_available(root:&Path)->bool{
     let read=(||->Reply<bool>{
         if !checked(root,"bin/larp.exe")?.is_file()||!checked(root,"bin/SDL3.dll")?.is_file()||!checked(root,"setup/original/larp.exe")?.is_file(){return Ok(false)}
-        let p=checked(root,"setup/f10.json")?;
+        let p=checked(root,"setup/engine.json")?;
         let m:EngineMarker=serde_json::from_slice(&fs::read(p).map_err(err)?).map_err(err)?;
         Ok(m.version==VERSION&&hex(&m.binary,64)&&hex(&m.original,64))
     })();
@@ -186,7 +186,7 @@ fn check(root:&Path,launcher:&Path)->Reply<Value>{
     Ok(json!({"version":p.v,"commit":p.token,"available":available,"bootstrap":bootstrap}))
 }
 #[derive(Serialize,Deserialize)]struct JournalItem{name:String,existed:bool}
-fn allowed_install(n:&str)->bool{managed(n)||matches!(n,"VOID.exe"|"bin/larp.exe"|"setup/f10.json"|"setup/original/larp.exe")}
+fn allowed_install(n:&str)->bool{managed(n)||matches!(n,"VOID.exe"|"bin/larp.exe"|"setup/engine.json"|"setup/original/larp.exe")}
 fn destination(root:&Path,launcher:&Path,name:&str)->Reply<PathBuf>{
     if name!="VOID.exe"{return checked(root,name)}
     if !launcher.is_absolute()||!launcher.extension().is_some_and(|e|e.to_string_lossy().eq_ignore_ascii_case("exe")){return Err("Invalid launcher path".into())}

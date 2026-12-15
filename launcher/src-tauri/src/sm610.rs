@@ -19,11 +19,18 @@ fn download(url:&str)->Reply<Vec<u8>>{
  if bytes.is_empty()||bytes.len() as u64>MAX{return Err("SDK/compiler download exceeds size limit or is empty".into())}
  Ok(bytes)
 }
+fn valid_pe(bytes:&[u8],dll:bool)->bool{
+ if bytes.get(..2)!=Some(&b"MZ"[..]){return false}
+ let Some(off)=bytes.get(60..64).and_then(|v|<[u8;4]>::try_from(v).ok()).map(u32::from_le_bytes) else{return false};
+ let off=off as usize;
+ bytes.get(off..off.saturating_add(6))==Some(&b"PE\0\0\x64\x86"[..]) &&
+ bytes.get(off.saturating_add(22)..off.saturating_add(24)).is_some_and(|v|(u16::from_le_bytes([v[0],v[1]])&0x2000!=0)==dll)
+}
 fn extract(zip:&mut zip::ZipArchive<Cursor<Vec<u8>>>,name:&str,path:&Path)->Reply<()>{
  let mut entry=zip.by_name(name).map_err(|e|format!("Missing {name} in official package: {e}"))?;
  let len=entry.size();if len==0||len>MAX{return Err("Invalid package entry size".into())}
  let mut bytes=Vec::new();(&mut entry).take(len+1).read_to_end(&mut bytes).map_err(err)?;
- if bytes.len() as u64!=len||!super::mfg_valid(&bytes){return Err(format!("Invalid x64 PE: {name}"))}
+ if bytes.len() as u64!=len||!valid_pe(&bytes,name.ends_with(".dll")){return Err(format!("Invalid x64 PE: {name}"))}
  let parent=path.parent().ok_or("Invalid dependency path")?;fs::create_dir_all(parent).map_err(err)?;
  let mut f=tempfile::NamedTempFile::new_in(parent).map_err(err)?;f.write_all(&bytes).map_err(err)?;f.as_file().sync_all().map_err(err)?;
  f.persist(path).map_err(err)?;Ok(())
@@ -45,8 +52,9 @@ fn valid_dxc(path:&Path)->Reply<()>{
 pub(super) fn prepare(root:&Path,app:&AppHandle)->Reply<String>{
  let sdk=super::updater::checked(root,"bin/D3D12-621")?;
  let tools=super::updater::checked(root,"tools/dxc-1.10.2611/bin/x64")?;
- let core=sdk.join("D3D12Core.dll");
- let dxc=tools.join("dxc.exe");
+ let core=super::updater::checked(root,"bin/D3D12-621/D3D12Core.dll")?;
+ let dxc=super::updater::checked(root,"tools/dxc-1.10.2611/bin/x64/dxc.exe")?;
+ for name in ["dxcompiler.dll","dxil.dll"]{super::updater::checked(root,&format!("tools/dxc-1.10.2611/bin/x64/{name}"))?;}
  // Stage and validate all required files before publishing them. A failed run is retryable.
  if !core.is_file()||signed_microsoft(&core).is_err(){
   progress(app,"Downloading Microsoft Agility SDK 1.621.0…");

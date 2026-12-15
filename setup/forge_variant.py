@@ -1,7 +1,7 @@
 """Build independent Forge shader candidates; stock is never modified."""
 from pathlib import Path
 import hashlib, json, os, re, shutil, subprocess, sys, tempfile, zipfile
-from f10 import ROOT, WORK, COMMIT, blob
+from void_engine import ROOT, WORK, COMMIT, blob, archive_prefix
 
 SHADER = '191ecaed66eea3b1.compute'
 SOURCE = 'shaders/replace/'+SHADER+'.hlsl'
@@ -88,7 +88,7 @@ def build(variant):
     shader,source_hash,profile=VARIANTS[variant]
     target=ROOT/'forge'/'variants'/variant
     meta=ROOT/'forge'/'manifests'/(variant+'.json')
-    archive=WORK/'source.zip'; source=WORK/('LarpCeption-'+COMMIT)
+    archive=WORK/'source.zip'
     if not archive.is_file(): raise RuntimeError('Run the normal Build VOID.cmd first to obtain pinned source, or reuse a verified prior engine.')
     if target.exists():
         old=target/'void-variant.json'
@@ -98,9 +98,10 @@ def build(variant):
         print(variant+': already built; retaining existing variant. Launcher verifies both heap binaries and stock hashes.')
         return
     with zipfile.ZipFile(archive) as z:
-        raw=z.read(source.name+'/shaders/replace/'+shader+'.hlsl').replace(b'\r\n',b'\n')
+        prefix=archive_prefix(z)
+        raw=z.read(prefix+'/shaders/replace/'+shader+'.hlsl').replace(b'\r\n',b'\n')
         if blob(raw)!=source_hash: raise RuntimeError('Pinned source mismatch: '+shader)
-        headers={n.removeprefix(source.name+'/shaders/replace/'):z.read(n) for n in z.namelist() if n.startswith(source.name+'/shaders/replace/') and n.endswith(('.hlsli','.h'))}
+        headers={n.removeprefix(prefix+'/shaders/replace/'):z.read(n) for n in z.namelist() if n.startswith(prefix+'/shaders/replace/') and n.endswith(('.hlsli','.h'))}
     text=TRANSFORMS[variant](raw.decode('utf-8')); dxc=compiler()
     target.parent.mkdir(parents=True,exist_ok=True);meta.parent.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='forge-build-',dir=target.parent) as temp:

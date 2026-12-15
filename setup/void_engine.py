@@ -9,8 +9,8 @@ import hashlib, json, os, re, shutil, subprocess, sys, time, urllib.request, zip
 ROOT = Path(__file__).resolve().parent.parent
 BIN = ROOT / 'bin' / 'larp.exe'
 BACKUP = ROOT / 'setup' / 'original' / 'larp.exe'
-MARKER = ROOT / 'setup' / 'f10.json'
-WORK = ROOT / 'setup' / 'f10-build'
+MARKER = ROOT / 'setup' / 'engine.json'
+WORK = ROOT / 'setup' / 'engine-build'
 COMMIT = 'a52133514dc98c47967c915f0180b2de70d8b831'
 ORIGINAL = '707489256d31344c0f3e9d31e070d7f6362219eb52a646494078483cd64a155b'
 LOOK = 'crates/larp-hle/src/settings/look.rs'
@@ -98,9 +98,9 @@ def batch_only(s):
     def replace_between(text, start, end, replacement):
         a=text.index(start); b=text.index(end,a)
         return text[:a]+replacement+'\n\n'+text[b:]
-    s=replace_between(s,'fn tabs(s: &State) -> Vec<Tab> {','fn rows(tab: &Tab)',(ROOT/'setup'/'f10_batch.rs').read_text(encoding='utf-8'))
-    s=replace_between(s,'fn values_of(s: &State, item: &Item)', "/// A row's control at the right of the list.", (ROOT/'setup'/'f10_actions.rs').read_text(encoding='utf-8'))
-    s=replace_between(s,'fn view(s: &State) -> View {','fn opt_of<', (ROOT/'setup'/'f10_view.rs').read_text(encoding='utf-8'))
+    s=replace_between(s,'fn tabs(s: &State) -> Vec<Tab> {','fn rows(tab: &Tab)',(ROOT/'setup'/'void_menu_batch.rs').read_text(encoding='utf-8'))
+    s=replace_between(s,'fn values_of(s: &State, item: &Item)', "/// A row's control at the right of the list.", (ROOT/'setup'/'void_menu_actions.rs').read_text(encoding='utf-8'))
+    s=replace_between(s,'fn view(s: &State) -> View {','fn opt_of<', (ROOT/'setup'/'void_menu_view.rs').read_text(encoding='utf-8'))
     # Row labels now carry a description and application status.
     s=swap(s,'Row { label: String, value: String, values: Vec<String>, control: Control, dim: bool, pending: bool },','Row { label: String, description: String, value: String, values: Vec<String>, control: Control, dim: bool, pending: bool },')
     s=swap(s,'Line::Row { label, value, values, control, dim, pending }','Line::Row { label, description, value, values, control, dim, pending }')
@@ -173,7 +173,7 @@ def menu_only(s):
 def mouse_look(s):
     # Paint-time hit regions use the actual measured tab/row/option/foot geometry.
     # A generation stamp prevents an obsolete render callback from publishing stale regions.
-    s=swap(s,'// ---------------------------------------------------------------- painting', (ROOT/'setup'/'f10_mouse.rs').read_text(encoding='utf-8')+'\n// ---------------------------------------------------------------- painting')
+    s=swap(s,'// ---------------------------------------------------------------- painting', (ROOT/'setup'/'void_menu_mouse.rs').read_text(encoding='utf-8')+'\n// ---------------------------------------------------------------- painting')
     s=swap(s,'    larp_gpu::overlay::show_painted(Arc::new(move |w, h| paint(&v, w, h)));','    let generation=clear_mouse_hits();\n    larp_gpu::overlay::show_painted(Arc::new(move |w, h| paint_interactive(&v, w, h, Some(generation))));')
     s=swap(s,'fn paint(v: &View, w: u32, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {','''fn paint(v: &View, w: u32, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
     paint_interactive(v,w,h,None)
@@ -221,7 +221,7 @@ def mouse_menu(s):
     return s
 
 def mouse_window(s):
-    s=swap(s,'#[cfg(windows)]\npub fn handle_window_message(', (ROOT/'setup'/'f10_mouse_window.rs').read_text(encoding='utf-8')+'\n#[cfg(windows)]\npub fn handle_window_message(')
+    s=swap(s,'#[cfg(windows)]\npub fn handle_window_message(', (ROOT/'setup'/'void_menu_mouse_window.rs').read_text(encoding='utf-8')+'\n#[cfg(windows)]\npub fn handle_window_message(')
     s=swap(s,'    use windows_sys::Win32::UI::WindowsAndMessaging as wm;\n\n    if !mnk_enabled() {','    use windows_sys::Win32::UI::WindowsAndMessaging as wm;\n\n    if void_menu_mouse(hwnd,message,wparam,lparam) {return true;}\n    if !mnk_enabled() {')
     s=swap(s,'    if !CAPTURED.load(Ordering::Acquire) {\n        return;\n    }\n    let mut raw = std::mem::MaybeUninit::<RAWINPUT>::zeroed();','    if crate::settings::is_open() || !CAPTURED.load(Ordering::Acquire) {\n        return;\n    }\n    let mut raw = std::mem::MaybeUninit::<RAWINPUT>::zeroed();')
     return s
@@ -390,8 +390,15 @@ def perf_cache_stats(s):
             rows.push(line("RAM/commit free MiB", format!("{physical_mib}/{commit_mib}"), Tone::Value));
             let [made, loaded, making, waiting] = crate::pipeline::host_counts();''')
 
+def archive_prefix(z):
+    roots={n.split('/',1)[0] for n in z.namelist() if n}
+    if len(roots)!=1: raise RuntimeError('Unexpected source archive root')
+    prefix=next(iter(roots))
+    if not prefix.endswith(COMMIT): raise RuntimeError('Source archive revision mismatch')
+    return prefix
+
 def recipe_revision():
-    return hashlib.sha256(Path(__file__).read_bytes()+(ROOT/'launcher'/'package.json').read_bytes()+b''.join((ROOT/'setup'/n).read_bytes() for n in ('f10_batch.rs','f10_actions.rs','f10_view.rs','f10_mouse.rs','f10_mouse_window.rs','recall_audit.rs','recall_residency.rs','schedule.rs','shader_build.py','cold_pipeline.py','headless_warm.py','warning_cleanup.py','sm610.py'))).hexdigest()
+    return hashlib.sha256(Path(__file__).read_bytes()+(ROOT/'launcher'/'package.json').read_bytes()+b''.join((ROOT/'setup'/n).read_bytes() for n in ('void_menu_batch.rs','void_menu_actions.rs','void_menu_view.rs','void_menu_mouse.rs','void_menu_mouse_window.rs','recall_audit.rs','recall_residency.rs','schedule.rs','shader_build.py','cold_pipeline.py','headless_warm.py','warning_cleanup.py','sm610.py'))).hexdigest()
 
 def install():
     started = time.monotonic()
@@ -410,17 +417,21 @@ def install():
     if not archive.exists():
         print('Downloading pinned source...',flush=True)
         tmp=archive.with_suffix('.download')
-        with urllib.request.urlopen(urllib.request.Request('https://codeload.github.com/larpalpatin/LarpCeption/zip/'+COMMIT,headers={'User-Agent':'VOID-F10'}),timeout=90) as r,tmp.open('wb') as f: shutil.copyfileobj(r,f)
+        with urllib.request.urlopen(urllib.request.Request('https://codeload.github.com/larpalpatin/LarpCeption/zip/'+COMMIT,headers={'User-Agent':'VOID-Engine'}),timeout=90) as r,tmp.open('wb') as f: shutil.copyfileobj(r,f)
         tmp.replace(archive)
-    source=WORK/('LarpCeption-'+COMMIT)
-    if not source.is_dir():
-        with zipfile.ZipFile(archive) as z:
-            for n in z.namelist():
-                if not (WORK/n).resolve().is_relative_to(WORK.resolve()): raise RuntimeError('Unsafe source archive')
-            z.extractall(WORK)
-    # Always start from the unmodified archived files, even when retrying.
+    source=WORK/('VOID-engine-'+COMMIT)
+    # Archive directory name is upstream metadata only; local files use VOID names.
     with zipfile.ZipFile(archive) as z:
-        originals={p:z.read(source.name+'/'+p).replace(b'\r\n',b'\n') for p in HASHES}
+        prefix=archive_prefix(z)
+        if not source.is_dir():
+            import tempfile
+            with tempfile.TemporaryDirectory(prefix='void-source-',dir=WORK) as temp:
+                dest=Path(temp)
+                for n in z.namelist():
+                    if not (dest/n).resolve().is_relative_to(dest.resolve()): raise RuntimeError('Unsafe source archive')
+                z.extractall(dest)
+                (dest/prefix).rename(source)
+        originals={p:z.read(prefix+'/'+p).replace(b'\r\n',b'\n') for p in HASHES}
     for p,b in originals.items():
         if blob(b)!=HASHES[p]: raise RuntimeError('Pinned source mismatch: '+p)
     patched={WARM_MAIN:headless_warm.warm_main(originals[WARM_MAIN].decode()),WARM_RUN:originals[WARM_RUN].decode()+headless_warm.RUN,WARM_GPU:originals[WARM_GPU].decode()+headless_warm.GPU,WARM_HLE:originals[WARM_HLE].decode()+'\npub use larp_gpu::pipeline::{void_warm_init, void_warm_shader, void_warm_pipelines};\n',PIPELINE_MAKE:patch_pipeline(originals[PIPELINE_MAKE].decode())+headless_warm.MAKE,BUILD_RS:shader_build_patch(originals[BUILD_RS].decode()),PERF:perf_cache_stats(void_perf(originals[PERF].decode())),OVERLAY:void_overlay(originals[OVERLAY].decode()),SMALL:void_small(originals[SMALL].decode()),HOST:void_host(schedule_host(originals[HOST].decode())),MIPS:schedule_line(adaptive_residency(recall_audit(originals[MIPS].decode()))),CARDZONES:forge_timing(originals[CARDZONES].decode()),LOOK:mouse_look(batch_only(skin(originals[LOOK].decode()))),MENU:clean_classic(mouse_menu(menu_only(originals[MENU].decode()))),DLSS:dlss_live(originals[DLSS].decode()),MOUSE:mouse_window(originals[MOUSE].decode()),SETTINGS:mouse_exports(originals[SETTINGS].decode()),LIFECYCLE:mouse_lifecycle(originals[LIFECYCLE].decode())}
@@ -481,5 +492,5 @@ if __name__=='__main__':
     except (Exception,KeyboardInterrupt) as e:
         import traceback
         traceback.print_exc()
-        print('F10 build failed:',e,file=sys.stderr)
+        print('VOID engine build failed:',e,file=sys.stderr)
         sys.exit(1)

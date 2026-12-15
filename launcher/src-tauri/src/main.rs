@@ -226,13 +226,13 @@ fn launch_inner(app:AppHandle,state:&Launcher,mut config:Config,forge:Option<boo
   cmd.env_remove("LARP_NVIDIA_SHADOW_REPLACE").env_remove("LARP_SHADER_REPLACE_SKIP");
   if recall {
    use sha2::{Digest,Sha256};
-   let marker:serde_json::Value=serde_json::from_slice(&fs::read(state.root.join("setup").join("f10.json")).map_err(|_|"Build the Recall engine with Build VOID.cmd first")?).map_err(err)?;
+   let marker:serde_json::Value=serde_json::from_slice(&fs::read(state.root.join("setup").join("engine.json")).map_err(|_|"Build the Recall engine with Build VOID.cmd first")?).map_err(err)?;
    let actual=format!("{:x}",Sha256::digest(fs::read(bin.join("larp.exe")).map_err(err)?));
    if marker["recall_audit"].as_u64()!=Some(1)||marker["recall_residency"].as_u64()!=Some(1)||marker["binary"].as_str()!=Some(actual.as_str()){return Err("Recall engine not built or binary changed. Run Build VOID.cmd normally.".into())}
    cmd.env("VOID_RECALL_AUDIT","1").env("VOID_RECALL_RESIDENCY",if adaptive{"1"}else{"0"});
   } else if schedule {
    use sha2::{Digest,Sha256};
-   let marker:serde_json::Value=serde_json::from_slice(&fs::read(state.root.join("setup").join("f10.json")).map_err(|_|"Build VOID 3.3 engine first")?).map_err(err)?;
+   let marker:serde_json::Value=serde_json::from_slice(&fs::read(state.root.join("setup").join("engine.json")).map_err(|_|"Build VOID 3.3 engine first")?).map_err(err)?;
    let actual=format!("{:x}",Sha256::digest(fs::read(bin.join("larp.exe")).map_err(err)?));
    if marker["schedule"].as_u64()!=Some(1)||marker["binary"].as_str()!=Some(actual.as_str()){return Err("Scheduling engine not built or binary changed. Run Build VOID.cmd normally.".into())}
    cmd.env("VOID_SCHEDULE",if memo{"memo"}else{"baseline"}).env("LARP_SUBRENDER_LPT","dynamic").env("LARP_LPT_HOIST_DEP",if independent{"off"}else{"cap6"}).env("LARP_ONE_QUEUE","0");

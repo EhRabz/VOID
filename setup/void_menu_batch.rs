@@ -94,7 +94,7 @@ fn batch_write(s:&mut State,map:&std::collections::BTreeMap<String,String>)->boo
         let p=batch_path().ok_or_else(||std::io::Error::other("Launch VOID through its launcher"))?;
         let parent=p.parent().ok_or_else(||std::io::Error::other("No settings directory"))?;
         std::fs::create_dir_all(parent)?;
-        let tmp=p.with_extension("f10-tmp");
+        let tmp=p.with_extension("void-menu-tmp");
         let text:String=map.iter().map(|(k,v)|format!("{k}={v}\n")).collect();
         std::fs::write(&tmp,text)?;std::fs::rename(&tmp,&p)?;Ok(())
     })();

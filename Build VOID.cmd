@@ -28,7 +28,7 @@ if /i "%~1"=="shaders" set "VOID_RECHECK_SHADERS=1"
 if /i "%~1"=="launcher" goto launcher
 echo Building VOID engine (unchanged builds are skipped)...
 if /i "%~1"=="clean" set "VOID_FORCE_ENGINE_BUILD=1"
-%PYTHON_CMD% "%~dp0setup\f10.py"
+%PYTHON_CMD% "%~dp0setup\void_engine.py"
 if errorlevel 1 goto fail
 if /i "%~1"=="engine" goto complete
 :launcher
@@ -78,9 +78,9 @@ exit /b %RESULT%
 :original
 where py >nul 2>nul
 if errorlevel 1 (
-    python "%~dp0setup\f10.py" restore
+    python "%~dp0setup\void_engine.py" restore
 ) else (
-    py -3 "%~dp0setup\f10.py" restore
+    py -3 "%~dp0setup\void_engine.py" restore
 )
 set "RESULT=%ERRORLEVEL%"
 pause

@@ -1,5 +1,7 @@
 ## [3.4.0] — Experimental SM 6.10
 
+- Rename developer engine and menu helpers, build folder and runtime engine marker to VOID names. Preserve pinned upstream source attribution and legal notices.
+
 - Default SM 6.6, optional SM 6.10 with local Agility 621 and DXC installation, signature/hash checks, capability probe and isolated pipeline cache. Use actual selected adapter and existing triangle-position replacements. Driver updates remain manual. Windows build/runtime testing outstanding.
 
 ## [3.3.7] — Console and clean startup
@@ -207,7 +209,7 @@ Newest first. This is a cumulative history of VOID's own releases, including sam
 
 - Renamed the major release to **VOID 3.0 VOID**; internal semantic version `3.0.0`. Launcher title, version display, package metadata and desktop shortcut updated. Previous release remains an independent rollback baseline.
 - Added Forge launcher tab: Start GPU Capture, refresh/select a completed capture, analyze and open the Forge folder. Ordinary Play remains non-profiling; inherited `LARP_CARD_TIMES` and `VOID_FORGE_PROFILE` are cleared for normal launches.
-- Opt-in GPU capture uses existing LarpCeption `LARP_CARD_TIMES=1` timing instrumentation. Requires frame generation and MFG Unlocker off, leaving resolution, graphics and existing stability configuration unchanged. F10 configuration edits and resets are blocked during Forge captures to preserve comparable settings; viewing the menu remains possible.
+- Opt-in GPU capture uses existing upstream `LARP_CARD_TIMES=1` timing instrumentation. Requires frame generation and MFG Unlocker off, leaving resolution, graphics and existing stability configuration unchanged. F10 configuration edits and resets are blocked during Forge captures to preserve comparable settings; viewing the menu remains possible.
 - Capture logs are written under `forge/logs/` even if ordinary session logging is disabled. They are not subject to ordinary ten-log rotation. The launcher writes initial console profile, requested settings and optional overrides as JSON metadata in the log. Capture settings are not silently changed by the launcher.
 - Added Python standard-library analyzer `setup/forge.py` (Python 3 already required by the build). Parses upstream timing reports, weights costs by reported frame count, keeps graphics/compute queue totals separate, identifies missed timestamps and malformed reports, extracts adapter/driver where logged, and reports median native FPS of associated logged intervals where available.
 - Candidate ranking: separate aggregated draw-program costs and compute dispatch costs, match shader hashes against existing replacement DXIL filenames, de-duplicate candidate hashes and generate conservative investigation suggestions. Ranked observed costs are lower bounds because the upstream timing report truncates its lists. Timings may include adjacent work and overlapping queues; not isolated shader instruction timings. Candidate status does not assert that a shader replacement is active or proven faster.
@@ -251,7 +253,7 @@ Newest first. This is a cumulative history of VOID's own releases, including sam
 - MFG Unlocker's own menu is accessed with Backspace according to its release notes. This is an experimental integration, especially on Ampere: upstream warns the external NGX hook can interfere with direct DLSS Super Resolution on RTX 20/30. FSR or disabling the unlocker is a possible fallback. Actual MFG modes, FPS and compatibility are not guaranteed. No native-rendering performance improvement is claimed.
 - Version bumped to 2.6.4 across launcher UI, package metadata, Rust lockfile and versioned desktop shortcut (existing version-driven shortcut script).
 - Added cumulative `changelog.md` to the root. Removed the `legal` folder; retained upstream GPL license at root and existing bundled notices. Original runtime and shader files unchanged. No Forge changes in this release.
-- Upstream corresponding source: https://github.com/larpalpatin/LarpCeption/tree/a52133514dc98c47967c915f0180b2de70d8b831 (GPL-3.0; custom source changes in `setup/f10.py`, `setup/f10_batch.rs`, `setup/f10_actions.rs`, `setup/f10_view.rs`). MFG Unlocker release: https://github.com/dashdogy/MFG-Unlocker/releases/tag/v1.7.3 .
+- Upstream corresponding source: https://github.com/larpalpatin/LarpCeption/tree/a52133514dc98c47967c915f0180b2de70d8b831 (GPL-3.0; custom source changes in `setup/void_engine.py`, `setup/void_menu_batch.rs`, `setup/void_menu_actions.rs`, `setup/void_menu_view.rs`). MFG Unlocker release: https://github.com/dashdogy/MFG-Unlocker/releases/tag/v1.7.3 .
 
 ## [2.6.3] — 2026-12-14
 
@@ -336,9 +338,9 @@ These are not new 2.6.3 changes:
 - `launcher/src-tauri/Cargo.toml`
 - `launcher/src-tauri/src/main.rs`
 - `launcher/src-tauri/tauri.conf.json`
-- `setup/f10.py`
-- `setup/f10_batch.rs`
-- `setup/f10_view.rs`
+- `setup/void_engine.py`
+- `setup/void_menu_batch.rs`
+- `setup/void_menu_view.rs`
 - `legal/Source.md` — updated source/build attribution for this existing release
 - **New:** `setup/shortcut.ps1`
 

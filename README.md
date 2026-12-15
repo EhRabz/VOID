@@ -186,7 +186,7 @@ Existing Documents saves take priority. When Documents data is empty, the launch
 - Normal build: upstream Thin LTO. `Build VOID.cmd dist`: upstream Fat LTO / one codegen unit. `Build VOID.cmd fast`: no cross-crate LTO for build-time comparison. These are experimental profiles; benchmark before distribution.
 - `Build VOID.cmd shaders`: recheck DXC and replacement shader build inputs. Content-addressed build cache is stored in `%LOCALAPPDATA%\VOID\build-shader-cache`, independent of Cargo clean. Worker settings remain upstream (override with LARP_DXC_JOBS).
 - Set DXC or DXC_6_10 to the path of a working compiler. SM 6.10 detection uses an actual compile probe; unavailable compilers retain the existing fallback and emit one warning.
-- Only VOID's own runtime cache is used. The launcher does not inspect or migrate legacy shader caches; upstream translator and driver cache validation remains intact. F9 displays shader cache hits/misses. Developer build statistics: `setup/f10-build/shader-build-report.json`.
+- Only VOID's own runtime cache is used. The launcher does not inspect or migrate legacy shader caches; upstream translator and driver cache validation remains intact. F9 displays shader cache hits/misses. Developer build statistics: `setup/engine-build/shader-build-report.json`.
 - Developer replacement shader outputs are still separate from the repo's published runtime shader set. A compatible compiler and Windows benchmark are required to validate newer variants before shipping them.
 
 ### Cold-start pipeline changes (3.3.6)

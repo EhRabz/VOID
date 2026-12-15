@@ -3,7 +3,7 @@ End users need only the resulting VOID.exe, never this script or Python.
 """
 import json, os, shutil, struct, sys
 from pathlib import Path
-from f10 import ROOT, BIN, BACKUP, MARKER, ORIGINAL, sha, recipe_revision
+from void_engine import ROOT, BIN, BACKUP, MARKER, ORIGINAL, sha, recipe_revision
 
 MAGIC = b"VOIDPK01"
 MAX_ENGINE = 128 * 1024 * 1024
