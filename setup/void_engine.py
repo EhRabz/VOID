@@ -224,7 +224,7 @@ def void_control_metadata(s):
     marker = '\n];'
     start = s.index('pub(crate) const CONTROLS:')
     at = s.index(marker, start)
-    return s[:at] + '\n' + "    ControlMeta { key: \"confirm\", aliases: &[], label: \"Confirm (A)\", about: \"Confirm / accept in menus.\", default_text: \"Enter\" },\n    ControlMeta { key: \"cancel\", aliases: &[], label: \"Cancel (B)\", about: \"Cancel / go back in menus.\", default_text: \"Backspace\" },\n    ControlMeta { key: \"pause\", aliases: &[], label: \"Pause (Start)\", about: \"Open the pause menu.\", default_text: \"P\" },\n    ControlMeta { key: \"map\", aliases: &[], label: \"Map (Start)\", about: \"Open the game menu / map shortcut.\", default_text: \"M\" }," + s[at:]
+    return s[:at] + '\n' + "    ControlMeta { key: \"confirm\", aliases: &[], label: \"Confirm (A)\", default_text: \"Enter\" },\n    ControlMeta { key: \"cancel\", aliases: &[], label: \"Cancel (B)\", default_text: \"Backspace\" },\n    ControlMeta { key: \"pause\", aliases: &[], label: \"Pause (Start)\", default_text: \"P\" },\n    ControlMeta { key: \"map\", aliases: &[], label: \"Map (Start)\", default_text: \"M\" }," + s[at:]
 
 
 def void_profile_storage(s):
@@ -251,7 +251,7 @@ def void_profile_storage(s):
             *raw_text = upsert_ini_key(raw_text, m.key, m.aliases, &value);
         }
     }''')
-    s=swap(s,'pub(crate) fn rebind_control(control_key: &str, raw_vk: u8)', '''pub(crate) fn void_prepare_custom(s: &mut LiveStore) {
+    s=swap(s,'pub(crate) fn rebind_control(control_key: &str, raw_vk: u8)', '''fn void_prepare_custom(s: &mut LiveStore) {
     if s.profile != Profile::Custom {
         apply_profile_to(&mut s.raw_text, &mut s.entries, Profile::Custom);
         s.profile = Profile::Custom;
