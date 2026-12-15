@@ -1,5 +1,6 @@
 from pathlib import Path
 import shader_build
+from cold_pipeline import patch_pipeline
 import hashlib, json, os, re, shutil, subprocess, sys, time, urllib.request, zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -22,7 +23,8 @@ PERF = 'crates/larp-gpu/src/overlay/perf.rs'
 OVERLAY = 'crates/larp-gpu/src/overlay.rs'
 SMALL = 'crates/larp-gpu/src/overlay/painted/small.rs'
 BUILD_RS = 'apps/larp/build.rs'
-HASHES = {BUILD_RS:'2329f6fe5eb650e9c4d94f325b57097652137529', PERF:'fbecd2c2685cd8ce382a189496bf0eb58ff56a0e', OVERLAY:'98a15af76778d4fe275169199bad4b6db425b97f', SMALL:'0bae023f7658adecf0f539a542fb23bd64377784', HOST:'a543e0c84b7fc81f1d3c91cfc1ada28e458672fd', MIPS:'999ec4634fc3adae75d437a65c11f5c5f9d8119f', CARDZONES:'9221835fc974a6cc8ac1ebfd6af30fdcb128f59c', LOOK:'8a9db65c5bf1afec6dcd70e800f9678b6707d3fa', MENU:'4e41c3f47cf60a2375c5d4d864785367836a66b1', DLSS:'2556fcefa90c47a23ad225e12c02e4dfdced299b', MOUSE:'92a27a16ce657a5d870502d3f154aa87f3a304a2', SETTINGS:'82cbe9fa25e863edb012f98211174a8d671d004d', LIFECYCLE:'32ab5612b497c01bcd547bc60297582a1820dba9'}
+PIPELINE_MAKE = 'crates/larp-gpu/src/pipeline/make.rs'
+HASHES = {PIPELINE_MAKE:'b757cb10c8a188377528b4bab507e8dac051247e', BUILD_RS:'2329f6fe5eb650e9c4d94f325b57097652137529', PERF:'fbecd2c2685cd8ce382a189496bf0eb58ff56a0e', OVERLAY:'98a15af76778d4fe275169199bad4b6db425b97f', SMALL:'0bae023f7658adecf0f539a542fb23bd64377784', HOST:'a543e0c84b7fc81f1d3c91cfc1ada28e458672fd', MIPS:'999ec4634fc3adae75d437a65c11f5c5f9d8119f', CARDZONES:'9221835fc974a6cc8ac1ebfd6af30fdcb128f59c', LOOK:'8a9db65c5bf1afec6dcd70e800f9678b6707d3fa', MENU:'4e41c3f47cf60a2375c5d4d864785367836a66b1', DLSS:'2556fcefa90c47a23ad225e12c02e4dfdced299b', MOUSE:'92a27a16ce657a5d870502d3f154aa87f3a304a2', SETTINGS:'82cbe9fa25e863edb012f98211174a8d671d004d', LIFECYCLE:'32ab5612b497c01bcd547bc60297582a1820dba9'}
 
 def sha(p): return hashlib.sha256(p.read_bytes()).hexdigest()
 def blob(b): return hashlib.sha1(b'blob '+str(len(b)).encode()+b'\0'+b).hexdigest()
@@ -365,14 +367,19 @@ def perf_cache_stats(s):
     if TICKS.fetch_add(1, Ordering::Relaxed) % 10 == 0 {
         let (hits, misses) = crate::shader_cache::counts();
         let [made, loaded, making, waiting] = crate::pipeline::host_counts();
-        tracing::info!(hits, misses, made, loaded, making, waiting, "VOID shader/pipeline cache");
+        let (active, rate, cap, memory_cap, physical_mib, commit_mib, deferred) = crate::pipeline::make::void_progress_stats();
+        tracing::info!(hits, misses, made, loaded, making, waiting, active, rate_per_s = rate as f64 / 10.0, cap, memory_cap, physical_mib, commit_mib, deferred, "VOID shader/pipeline cache");
     }''')
     return swap(s,'            let [made, loaded, making, waiting] = crate::pipeline::host_counts();','''            let (hits, misses) = crate::shader_cache::counts();
             rows.push(line("Shader cache H/M", format!("{hits}/{misses}"), Tone::Value));
+            let (active, rate, cap, memory_cap, physical_mib, commit_mib, _) = crate::pipeline::make::void_progress_stats();
+            rows.push(line("Compile jobs/s", format!("{:.1}", rate as f64 / 10.0), Tone::Value));
+            rows.push(line("Compile workers", format!("{active}/{cap} (RAM cap {memory_cap})"), Tone::Value));
+            rows.push(line("RAM/commit free MiB", format!("{physical_mib}/{commit_mib}"), Tone::Value));
             let [made, loaded, making, waiting] = crate::pipeline::host_counts();''')
 
 def recipe_revision():
-    return hashlib.sha256(Path(__file__).read_bytes()+(ROOT/'launcher'/'package.json').read_bytes()+b''.join((ROOT/'setup'/n).read_bytes() for n in ('f10_batch.rs','f10_actions.rs','f10_view.rs','f10_mouse.rs','f10_mouse_window.rs','recall_audit.rs','recall_residency.rs','schedule.rs','shader_build.py'))).hexdigest()
+    return hashlib.sha256(Path(__file__).read_bytes()+(ROOT/'launcher'/'package.json').read_bytes()+b''.join((ROOT/'setup'/n).read_bytes() for n in ('f10_batch.rs','f10_actions.rs','f10_view.rs','f10_mouse.rs','f10_mouse_window.rs','recall_audit.rs','recall_residency.rs','schedule.rs','shader_build.py','cold_pipeline.py'))).hexdigest()
 
 def install():
     started = time.monotonic()
@@ -404,7 +411,7 @@ def install():
         originals={p:z.read(source.name+'/'+p).replace(b'\r\n',b'\n') for p in HASHES}
     for p,b in originals.items():
         if blob(b)!=HASHES[p]: raise RuntimeError('Pinned source mismatch: '+p)
-    patched={BUILD_RS:shader_build_patch(originals[BUILD_RS].decode()),PERF:perf_cache_stats(void_perf(originals[PERF].decode())),OVERLAY:void_overlay(originals[OVERLAY].decode()),SMALL:void_small(originals[SMALL].decode()),HOST:void_host(schedule_host(originals[HOST].decode())),MIPS:schedule_line(adaptive_residency(recall_audit(originals[MIPS].decode()))),CARDZONES:forge_timing(originals[CARDZONES].decode()),LOOK:mouse_look(batch_only(skin(originals[LOOK].decode()))),MENU:clean_classic(mouse_menu(menu_only(originals[MENU].decode()))),DLSS:dlss_live(originals[DLSS].decode()),MOUSE:mouse_window(originals[MOUSE].decode()),SETTINGS:mouse_exports(originals[SETTINGS].decode()),LIFECYCLE:mouse_lifecycle(originals[LIFECYCLE].decode())}
+    patched={PIPELINE_MAKE:patch_pipeline(originals[PIPELINE_MAKE].decode()),BUILD_RS:shader_build_patch(originals[BUILD_RS].decode()),PERF:perf_cache_stats(void_perf(originals[PERF].decode())),OVERLAY:void_overlay(originals[OVERLAY].decode()),SMALL:void_small(originals[SMALL].decode()),HOST:void_host(schedule_host(originals[HOST].decode())),MIPS:schedule_line(adaptive_residency(recall_audit(originals[MIPS].decode()))),CARDZONES:forge_timing(originals[CARDZONES].decode()),LOOK:mouse_look(batch_only(skin(originals[LOOK].decode()))),MENU:clean_classic(mouse_menu(menu_only(originals[MENU].decode()))),DLSS:dlss_live(originals[DLSS].decode()),MOUSE:mouse_window(originals[MOUSE].decode()),SETTINGS:mouse_exports(originals[SETTINGS].decode()),LIFECYCLE:mouse_lifecycle(originals[LIFECYCLE].decode())}
     changed = 0
     for p,s in patched.items():
         dest=source/p

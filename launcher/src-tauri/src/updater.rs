@@ -246,7 +246,7 @@ fn wait_parent(pid:u32)->Reply<()>{
     let end=Instant::now()+Duration::from_secs(45);
     while processes()?.iter().any(|(_,id)|*id==pid){if Instant::now()>end{return Err("Launcher did not close".into())}std::thread::sleep(Duration::from_millis(300));}Ok(())
 }
-fn no_running()->Reply<()>{
+pub(super) fn no_running()->Reply<()>{
     if processes()?.iter().any(|(n,p)|*p!=std::process::id()&&matches!(n.as_str(),"void.exe"|"larp.exe"|"void-update-worker.exe")){return Err("Close other VOID and game instances before updating".into())}Ok(())
 }
 fn lock(root:&Path)->Reply<fs::File>{

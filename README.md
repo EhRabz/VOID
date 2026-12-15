@@ -187,3 +187,9 @@ Existing Documents saves take priority. When Documents data is empty, the launch
 - Set DXC or DXC_6_10 to the path of a working compiler. SM 6.10 detection uses an actual compile probe; unavailable compilers retain the existing fallback and emit one warning.
 - Existing `%LOCALAPPDATA%\larp\cache` files are copied without overwriting on first Play; existing upstream translator and driver cache validation remains intact. F9 displays shader cache hits/misses. Developer build statistics: `setup/f10-build/shader-build-report.json`.
 - Developer replacement shader outputs are still separate from the repo's published runtime shader set. A compatible compiler and Windows benchmark are required to validate newer variants before shipping them.
+
+### Cold-start pipeline changes (3.3.6)
+
+Normal Play defaults to demand-first: no whole-queue menu/phase hold, bounded speculative admissions (256 graphics / 1024 total for compute admission), urgent first-use work prioritized, watchdog-fed required draw/dispatch waits preserved. Previously discovered pipelines are not eagerly replayed in this mode. Workers park and resume under graduated physical/commit memory limits; the initial automatic ceiling is six on 16 GB and twelve on 32 GB (CPU count may lower it). In-play background limits still apply. These defaults are provisional until Windows benchmarks pass. Cold traversal can stutter as new pipelines are encountered.
+
+Play has **Warm Cache** (upstream full menu preload plus known history, flush and exit; cannot predict all undiscovered world pipelines) and **Clear Cache** (runtime cache only, prevents automatic legacy reimport; preserves saves, settings, developer cache and isolated Forge variants). Performance settings expose automatic/manual worker ceilings and demand-first/full startup. F9 and session logs show active workers, caps, remaining jobs, throughput, physical/commit headroom and cache hits/misses.

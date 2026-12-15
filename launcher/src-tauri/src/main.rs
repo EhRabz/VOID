@@ -9,7 +9,7 @@ use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 const REQUIRED: &[(&str,&str)] = &[
  ("LARP_RESOLUTION","2560x1440"),("LARP_DISPLAY_MODE","borderless"),("LARP_FRAME_RATE","unlimited"),
  ("LARP_UPSCALER","dlss"),("LARP_UPSCALER_SCALE","quality"),("LARP_DLSS_PRESET","L"),("LARP_FG_BACKEND","streamline"),("LARP_FRAME_GENERATOR","mvfg"),("LARP_FRAME_GENERATION","2x"),
- ("LARP_SUBRENDER_WORKERS","8"),("LARP_RAM_PRIORITY","0"),("LARP_GPU_DETILE","0"),("LARP_SKIP_INTRO","1"),
+ ("LARP_SUBRENDER_WORKERS","8"),("LARP_PRELOAD_THREADS","auto"),("VOID_PIPELINE_STARTUP","progressive"),("LARP_RAM_PRIORITY","0"),("LARP_GPU_DETILE","0"),("LARP_SKIP_INTRO","1"),
  ("LARP_INPLACE","0"),("LARP_HEAP_AHEAD","0"),("LARP_RECOMP","0"),("LARP_MFG_UNLOCKER","0"),("LARP_REFLEX_SLEEP","1")];
 const OPTIONAL: &[(&str,&str)] = &[("LARP_FG_CAMERA","projection"),("LARP_DESCRIPTOR_STRIPES","1"),("LARP_COPY_MEMO","1"),("LARP_TEXTURE_AT_CACHE","1"),("LARP_WAIT_SPIN_US","50")];
 #[derive(Clone, Serialize, Deserialize)]
@@ -57,6 +57,10 @@ fn validate(c:&Config)->Reply<()> {
  if c.profile!="series-x" && c.profile!="series-s" { return Err("Invalid console profile".into()); }
  for (k,d) in REQUIRED { let v=c.values.get(*k).map(String::as_str).unwrap_or(d); if v.is_empty() || v.contains(&['\r','\n','\0'][..]) { return Err(format!("Invalid value for {k}")); }
  if ["LARP_GPU_DETILE","LARP_SKIP_INTRO","LARP_INPLACE","LARP_HEAP_AHEAD","LARP_RECOMP","LARP_MFG_UNLOCKER","LARP_REFLEX_SLEEP"].contains(k) && v!="0" && v!="1" {return Err("Invalid switch value".into())} }
+ let workers=c.values.get("LARP_PRELOAD_THREADS").map(String::as_str).unwrap_or("auto");
+ if !matches!(workers,"auto"|"2"|"4"|"6"|"8"|"12"|"16"|"24"){return Err("Invalid shader worker limit".into())}
+ let startup=c.values.get("VOID_PIPELINE_STARTUP").map(String::as_str).unwrap_or("progressive");
+ if !matches!(startup,"progressive"|"full"){return Err("Invalid pipeline startup mode".into())}
  let generator=c.values.get("LARP_FRAME_GENERATOR").map(String::as_str).unwrap_or("mvfg");
  if !matches!(generator,"off"|"dlss"|"fsr"|"mvfg"|"ditto"){return Err("Invalid frame generator".into())}
  let multiplier=c.values.get("LARP_FRAME_GENERATION").map(String::as_str).unwrap_or("2x");
@@ -140,8 +144,10 @@ fn install_mfg_files(root:&Path)->Reply<String>{
 }
 
 #[tauri::command] fn check_game(game:String)->bool {game_ok(Path::new(game.trim().trim_matches('"')))}
-#[tauri::command] fn launch(app:AppHandle,state:State<Launcher>,mut config:Config,forge:Option<bool>,forge_mode:Option<String>,forge_variant:Option<String>)->Reply<()> {
+#[tauri::command] fn launch(app:AppHandle,state:State<Launcher>,mut config:Config,forge:Option<bool>,forge_mode:Option<String>,forge_variant:Option<String>,warm_cache:Option<bool>)->Reply<()> {
+ let warm_cache=warm_cache.unwrap_or(false);
  let forge=forge.unwrap_or(false);
+ if warm_cache && forge {return Err("Cache warming is a separate operation".into())}
  let mode=forge_mode.as_deref().unwrap_or("light");
  let variant=forge_variant.as_deref().unwrap_or("stock");
  let recall=matches!(mode,"recall"|"recall-adaptive");
@@ -173,6 +179,11 @@ fn install_mfg_files(root:&Path)->Reply<String>{
  if config.values.get("LARP_SKIP_INTRO").map(String::as_str).unwrap_or("1")=="1" {cmd.arg("-skipToIIS");}
  cmd.env("LARP_GAME_DIR",&game).env("LARP_CACHE_DIR",&cache).env("LARP_DATA_DIR",&data).env("LARP_SHADER_REPLACE",bin.join("shader-replace")).env("LARP_SDL_PATH",&bin).env("LARP_DLSS_PATH",bin.join("dlss")).env("LARP_STREAMLINE_DIR",bin.join("streamline")).env("LARP_FSR_PATH",bin.join("fsr"));
  for(k,d)in REQUIRED{cmd.env(*k,config.values.get(*k).map(String::as_str).unwrap_or(d));}
+ cmd.env_remove("LARP_PRELOAD").env_remove("LARP_PIPELINE_DEMAND_ONLY").env_remove("LARP_PIPELINE_WAIT");
+ if warm_cache {cmd.env("LARP_PRELOAD","1").env("VOID_PIPELINE_STARTUP","full").env("LARP_PIPELINE_HOLD_PRIORITY","normal");}
+ if config.values.get("LARP_PRELOAD_THREADS").map(String::as_str).unwrap_or("auto")=="auto" {
+  cmd.env_remove("LARP_PRELOAD_THREADS").env_remove("LARP_PRELOAD_CPU");
+ }
  for(k,v)in OPTIONAL{cmd.env_remove(*k);if config.optional.get(*k)==Some(&true){cmd.env(*k,*v);}}
  // A zero frame count is the supported upstream Off mechanism; "off" is a UI sentinel.
  if config.values.get("LARP_FRAME_GENERATOR").is_some_and(|v|v=="off"){cmd.env_remove("LARP_FRAME_GENERATOR").env("LARP_FRAME_GENERATION","0").env("LARP_XESS_FG","0");}
@@ -235,8 +246,9 @@ fn install_mfg_files(root:&Path)->Reply<String>{
    if shader=="191ecaed66eea3b1.compute" {cmd.env("LARP_NVIDIA_SHADOW_REPLACE","o3");}
   }
  }
- if !forge {write_launch(&state.root,&config)?;}
- let log=if config.logging || forge {let (path,file)=session_log(&state.root,forge)?;if let Ok(mut f)=file.lock(){let _=writeln!(f,"[VOID] Session {:?} | {} | Dynamic LPT POP=0 | Stall=5s",SystemTime::now(),config.profile);for(k,v)in &config.values{let _=writeln!(f,"[VOID] {k}={v}");}if forge {let meta=serde_json::json!({"version":"3.3.6","profile":config.profile,"values":config.values,"optional":config.optional,"dynamic_pop":false,"timing":schedule_trace||(!schedule&&mode!="native"&&!recall),"gpu_monitor":if schedule{"nvidia-smi-5s"}else{"off"},"reflex_sleep":if schedule{if no_reflex_sleep{"off"}else{"on"}}else{"default"},"schedule_policy":if schedule{if memo{"memo"}else{"baseline"}}else{"off"},"phase_hoist":if schedule{if independent{"off"}else{"cap6"}}else{"default"},"recall_audit":recall,"residency_policy":if adaptive{"adaptive"}else{"lru"},"forge_mode":mode,"variant":variant,"candidate_hashes":candidate_hashes,"cache_policy":"shared-assets-isolated-pipelines-v1","probe_every":if mode=="light"||schedule_trace{64}else{8},"xess_fg":0,"native_mods_disabled":true,"temporary_capture_overrides":true});let _=writeln!(f,"[Forge] {}",meta);}}let _=app.emit("void-log",format!("[VOID] Logging to {}",path.display()));Some(file)}else{None};
+ if !forge && !warm_cache {write_launch(&state.root,&config)?;}
+ if warm_cache {let _=app.emit("void-log","[VOID] Warming cache: full menu batch and previously discovered pipelines; engine exits after flushing.");}
+ let log=if config.logging || forge || warm_cache {let (path,file)=session_log(&state.root,forge)?;if let Ok(mut f)=file.lock(){let _=writeln!(f,"[VOID] Session {:?} | {} | Dynamic LPT POP=0 | Stall=5s",SystemTime::now(),config.profile);for(k,v)in &config.values{let _=writeln!(f,"[VOID] {k}={v}");}if forge {let meta=serde_json::json!({"version":"3.3.6","profile":config.profile,"values":config.values,"optional":config.optional,"dynamic_pop":false,"timing":schedule_trace||(!schedule&&mode!="native"&&!recall),"gpu_monitor":if schedule{"nvidia-smi-5s"}else{"off"},"reflex_sleep":if schedule{if no_reflex_sleep{"off"}else{"on"}}else{"default"},"schedule_policy":if schedule{if memo{"memo"}else{"baseline"}}else{"off"},"phase_hoist":if schedule{if independent{"off"}else{"cap6"}}else{"default"},"recall_audit":recall,"residency_policy":if adaptive{"adaptive"}else{"lru"},"forge_mode":mode,"variant":variant,"candidate_hashes":candidate_hashes,"cache_policy":"shared-assets-isolated-pipelines-v1","probe_every":if mode=="light"||schedule_trace{64}else{8},"xess_fg":0,"native_mods_disabled":true,"temporary_capture_overrides":true});let _=writeln!(f,"[Forge] {}",meta);}}let _=app.emit("void-log",format!("[VOID] Logging to {}",path.display()));Some(file)}else{None};
  cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).stdin(Stdio::null());
  #[cfg(windows)] {use std::os::windows::process::CommandExt;cmd.creation_flags(0x08000000);}
  let mut p=cmd.spawn().map_err(err)?;
@@ -263,5 +275,13 @@ fn install_mfg_files(root:&Path)->Reply<String>{
 
 #[derive(Serialize)] struct Status{running:bool,code:Option<i32>}
 #[tauri::command] fn status(state:State<Launcher>)->Reply<Status>{let mut child=state.child.lock().map_err(err)?;if let Some(p)=child.as_mut(){if let Some(exit)=p.try_wait().map_err(err)?{if let Some(f)=state.session.lock().map_err(err)?.take(){if let Ok(mut f)=f.lock(){let _=writeln!(f,"\n[VOID] Play ended ({:#010X})",exit.code().unwrap_or(-1) as u32);}}*child=None;return Ok(Status{running:false,code:exit.code()})}return Ok(Status{running:true,code:None})}Ok(Status{running:false,code:None})}
+#[tauri::command] fn clear_cache(state:State<Launcher>)->Reply<String>{
+ let mut child=state.child.lock().map_err(err)?;
+ if let Some(p)=child.as_mut(){if p.try_wait().map_err(err)?.is_none(){return Err("Stop the game or cache warming first.".into())}}
+ if state.root.join(".void-update/pending").exists(){return Err("Finish the update before clearing cache.".into())}
+ updater::no_running()?;
+ storage::clear_runtime_cache(&state.root)?;
+ Ok("Runtime cache cleared. Legacy cache will not be reimported. Saves and settings are unchanged.".into())
+}
 #[tauri::command] fn stop(state:State<Launcher>)->Reply<()>{if let Some(p)=state.child.lock().map_err(err)?.as_mut(){if p.try_wait().map_err(err)?.is_none(){p.kill().map_err(err)?;}}Ok(())}
-fn main(){if updater::worker_mode(){return}let root=match storage::root(){Ok(p)=>p,Err(e)=>{updater::message(&e);return}};if updater::startup_pending(&root){return}let exe=match std::env::current_exe(){Ok(p)=>p,Err(e)=>{updater::message(&err(e));return}};if let Some(old)=exe.parent(){if let Err(e)=storage::migrate(old,&root){updater::message(&e);return}};tauri::Builder::default().plugin(tauri_plugin_dialog::init()).setup(move |app|{let root=root.clone();if root.join(".void-update/pending").exists(){return Err("VOID update in progress. Finish the updater before launching.".into());}let data=app.path().document_dir()?.join("VOID").join("data");storage::prepare_data(&root,&data,std::env::current_exe()?.parent()).map_err(std::io::Error::other)?;let webview=root.join("launcher").join("webview");fs::create_dir_all(&webview)?;app.manage(Launcher{root,data,child:Mutex::new(None),io:Mutex::new(()),session:Mutex::new(None)});let window=&app.config().app.windows[0];let w=tauri::WebviewWindowBuilder::from_config(app,window)?.data_directory(webview).title("VOID 3.3.6").build()?;w.set_icon(tauri::image::Image::new(include_bytes!("../icons/void-window.rgba"),256,256))?;Ok(())}).on_window_event(|w,event|{if matches!(event,WindowEvent::CloseRequested{..}){let _=stop(w.state::<Launcher>());}}).invoke_handler(tauri::generate_handler![load,defaults,save,check_game,launch,status,stop,open_logs,import_saves,mfg_status,install_mfg,forge_open,forge_logs,forge_analyze,updater::runtime_ready,updater::update_check,updater::update_install]).run(tauri::generate_context!()).expect("VOID could not start");}
+fn main(){if updater::worker_mode(){return}let root=match storage::root(){Ok(p)=>p,Err(e)=>{updater::message(&e);return}};if updater::startup_pending(&root){return}let exe=match std::env::current_exe(){Ok(p)=>p,Err(e)=>{updater::message(&err(e));return}};if let Some(old)=exe.parent(){if let Err(e)=storage::migrate(old,&root){updater::message(&e);return}};tauri::Builder::default().plugin(tauri_plugin_dialog::init()).setup(move |app|{let root=root.clone();if root.join(".void-update/pending").exists(){return Err("VOID update in progress. Finish the updater before launching.".into());}let data=app.path().document_dir()?.join("VOID").join("data");storage::prepare_data(&root,&data,std::env::current_exe()?.parent()).map_err(std::io::Error::other)?;let webview=root.join("launcher").join("webview");fs::create_dir_all(&webview)?;app.manage(Launcher{root,data,child:Mutex::new(None),io:Mutex::new(()),session:Mutex::new(None)});let window=&app.config().app.windows[0];let w=tauri::WebviewWindowBuilder::from_config(app,window)?.data_directory(webview).title("VOID 3.3.6").build()?;w.set_icon(tauri::image::Image::new(include_bytes!("../icons/void-window.rgba"),256,256))?;Ok(())}).on_window_event(|w,event|{if matches!(event,WindowEvent::CloseRequested{..}){let _=stop(w.state::<Launcher>());}}).invoke_handler(tauri::generate_handler![load,defaults,save,check_game,launch,status,stop,clear_cache,open_logs,import_saves,mfg_status,install_mfg,forge_open,forge_logs,forge_analyze,updater::runtime_ready,updater::update_check,updater::update_install]).run(tauri::generate_context!()).expect("VOID could not start");}

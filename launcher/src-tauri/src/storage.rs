@@ -66,6 +66,21 @@ pub(super) fn migrate_shader_cache(root:&Path)->Reply<()>{
     copy_missing(&old,&dest)?;
     fs::write(marker,b"Copied missing legacy cache files; compatibility verified by engine; originals retained.").map_err(err)
 }
+pub(super) fn clear_runtime_cache(root:&Path)->Reply<()>{
+    let cache=root.join("cache");
+    let marker=root.join(".legacy-cache-imported-v1");
+    // Do not follow a redirected cache root or migration marker.
+    if let Ok(m)=fs::symlink_metadata(&cache){if reparse(&m)||!m.is_dir(){return Err("Cache directory is not a regular directory".into())}}
+    if let Ok(m)=fs::symlink_metadata(&marker){if reparse(&m)||!m.is_file(){return Err("Cache migration marker is not a regular file".into())}}
+    // Explicit clean starts must not silently restore the previous legacy cache.
+    fs::write(&marker,b"User explicitly cleared runtime cache; do not reimport legacy cache.").map_err(err)?;
+    match fs::remove_dir_all(&cache){
+        Ok(())=>{},
+        Err(e) if e.kind()==std::io::ErrorKind::NotFound=>{},
+        Err(e)=>return Err(err(e)),
+    }
+    fs::create_dir_all(&cache).map_err(err)
+}
 // Documents is resolved via the platform's known-folder API (including redirected folders).
 pub(super) fn prepare_data(root:&Path,data:&Path,old:Option<&Path>)->Reply<()>{
     let parent=data.parent().ok_or("Missing Documents VOID directory")?;

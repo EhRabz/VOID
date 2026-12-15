@@ -1,5 +1,12 @@
 ## [3.3.6] — Shader and compiler optimization
 
+- Default cold startup to bounded demand-first pipeline scheduling instead of waiting for the entire speculative queue.
+- Preserve required pipeline waits; retain full preload as an explicit mode.
+- Graduated RAM/commit-aware compiler limits, conservative automatic worker ceilings and parked workers that resume as memory permits.
+- Add Warm Cache and confirmed Clear Cache controls to the Play tab, plus startup mode and shader compiler worker settings.
+- Report compile throughput, active workers, memory limits and deferred speculative admissions in logs and F9.
+
+
 - Copy legacy runtime cache without overwriting or deleting existing files; retain upstream compatibility checks.
 - Add persistent SHA-256 replacement shader build cache and compiler capability probes, including SM 6.10 fallback reporting.
 - Report shader build hits/misses and cumulative worker time; show runtime shader cache counts in detailed F9.
