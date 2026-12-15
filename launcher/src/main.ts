@@ -29,7 +29,7 @@ const performance:Field[]=[
  {key:'LARP_REFLEX_SLEEP',label:'Reflex pre-tick sleep',hint:'On preserves the original low-latency sleep. Off improved pacing in initial tests; latency impact is unmeasured. Applies on next Play.',kind:'toggle'},
  {key:'LARP_SUBRENDER_WORKERS',label:'Subrender workers',hint:'CPU workers recording render commands. Baseline: 8.',kind:'select',options:options('5','6','7','8')},
  {key:'LARP_PRELOAD_THREADS',label:'Shader compilation workers',hint:'Auto adjusts to CPU and RAM. Manual values are ceilings; memory protection remains active.',kind:'select',options:[['auto','Automatic'],...options('2','4','6','8','12','16','24')]},
- {key:'VOID_PIPELINE_STARTUP',label:'Shader startup mode',hint:'Demand-first loads required pipelines first. Full precompile can take much longer on a fresh cache.',kind:'select',options:[['progressive','Demand-first'],['full','Full precompile']]},
+ {key:'VOID_PIPELINE_STARTUP',label:'Shader startup mode',hint:'Full precompile (default) prepares known pipelines before gameplay; Demand-first is optional.',kind:'select',options:[['full','Full precompile'],['progressive','Demand-first']]},
  {key:'LARP_RAM_PRIORITY',label:'RAM priority',hint:'Batch RAM priority override (0 only).',kind:'select',options:[['0','0']]},
  {key:'LARP_GPU_DETILE',label:'GPU detile',hint:'Converts tiled textures on the GPU.',kind:'toggle'},
  {key:'LARP_INPLACE',label:'In-place copies',hint:'Enables in-place copies to reduce intermediates.',kind:'toggle'},

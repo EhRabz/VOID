@@ -36,7 +36,7 @@ VOID is under active development. Experimental features are evaluated against th
 - **Forge** — shader experimentation, native benchmarking, GPU timing captures and session analysis.
 - **Recall** — texture reuse and residency research, with isolated baseline and adaptive eviction tests.
 - **Scheduling** — synchronization and submission diagnostics, fence-query experiments and recording-order tests.
-- **Shader cache controls** — demand-first startup, adaptive compilation workers, headless Warm Cache and confirmed Clear Cache.
+- **Shader cache controls** — full precompile by default, adaptive compilation workers, headless Warm Cache and confirmed Clear Cache.
 - **Live console** — default-on auto-scroll, Copy All and saved session logs.
 - **Save import** — import existing saves without modifying the source files.
 
@@ -131,7 +131,7 @@ The scheduling subsystem investigates how CPU-recorded work reaches the GPU, inc
 
 ### Current version: 3.4.0
 
-Version 3.4.0 introduces experimental SM 6.10 with optional local Microsoft SDK/compiler installation and a selected-device compatibility check. SM 6.6 remains the default. The previous version adds toggleable console auto-scroll, Copy All for the complete current console history, and removes automatic legacy shader cache migration. It retains demand-first cold startup, adaptive compilation workers, headless Warm Cache and Clear Cache, F9 system information, native updates and Forge diagnostics. Windows validation remains ongoing.
+Version 3.4.0 introduces experimental SM 6.10 with optional local Microsoft SDK/compiler installation and a selected-device compatibility check. SM 6.6 remains the default. The previous version adds toggleable console auto-scroll, Copy All for the complete current console history, and removes automatic legacy shader cache migration. It defaults to full precompile and retains optional demand-first startup, adaptive compilation workers, headless Warm Cache and Clear Cache, F9 system information, native updates and Forge diagnostics. Windows validation remains ongoing.
 
 Eight-worker async compute remains disabled because the title's original context-tracking capacity is insufficient. Full command-list consolidation and dependency-aware GPU parallelization are still development goals, not completed features.
 
@@ -191,7 +191,7 @@ Existing Documents saves take priority. When Documents data is empty, the launch
 
 ### Cold-start pipeline changes (3.3.6)
 
-Normal Play defaults to demand-first: no whole-queue menu/phase hold, bounded speculative admissions (256 graphics / 1024 total for compute admission), urgent first-use work prioritized, watchdog-fed required draw/dispatch waits preserved. Previously discovered pipelines are not eagerly replayed in this mode. Workers park and resume under graduated physical/commit memory limits; the initial automatic ceiling is six on 16 GB and twelve on 32 GB (CPU count may lower it). In-play background limits still apply. These defaults are provisional until Windows benchmarks pass. Cold traversal can stutter as new pipelines are encountered.
+Normal Play defaults to full precompile. Existing explicit startup settings are preserved. Optional demand-first mode uses: no whole-queue menu/phase hold, bounded speculative admissions (256 graphics / 1024 total for compute admission), urgent first-use work prioritized, watchdog-fed required draw/dispatch waits preserved. Previously discovered pipelines are not eagerly replayed in this mode. Workers park and resume under graduated physical/commit memory limits; the initial automatic ceiling is six on 16 GB and twelve on 32 GB (CPU count may lower it). In-play background limits still apply. These defaults are provisional until Windows benchmarks pass. Cold traversal can stutter as new pipelines are encountered.
 
 Play has **Warm Cache** (headless shader scan and recorded pipeline recipes, without opening the game; cannot predict undiscovered world pipelines) and **Clear Cache** (runtime cache only; preserves saves, settings, developer cache and isolated Forge variants). Performance settings expose automatic/manual worker ceilings and demand-first/full startup. F9 and session logs show active workers, caps, remaining jobs, throughput, physical/commit headroom and cache hits/misses.
 

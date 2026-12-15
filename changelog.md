@@ -1,5 +1,7 @@
 ## [3.4.0] — Experimental SM 6.10
 
+- Default new or unset shader startup settings to Full precompile to move known pipeline compilation ahead of gameplay; preserve explicit existing selections.
+
 - Add NVIDIA developer-account and driver-install confirmation before selecting SM 6.10. Link official 635.05 download; require actual GPU capability probe after installation. Return to SM 6.6 on failed checks. Strip ANSI escape sequences and unrelated engine logs from compatibility popup.
 
 - Rename developer engine and menu helpers, build folder and runtime engine marker to VOID names. Preserve pinned upstream source attribution and legal notices.

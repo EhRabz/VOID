@@ -10,7 +10,7 @@ use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 const REQUIRED: &[(&str,&str)] = &[
  ("VOID_SHADER_MODEL","6.6"),("LARP_RESOLUTION","2560x1440"),("LARP_DISPLAY_MODE","borderless"),("LARP_FRAME_RATE","unlimited"),
  ("LARP_UPSCALER","dlss"),("LARP_UPSCALER_SCALE","quality"),("LARP_DLSS_PRESET","L"),("LARP_FG_BACKEND","streamline"),("LARP_FRAME_GENERATOR","mvfg"),("LARP_FRAME_GENERATION","2x"),
- ("LARP_SUBRENDER_WORKERS","8"),("LARP_PRELOAD_THREADS","auto"),("VOID_PIPELINE_STARTUP","progressive"),("LARP_RAM_PRIORITY","0"),("LARP_GPU_DETILE","0"),("LARP_SKIP_INTRO","1"),
+ ("LARP_SUBRENDER_WORKERS","8"),("LARP_PRELOAD_THREADS","auto"),("VOID_PIPELINE_STARTUP","full"),("LARP_RAM_PRIORITY","0"),("LARP_GPU_DETILE","0"),("LARP_SKIP_INTRO","1"),
  ("LARP_INPLACE","0"),("LARP_HEAP_AHEAD","0"),("LARP_RECOMP","0"),("LARP_MFG_UNLOCKER","0"),("LARP_REFLEX_SLEEP","1")];
 const OPTIONAL: &[(&str,&str)] = &[("LARP_FG_CAMERA","projection"),("LARP_DESCRIPTOR_STRIPES","1"),("LARP_COPY_MEMO","1"),("LARP_TEXTURE_AT_CACHE","1"),("LARP_WAIT_SPIN_US","50")];
 #[derive(Clone, Serialize, Deserialize)]
@@ -61,7 +61,7 @@ fn validate(c:&Config)->Reply<()> {
  if !matches!(c.values.get("VOID_SHADER_MODEL").map(String::as_str).unwrap_or("6.6"),"6.6"|"6.10"){return Err("Invalid shader model".into())}
  let workers=c.values.get("LARP_PRELOAD_THREADS").map(String::as_str).unwrap_or("auto");
  if !matches!(workers,"auto"|"2"|"4"|"6"|"8"|"12"|"16"|"24"){return Err("Invalid shader worker limit".into())}
- let startup=c.values.get("VOID_PIPELINE_STARTUP").map(String::as_str).unwrap_or("progressive");
+ let startup=c.values.get("VOID_PIPELINE_STARTUP").map(String::as_str).unwrap_or("full");
  if !matches!(startup,"progressive"|"full"){return Err("Invalid pipeline startup mode".into())}
  let generator=c.values.get("LARP_FRAME_GENERATOR").map(String::as_str).unwrap_or("mvfg");
  if !matches!(generator,"off"|"dlss"|"fsr"|"mvfg"|"ditto"){return Err("Invalid frame generator".into())}
