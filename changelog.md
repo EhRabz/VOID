@@ -4,6 +4,8 @@
 - Validate version consistency, run packaging and Discord IPC unit tests, and package the verified engine and original backup inside VOID.exe.
 - Automatically publish successful new versions with matching numeric title and tag, changelog, and packed VOID.exe asset.
 - Retain build artifacts and logs, never replace existing releases, and prevent stale builds from publishing.
+- Fixed the CI preflight invocation so a successful PowerShell script cannot skip engine compilation; validate engine outputs before the launcher build.
+- Cache Rust dependencies, compiled engine and launcher outputs, pinned upstream source, replacement shaders and pnpm packages for subsequent builds. Cargo and the existing shader cache still validate inputs; cached final executables are never published directly.
 - Local Build VOID.cmd remains supported. Gameplay and GPU validation still require a real gaming PC.
 
 ## [3.5.8] — Accurate F9 GPU identity

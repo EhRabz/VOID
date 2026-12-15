@@ -47,20 +47,79 @@ jobs:
           rustup default 1.98.1-x86_64-pc-windows-msvc
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           rustc --version
+      - name: Restore Cargo registry and git dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: void-cargo-${{ runner.os }}-1.98.1-${{ hashFiles('launcher/src-tauri/Cargo.lock', 'setup/void_engine.py') }}
+          restore-keys: |
+            void-cargo-${{ runner.os }}-1.98.1-
+      - name: Restore compiled engine and upstream source
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            setup/engine-build/source.zip
+            setup/engine-build/VOID-engine-*
+            setup/engine-build/target
+          key: void-engine-${{ runner.os }}-1.98.1-${{ github.sha }}-${{ github.run_attempt }}
+          restore-keys: |
+            void-engine-${{ runner.os }}-1.98.1-
+      - name: Restore replacement shader cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/AppData/Local/VOID/build-shader-cache
+          key: void-shaders-${{ runner.os }}-${{ github.sha }}-${{ github.run_attempt }}
+          restore-keys: |
+            void-shaders-${{ runner.os }}-
+      - name: Restore compiled native launcher
+        uses: actions/cache/restore@v4
+        with:
+          path: launcher/target
+          key: void-launcher-${{ runner.os }}-1.98.1-${{ github.sha }}-${{ github.run_attempt }}
+          restore-keys: |
+            void-launcher-${{ runner.os }}-1.98.1-
+      - name: Restore pnpm packages
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/void-pnpm-store
+          key: void-pnpm-${{ runner.os }}-node22-${{ hashFiles('launcher/pnpm-lock.yaml') }}
+          restore-keys: |
+            void-pnpm-${{ runner.os }}-node22-
       - name: Packaging unit tests
         run: python -m unittest discover -s setup -p test_pack_release.py
       - name: Compile engine
         shell: pwsh
         run: |
-          & ./setup/build_preflight.ps1
+          powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File setup/build_preflight.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python setup/void_engine.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($file in @('setup/engine.json','setup/original/larp.exe','bin/larp.exe')) {
+            if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Engine build output missing: $file" }
+          }
+          # Validate the recipe and engine hashes before spending time on the launcher.
+          python -c "import sys,json; sys.path.insert(0,'setup'); import void_engine as e; m=json.loads(e.MARKER.read_text()); assert m['revision']==e.recipe_revision() and m['binary']==e.sha(e.BIN) and m['original']==e.sha(e.BACKUP)==e.ORIGINAL"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Save compiled engine
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            setup/engine-build/source.zip
+            setup/engine-build/VOID-engine-*
+            setup/engine-build/target
+          key: void-engine-${{ runner.os }}-1.98.1-${{ github.sha }}-${{ github.run_attempt }}
+      - name: Save replacement shader cache
+        uses: actions/cache/save@v4
+        with:
+          path: ~/AppData/Local/VOID/build-shader-cache
+          key: void-shaders-${{ runner.os }}-${{ github.sha }}-${{ github.run_attempt }}
       - name: Compile launcher frontend
         working-directory: launcher
         shell: pwsh
         run: |
-          pnpm install --frozen-lockfile
+          pnpm install --frozen-lockfile --store-dir "$env:RUNNER_TEMP/void-pnpm-store"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           pnpm build
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -73,6 +132,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --release --locked discord_presence::tests
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Save compiled native launcher
+        uses: actions/cache/save@v4
+        with:
+          path: launcher/target
+          key: void-launcher-${{ runner.os }}-1.98.1-${{ github.sha }}-${{ github.run_attempt }}
       - name: Package verified executable
         shell: pwsh
         run: |
