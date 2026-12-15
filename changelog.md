@@ -1,5 +1,7 @@
 ## [3.4.0] — Experimental SM 6.10
 
+- Forge Native now preserves Play graphics/performance settings, including subrender workers and frame generation; external mods remain excluded. Controlled captures disclose and confirm their overrides. Default Forge capture mode is Native. Session logs include requested settings and explicit effective engine environment changes.
+
 - Fix Forge Native and non-scheduling captures overriding Reflex pre-tick sleep. Honor the launcher toggle and report the effective value in capture metadata; explicit Scheduling experiments retain their controlled overrides.
 
 - Default new or unset shader startup settings to Full precompile to move known pipeline compilation ahead of gameplay; preserve explicit existing selections.
