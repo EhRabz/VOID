@@ -49,16 +49,8 @@ def main():
             raise ValueError("Release version mismatch: " + relative)
     import re
     cargo = (ROOT / "launcher/src-tauri/Cargo.toml").read_text(encoding="utf-8")
-    if not re.search(r'^version\s*=\s*"' + re.escape(version) + r'"\s*
-    pack(Path(sys.argv[1]), BIN, MARKER, BACKUP, ROOT / "VOID.exe", version, recipe_revision(), ORIGINAL)
-
-if __name__ == "__main__":
-    try:
-        main()
-    except (OSError, ValueError, KeyError) as e:
-        print("VOID release packaging failed:", e, file=sys.stderr)
-        sys.exit(1)
-, cargo, re.M):
+    match = re.search(r'(?m)^version[ \t]*=[ \t]*"([^"]+)"[ \t]*$', cargo)
+    if match is None or match.group(1) != version:
         raise ValueError("Release version mismatch: Cargo.toml")
     pack(Path(sys.argv[1]), BIN, MARKER, BACKUP, ROOT / "VOID.exe", version, recipe_revision(), ORIGINAL)
 
