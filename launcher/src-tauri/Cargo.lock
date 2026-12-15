@@ -1836,7 +1836,6 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-dialog",
  "tempfile",
- "windows 0.61.3",
  "zip",
 ]
 

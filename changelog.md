@@ -1,5 +1,7 @@
 ## [3.3.7] — Console and clean startup
 
+- Follow-up warning cleanup: remove retired F10 layout, rendering helpers, preset/restart/heap menu code, unused imports/variable, obsolete worker retirement implementation and inactive heap reporting. Remove unused direct Windows launcher dependency. Retain compiler warnings and SM 6.10 fallback; Windows build must confirm remaining warnings.
+
 - Default-on Console auto-scroll toggle; preserve manual reading position when disabled.
 - Copy All copies complete console history since opening the launcher or the last Console Clear, including output beyond the visible 8,000-row buffer.
 - Remove automatic legacy shader cache migration and its marker/progress logic. Keep existing VOID cache, headless Warm Cache and confirmed Clear Cache.
