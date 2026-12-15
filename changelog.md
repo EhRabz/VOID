@@ -1,5 +1,7 @@
 ## [3.3.7] — Console and clean startup
 
+- Repair Cargo.lock after removing the unused Windows dependency: remove nine unreachable package records and normalize remaining dependency references without upgrading versions. Remove the final two reported unused HLE items (retired control descriptions and menu enum variants); update batch pattern bindings. Explicitly approve the pinned esbuild install script in pnpm. Keep the SM 6.10 compatibility warning.
+
 - Fix cleanup patch anchor to match the already-replaced VOID view function. Check cleanup ranges against the pinned sources after the relevant preceding transforms; print full traceback and missing anchor names for source-patch failures.
 
 - Follow-up warning cleanup: remove retired F10 layout, rendering helpers, preset/restart/heap menu code, unused imports/variable, obsolete worker retirement implementation and inactive heap reporting. Remove unused direct Windows launcher dependency. Retain compiler warnings and SM 6.10 fallback; Windows build must confirm remaining warnings.

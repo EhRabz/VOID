@@ -4,3 +4,7 @@ supportedArchitectures:
   os: [win32]
   cpu: [x64]
   libc: [current]
+
+# Allow the pinned esbuild install script required by Vite; no blanket approval.
+onlyBuiltDependencies:
+  - esbuild

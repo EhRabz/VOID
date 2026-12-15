@@ -110,10 +110,10 @@ fn batch_set(s:&mut State,i:usize,to:usize) {
 }
 fn batch_reset(s:&mut State,items:&[Item]) {
     if std::env::var_os("VOID_FORGE_PROFILE").is_some(){s.menu.note=Some("Forge capture: settings locked for a consistent benchmark.".into());return;}
-    let mut map=batch_read();for item in items {if let Item::Batch(i)=*item {let f=&BATCH[i];map.insert(f.key.to_owned(),f.choices[f.default].into());}}
+    let mut map=batch_read();for item in items {let Item::Batch(i)=*item;let f=&BATCH[i];map.insert(f.key.to_owned(),f.choices[f.default].into());}
     if map.get("LARP_FRAME_GENERATOR").is_some_and(|v|v=="off"){map.insert("LARP_FRAME_GENERATION".into(),"off".into());}
     if batch_write(s,&map) {
-        for item in items {if let Item::Batch(i)=*item {if batch_live(i){let _=batch_apply(i,&batch_value(i,&map));}}}
+        for item in items {let Item::Batch(i)=*item;if batch_live(i){let _=batch_apply(i,&batch_value(i,&map));}}
         s.menu.note=Some("Defaults saved. Supported upscaling and FG changes requested; other changes need restart.".into());
     }
 }

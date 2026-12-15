@@ -1,7 +1,7 @@
 pub(super) fn act_on(s:&mut State,act:u32) {
     let tabs=tabs(s);let n=tabs.len();s.menu.look.row.resize(n,0);s.menu.look.tab=s.menu.look.tab.min(n-1);
     let tab=s.menu.look.tab;let list=rows(&tabs[tab]);let at=s.menu.look.row[tab].min(list.len()-1);
-    let Item::Batch(i)=list[at] else {return};
+    let Item::Batch(i)=list[at];
     let map=batch_read();let choices=batch_choices(i,&map);let count=choices.len();let value=batch_value(i,&map);let now=choices.iter().position(|v|v==&value).unwrap_or(0);
     s.menu.note=None;
     if s.menu.look.ask_reset {

@@ -22,6 +22,7 @@ def look(s):
     s=replace(s,"use larp_game::settings::{Page, When};\n","")
     s=replace(s,"use crate::modules::gameinput::mouse;\n","")
     s=cut(s,"/// The tested options' places:","/// The tabs with the options there are,")
+    s=cut(s,"    Opt(usize),","}\n\nstruct Section")
     s=cut(s,"fn upper(text: &str, chinese: bool)","/// The sizes of the new look's text:")
     s=cut(s,"fn heap_name(mb: Option<u32>)","fn view(s:&State)->View {")
     s=cut(s,"fn opt_of<'a>","/// Shows the menu as it stands in the new look,")
@@ -45,7 +46,13 @@ def settings(s):
     return s
 
 def mouse(s):
-    return cut(s,"pub(crate) fn controls_path()","pub(crate) fn set_capturing_rebind(")
+    s=cut(s,"pub(crate) fn controls_path()","pub(crate) fn set_capturing_rebind(")
+    s=replace(s,"    pub(crate) about: &'static str,\n")
+    import re
+    s,n=re.subn(r'^        about: "[^\n]*",\n', '', s, flags=re.M)
+    if n != 40:
+        raise RuntimeError(f"Expected 40 retired control descriptions, found {n}")
+    return s
 
 def extra(s):
     s=cut(s,"pub(super) fn start(key:","/// A value's name as shown.")

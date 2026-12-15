@@ -36,7 +36,7 @@ pub(super) fn take_mouse_action(s:&mut State)->bool {
             s.menu.look.choosing=None;s.menu.look.row[tab]=r;if a!=0{act_on(s,a);}
         },
         MouseHit::Option(k)=>{
-            let Item::Batch(i)=list[at] else{return false};
+            let Item::Batch(i)=list[at];
             let map=batch_read();if k>=batch_choices(i,&map).len(){return false}
             s.menu.look.choosing=None;batch_set(s,i,k);
         },

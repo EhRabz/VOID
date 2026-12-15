@@ -5,13 +5,13 @@ fn view(s:&State)->View {
     for section in &tabs[tab].sections {
         lines.push(Line::Heading(section.title.to_uppercase()));
         for &item in &section.items {
-            let Item::Batch(i)=item else {continue};if n==at {picked=lines.len();}n+=1;
+            let Item::Batch(i)=item;if n==at {picked=lines.len();}n+=1;
             let f=&BATCH[i];let raw=batch_value(i,&map);let pending=raw!=batch_running(i);pending_any|=pending;
             let choices=batch_choices(i,&map);let values=choices.iter().map(|v|batch_label(i,v,&map,false)).collect();
             lines.push(Line::Row{label:f.label.to_owned(),description:format!("{} | {}",f.description,if batch_live(i){"Live"}else{"Restart"}),value:batch_label(i,&raw,&map,false),values,control:if f.switch {Control::Switch(raw=="1")}else{Control::Choice},dim:choices.len()==1,pending});
         }
     }
-    let Item::Batch(i)=list[at] else {unreachable!()};let f=&BATCH[i];let value=batch_value(i,&map);let choices=batch_choices(i,&map);
+    let Item::Batch(i)=list[at];let f=&BATCH[i];let value=batch_value(i,&map);let choices=batch_choices(i,&map);
     let options=choices.iter().map(|v|(batch_label(i,v,&map,true),v==&value)).collect();
     let mut notes=vec![format!("{}\tCurrent session: {}",if batch_live(i){"LIVE WHEN SUPPORTED"}else{"RESTART REQUIRED"},if i==21 && larp_gpu::dlssfg::running().is_none(){"None active".to_owned()}else{batch_name(i,&batch_running(i))})];
     if i==6 {notes.push("Sizes use the selected output resolution and 16-pixel alignment.".to_owned());}
