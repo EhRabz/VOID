@@ -24,7 +24,28 @@
             c.text(geo.x(x0+9.0),geo.y(y+17.0),"Keyboard Driving",tabfont,WHITE);
             c.text_right(geo.x(x0+654.0),geo.y(y+17.0),status,small,if wanted{PINK}else{DIM});
             add_hit(&mut hits,w,h,geo.x(x0),geo.y(y),geo.x(x0+664.0),geo.y(y+34.0),MouseHit::KeyboardDriving);
-            42.0
+            let y=y+39.0;
+            let enabled=void_controls::vehicle_auto_center();
+            c.rect(geo.x(x0),geo.y(y),geo.x(x0+664.0),geo.y(y+34.0),WHITE,0.09,true);
+            c.text(geo.x(x0+9.0),geo.y(y+17.0),"Camera Auto-Recenter",tabfont,WHITE);
+            c.text_right(geo.x(x0+654.0),geo.y(y+17.0),if enabled{"On"}else{"Off"},small,if enabled{PINK}else{DIM});
+            add_hit(&mut hits,w,h,geo.x(x0),geo.y(y),geo.x(x0+664.0),geo.y(y+34.0),MouseHit::CameraRecenter);
+            let y=y+38.0;
+            let delay=void_controls::void_camera_delay();
+            c.text(geo.x(x0+9.0),geo.y(y+15.0),"Recenter Delay",tabfont,if enabled{WHITE}else{DIM});
+            c.text_right(geo.x(x0+654.0),geo.y(y+15.0),&format!("{delay:.1} s"),small,if enabled{WHITE}else{DIM});
+            let left=x0+250.0;let width=320.0;let cy=y+16.0;
+            c.rect(geo.x(left),geo.y(cy-2.0),geo.x(left+width),geo.y(cy+2.0),WHITE,0.20,true);
+            let thumb=left+width*delay/10.0;
+            c.rect(geo.x(left),geo.y(cy-2.0),geo.x(thumb),geo.y(cy+2.0),if enabled{PINK}else{DIM},0.85,true);
+            c.rect(geo.x(thumb-4.0),geo.y(cy-9.0),geo.x(thumb+4.0),geo.y(cy+9.0),if enabled{PINK}else{DIM},1.0,true);
+            if enabled {
+                for i in 0..=20u8 {
+                    let x=left+width*f32::from(i)/20.0;
+                    add_hit(&mut hits,w,h,geo.x(x-width/40.0),geo.y(cy-13.0),geo.x(x+width/40.0),geo.y(cy+13.0),MouseHit::CameraDelay(i));
+                }
+            }
+            116.0
         }else{0.0};
         let mut named=bindings.clone();
         named.push(("VOID overlay".into(),"F9".into()));named.push(("VOID settings".into(),"F10".into()));
@@ -39,7 +60,7 @@
         let split=((named.len()+3)/4*2).min(named.len());
         let top_rows=(split+1)/2;
         let bottom_rows=(named.len()-split+1)/2;
-        let row_h=28.0;
+        let row_h=if *context==1{23.0}else{28.0};
         let label_font=(BODY_FACE,geo.px(17.0),400);
         let badge_font=(BODY_FACE,geo.px(15.0),400);
         let ky=y0+99.0+offset+top_rows as f32*row_h+14.0;

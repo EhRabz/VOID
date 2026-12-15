@@ -17,6 +17,7 @@ LOOK = 'crates/larp-hle/src/settings/look.rs'
 MENU = 'crates/larp-hle/src/settings/menu.rs'
 DLSS = 'crates/larp-gpu/src/dlss.rs'
 MOUSE = 'crates/larp-hle/src/modules/gameinput/mouse.rs'
+VEHICLE = 'crates/larp-hle/src/vehicle.rs'
 SETTINGS = 'crates/larp-hle/src/settings.rs'
 LIFECYCLE = 'crates/larp-hle/src/modules/lifecycle.rs'
 CARDZONES = 'crates/larp-gpu/src/cardzones.rs'
@@ -36,7 +37,7 @@ CLEAN_FILE = 'crates/larp-hle/src/settings/file.rs'
 CLEAN_GUARD = 'apps/larp/src/heap_events/view_guard.rs'
 SM_AGILITY = 'apps/larp/src/agility.rs'
 SM_REPLACE = 'crates/larp-gpu/src/shader_replace.rs'
-HASHES = {SM_AGILITY:'9bd96e3c45d179537afddc1903a31683dc93b891', SM_REPLACE:'9ab6fcd8d27711119b5174a5a367905ebd0a40bd', 'crates/larp-hle/src/settings/extra.rs':'f8aeca4aa8dc3c953ca56320144e8d0ec40894fa', 'crates/larp-hle/src/settings/file.rs':'a336a48e22887ba53f757bbd94a356ad8012dc70', 'apps/larp/src/heap_events/view_guard.rs':'e955c75deadf9eaeb5d23acb50af8484d30b0df5', WARM_MAIN:'d263b530b8feb95ae9516c6a674c73d1d2699ab7', WARM_RUN:'fa3905053a0b0f6118491012939a765dffc54408', WARM_GPU:'648a981b1c81184896e70952bd532b08239e5429', WARM_HLE:'5216b97b0338f5c2ba9a5014b3214464937e5b9d', PIPELINE_MAKE:'b757cb10c8a188377528b4bab507e8dac051247e', BUILD_RS:'2329f6fe5eb650e9c4d94f325b57097652137529', PERF:'fbecd2c2685cd8ce382a189496bf0eb58ff56a0e', OVERLAY:'98a15af76778d4fe275169199bad4b6db425b97f', SMALL:'0bae023f7658adecf0f539a542fb23bd64377784', HOST:'a543e0c84b7fc81f1d3c91cfc1ada28e458672fd', MIPS:'999ec4634fc3adae75d437a65c11f5c5f9d8119f', CARDZONES:'9221835fc974a6cc8ac1ebfd6af30fdcb128f59c', LOOK:'8a9db65c5bf1afec6dcd70e800f9678b6707d3fa', MENU:'4e41c3f47cf60a2375c5d4d864785367836a66b1', DLSS:'2556fcefa90c47a23ad225e12c02e4dfdced299b', MOUSE:'92a27a16ce657a5d870502d3f154aa87f3a304a2', SETTINGS:'82cbe9fa25e863edb012f98211174a8d671d004d', LIFECYCLE:'32ab5612b497c01bcd547bc60297582a1820dba9'}
+HASHES = {VEHICLE:'422f6eb6dacc317321833c113ddcd6df3a460648', SM_AGILITY:'9bd96e3c45d179537afddc1903a31683dc93b891', SM_REPLACE:'9ab6fcd8d27711119b5174a5a367905ebd0a40bd', 'crates/larp-hle/src/settings/extra.rs':'f8aeca4aa8dc3c953ca56320144e8d0ec40894fa', 'crates/larp-hle/src/settings/file.rs':'a336a48e22887ba53f757bbd94a356ad8012dc70', 'apps/larp/src/heap_events/view_guard.rs':'e955c75deadf9eaeb5d23acb50af8484d30b0df5', WARM_MAIN:'d263b530b8feb95ae9516c6a674c73d1d2699ab7', WARM_RUN:'fa3905053a0b0f6118491012939a765dffc54408', WARM_GPU:'648a981b1c81184896e70952bd532b08239e5429', WARM_HLE:'5216b97b0338f5c2ba9a5014b3214464937e5b9d', PIPELINE_MAKE:'b757cb10c8a188377528b4bab507e8dac051247e', BUILD_RS:'2329f6fe5eb650e9c4d94f325b57097652137529', PERF:'fbecd2c2685cd8ce382a189496bf0eb58ff56a0e', OVERLAY:'98a15af76778d4fe275169199bad4b6db425b97f', SMALL:'0bae023f7658adecf0f539a542fb23bd64377784', HOST:'a543e0c84b7fc81f1d3c91cfc1ada28e458672fd', MIPS:'999ec4634fc3adae75d437a65c11f5c5f9d8119f', CARDZONES:'9221835fc974a6cc8ac1ebfd6af30fdcb128f59c', LOOK:'8a9db65c5bf1afec6dcd70e800f9678b6707d3fa', MENU:'4e41c3f47cf60a2375c5d4d864785367836a66b1', DLSS:'2556fcefa90c47a23ad225e12c02e4dfdced299b', MOUSE:'92a27a16ce657a5d870502d3f154aa87f3a304a2', SETTINGS:'82cbe9fa25e863edb012f98211174a8d671d004d', LIFECYCLE:'32ab5612b497c01bcd547bc60297582a1820dba9'}
 
 def sha(p): return hashlib.sha256(p.read_bytes()).hexdigest()
 def blob(b): return hashlib.sha1(b'blob '+str(len(b)).encode()+b'\0'+b).hexdigest()
@@ -226,6 +227,44 @@ def void_control_metadata(s):
     at = s.index(marker, start)
     return s[:at] + '\n' + "    ControlMeta { key: \"confirm\", aliases: &[], label: \"Confirm (A)\", default_text: \"Enter\" },\n    ControlMeta { key: \"cancel\", aliases: &[], label: \"Cancel (B)\", default_text: \"Backspace\" },\n    ControlMeta { key: \"pause\", aliases: &[], label: \"Pause (Start)\", default_text: \"P\" },\n    ControlMeta { key: \"map\", aliases: &[], label: \"Map (Start)\", default_text: \"M\" }," + s[at:]
 
+
+
+def void_camera_mouse(s):
+    # Keep one settings source; publish delay to the existing camera hook.
+    s=swap(s,'    crate::vehicle::set_auto_center_mode(s.vehicle_auto_center);','''    crate::vehicle::set_auto_center_mode(s.vehicle_auto_center);
+    crate::vehicle::void_set_auto_center_delay(void_camera_delay_from(&s.entries));''')
+    s=swap(s,'        let profile = infer_profile(&custom);','''        // Legacy native "on" becomes delayed recenter; explicit off stays off.
+        if auto_center == AutoCenterMode::On { auto_center = AutoCenterMode::Auto; }
+        let profile = infer_profile(&custom);''')
+    s=swap(s,'pub(crate) fn set_vehicle_auto_center_mode(mode: AutoCenterMode) -> Result<PathBuf, String> {','''fn void_camera_delay_from(entries: &HashMap<String,String>) -> f32 {
+    entries.get("vehicle_auto_center_delay").and_then(|v|v.parse::<f32>().ok())
+        .filter(|v|v.is_finite()).unwrap_or(1.5).clamp(0.0,10.0)
+}
+pub(crate) fn void_camera_delay() -> f32 {
+    void_camera_delay_from(&store().lock().unwrap_or_else(|e|e.into_inner()).entries)
+}
+pub(crate) fn void_set_camera_delay(delay:f32) -> Result<PathBuf,String> {
+    let delay=if delay.is_finite(){delay.clamp(0.0,10.0)}else{1.5};
+    mutate_and_save(|s| {
+        let value=format!("{delay:.1}");
+        s.entries.insert("vehicle_auto_center_delay".into(),value.clone());
+        s.raw_text=upsert_ini_key(&s.raw_text,"vehicle_auto_center_delay",&[],&value);
+    })
+}
+pub(crate) fn set_vehicle_auto_center_mode(mode: AutoCenterMode) -> Result<PathBuf, String> {
+    let mode=if mode==AutoCenterMode::On{AutoCenterMode::Auto}else{mode};''')
+    return s
+
+def void_camera_vehicle(s):
+    s=swap(s,'const AUTO_CENTER_IDLE_DELAY_US: u64 = 1_500_000;','''static AUTO_CENTER_IDLE_DELAY_US: AtomicU64 = AtomicU64::new(1_500_000);
+pub(crate) fn void_set_auto_center_delay(seconds:f32) {
+    AUTO_CENTER_IDLE_DELAY_US.store((seconds.clamp(0.0,10.0)*1_000_000.0).round() as u64,Ordering::Relaxed);
+}''')
+    s=swap(s,'< AUTO_CENTER_IDLE_DELAY_US','< AUTO_CENTER_IDLE_DELAY_US.load(Ordering::Relaxed)')
+    s=swap(s,'let hook_auto_center = ac_mode != AutoCenterMode::On || crate::mousehook::active();','let hook_auto_center = true; // install the verified hook at startup even when disabled')
+    s=swap(s,'        AutoCenterMode::Off => AutoCenterMode::On,\n            AutoCenterMode::On => AutoCenterMode::Auto,','        AutoCenterMode::Off => AutoCenterMode::Auto,\n            AutoCenterMode::On => AutoCenterMode::Auto,')
+    s=swap(s,'        assert_eq!(cycle_auto_center(), AutoCenterMode::On);','        assert_eq!(cycle_auto_center(), AutoCenterMode::Auto);')
+    return s
 
 def void_profile_storage(s):
     # Existing Classic PC profiles default to driving if no explicit value exists.
@@ -527,7 +566,8 @@ def install():
     patched[LOOK]=void_control_diagram(warning_cleanup.look(patched[LOOK]))
     patched[MENU]=warning_cleanup.menu(patched[MENU]) + """\n pub(super) fn void_begin_rebind(s: &mut State, control_idx: usize) {\n    if control_idx >= mouse::CONTROLS.len() {return;}\n    mouse::set_capturing_rebind(true);\n    s.menu.rebind = Some(Rebind {control_idx, wait_release:true});\n    s.menu.note=Some("Press a key or Mouse3/4/5. Esc cancels; Delete clears.".into());\n}\n"""
     patched[SETTINGS]=warning_cleanup.settings(patched[SETTINGS])
-    patched[MOUSE]=void_profile_storage(void_control_metadata(warning_cleanup.mouse(patched[MOUSE])))
+    patched[MOUSE]=void_camera_mouse(void_profile_storage(void_control_metadata(warning_cleanup.mouse(patched[MOUSE]))))
+    patched[VEHICLE]=void_camera_vehicle(originals[VEHICLE].decode())
     patched[PIPELINE_MAKE]=warning_cleanup.pipeline(patched[PIPELINE_MAKE])
     patched[CLEAN_EXTRA]=warning_cleanup.extra(originals[CLEAN_EXTRA].decode())
     patched[CLEAN_FILE]=warning_cleanup.file(originals[CLEAN_FILE].decode())

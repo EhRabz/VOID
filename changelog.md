@@ -1,3 +1,10 @@
+## [3.5.6] — Driving camera recenter
+
+- Add Camera Auto-Recenter toggle and 0–10 second delay slider (0.5-second increments) in launcher and F10 Controls → Driving.
+- Default delay 1.5 seconds after last mouse motion; zero allows native recenter immediately. Off keeps the free camera.
+- Save both settings to controls.ini; use the existing verified vehicle-camera hook for live F10 changes on the supported game build.
+- Synchronize release metadata. Windows build and gameplay validation pending.
+
 ## [3.5.5] — Keyboard Driving
 
 - Add Keyboard Driving toggle to launcher Controls → Driving and F10 Controls → Driving.
