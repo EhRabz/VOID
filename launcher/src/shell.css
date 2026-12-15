@@ -1525,3 +1525,15 @@ select:disabled {
 #pane .console-output { height: 440px; min-height: 240px; }
 
 .first-run-shade{position:fixed;inset:0;background:#000b;display:flex;align-items:center;justify-content:center;z-index:1000;padding:24px}.first-run-card{max-width:590px;width:100%;background:var(--surface);border:1px solid var(--accent);border-radius:12px;padding:28px;box-shadow:0 12px 70px #000a;color:#eee}.first-run-card h2{margin:12px 0}.first-run-card p{color:#aaa;line-height:1.5;margin:12px 0 20px}.first-run-card .section-title{color:var(--accent)}.first-run-card .setup-path{overflow-wrap:anywhere;color:#eee;background:#090909;padding:12px;border-radius:6px}.first-run-card .btn{margin:3px}
+
+/* Independent release picker and update button; both stay in the rail. */
+.rail-release-row{display:flex;align-items:stretch;gap:4px;width:100%;min-width:0}
+.rail-version-picker{flex:0 0 auto;border:0;border-radius:var(--r);padding:0 9px;background:var(--raise);color:var(--fg);font-size:12px;font-weight:800;white-space:nowrap;cursor:pointer}
+.rail-version-picker:hover:not(:disabled){background:var(--raise-hi);color:var(--accent)}
+.rail-version-picker:disabled{opacity:.6;cursor:default}
+.rail-release-row .rail-update-btn{flex:1;min-width:0;width:auto;justify-content:center;padding:0 6px}
+.rail-release-row .rail-update-label{display:block;font-size:11px}
+.control-buttons{display:flex;gap:8px;justify-content:flex-end;align-items:center;flex-wrap:wrap}
+.control-capture{display:flex;justify-content:space-between;align-items:center;padding:12px;border:1px solid var(--accent);border-radius:var(--r);margin:12px 0}
+#versions-modal{z-index:10000}
+@media(max-width:700px){.rail-release-row{flex-direction:column}.rail-version-picker{min-height:30px;padding:0 2px}}

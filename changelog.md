@@ -1,8 +1,9 @@
 ## [3.5.2] — Release selection and live controls
 
-- Click the launcher title-bar version to retrieve published stable releases from GitHub and choose an installation target, including supported downgrades. Only packed native-updater releases (3.3.5+) with a verified executable are installable; older releases or missing assets are listed but disabled.
+- Click the bottom-left launcher version beside Check Updates to retrieve published stable releases from GitHub and choose an installation target, including supported downgrades. Only packed native-updater releases (3.3.5+) with a verified executable are installable; older releases or missing assets are listed but disabled.
 - Selected releases resolve their own tag and matching runtime manifest, retain digest checks and transactional rollback, and use the legacy engine marker for 3.3.5–3.3.7. Older launcher builds will not contain the new selector; use their normal Update action to return to the latest release.
 - F10 now includes a Controls tab with 40 existing keyboard and mouse gameplay bindings, live capture, clear, individual reset and tab reset. Esc cancels and Delete clears. Context-specific shared keys are permitted. F9/F10 themselves remain fixed menu shortcuts.
+- Added a launcher Controls tab with the same 40 keyboard/mouse bindings, capture, clear, individual reset and reset-all. Edits are saved to the same controls.ini used by F10 and apply on next launch.
 - Launcher Settings → Game → Reset controls backs up the existing controls.ini and restores defaults on next launch.
 - F9 remains diagnostics only. Windows build and runtime validation pending.
 
