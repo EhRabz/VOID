@@ -220,6 +220,12 @@ def mouse_menu(s):
     s=swap(s,'    s.menu.open = false;\n    s.menu.look.choosing = None;', '    s.menu.open = false;\n    super::look::close_mouse(s);\n    s.menu.look.choosing = None;')
     return s
 
+def void_control_metadata(s):
+    marker = '\n];'
+    start = s.index('pub(crate) const CONTROLS:')
+    at = s.index(marker, start)
+    return s[:at] + '\n' + "    ControlMeta { key: \"confirm\", aliases: &[], label: \"Confirm (A)\", about: \"Confirm / accept in menus.\", default_text: \"Enter\" },\n    ControlMeta { key: \"cancel\", aliases: &[], label: \"Cancel (B)\", about: \"Cancel / go back in menus.\", default_text: \"Backspace\" },\n    ControlMeta { key: \"pause\", aliases: &[], label: \"Pause (Start)\", about: \"Open the pause menu.\", default_text: \"P\" },\n    ControlMeta { key: \"map\", aliases: &[], label: \"Map (Start)\", about: \"Open the game menu / map shortcut.\", default_text: \"M\" }," + s[at:]
+
 def mouse_window(s):
     s=swap(s,'#[cfg(windows)]\npub fn handle_window_message(', (ROOT/'setup'/'void_menu_mouse_window.rs').read_text(encoding='utf-8')+'\n#[cfg(windows)]\npub fn handle_window_message(')
     s=swap(s,'    use windows_sys::Win32::UI::WindowsAndMessaging as wm;\n\n    if !mnk_enabled() {','    use windows_sys::Win32::UI::WindowsAndMessaging as wm;\n\n    if void_menu_mouse(hwnd,message,wparam,lparam) {return true;}\n    if !mnk_enabled() {')
@@ -440,7 +446,7 @@ def install():
     patched[LOOK]=warning_cleanup.look(patched[LOOK])
     patched[MENU]=warning_cleanup.menu(patched[MENU]) + """\n pub(super) fn void_begin_rebind(s: &mut State, control_idx: usize) {\n    if control_idx >= mouse::CONTROLS.len() {return;}\n    mouse::set_capturing_rebind(true);\n    s.menu.rebind = Some(Rebind {control_idx, wait_release:true});\n    s.menu.note=Some("Press a key or Mouse3/4/5. Esc cancels; Delete clears.".into());\n}\n"""
     patched[SETTINGS]=warning_cleanup.settings(patched[SETTINGS])
-    patched[MOUSE]=warning_cleanup.mouse(patched[MOUSE])
+    patched[MOUSE]=void_control_metadata(warning_cleanup.mouse(patched[MOUSE]))
     patched[PIPELINE_MAKE]=warning_cleanup.pipeline(patched[PIPELINE_MAKE])
     patched[CLEAN_EXTRA]=warning_cleanup.extra(originals[CLEAN_EXTRA].decode())
     patched[CLEAN_FILE]=warning_cleanup.file(originals[CLEAN_FILE].decode())

@@ -297,6 +297,10 @@ const CONTROLS: &[ControlMeta] = &[
         about: "Pilot seat only: landing gear (sends Left Stick click). Unbound by default (Classic PC profile: G).",
         default_text: "none",
     },
+    ControlMeta { key: "confirm", aliases: &[], label: "Confirm (A)", about: "Confirm / accept in menus.", default_text: "Enter" },
+    ControlMeta { key: "cancel", aliases: &[], label: "Cancel (B)", about: "Cancel / go back in menus.", default_text: "Backspace" },
+    ControlMeta { key: "pause", aliases: &[], label: "Pause (Start)", about: "Open the pause menu.", default_text: "P" },
+    ControlMeta { key: "map", aliases: &[], label: "Map (Start)", about: "Open the game menu / map shortcut.", default_text: "M" },
 ];
 fn parse_vk(name: &str) -> Option<u8> {
     let s = name.trim().to_ascii_uppercase();
@@ -589,7 +593,7 @@ const PRESET_ADDITIONS: &[&str] = &[
     "flight_gear",
 ];
 #[derive(Serialize)]
-pub(super) struct Binding {key:&'static str,label:&'static str,description:&'static str,binding:String,default_binding:String}
+pub(super) struct Binding {profile:String,key:&'static str,label:&'static str,description:&'static str,binding:String,default_binding:String}
 fn text_at(root:&Path)->Reply<String>{
     for name in ["controls.ini","data/7952987A/controls.ini","bin/controls.ini"] {
         let p=super::updater::checked(root,name)?;
@@ -606,19 +610,44 @@ fn filled(text:&str)->(String,HashMap<String,String>){
     let mut text=text.to_owned();let mut map=parse_ini_text(&text);
     if map.get("profile").is_some_and(|p|p.eq_ignore_ascii_case("classic")){
         for &(k,v) in CLASSIC_PRESET {
-            if PRESET_ADDITIONS.contains(&k)&&!map.contains_key(k){
+            if !map.contains_key(k)&&!CONTROLS.iter().find(|m|m.key==k).is_some_and(|m|m.aliases.iter().any(|a|map.contains_key(*a))){
                 text=upsert_ini_key(&text,k,&[],v);map.insert(k.into(),v.into());
             }
         }
     }
     (text,map)
 }
+fn active_profile(map:&HashMap<String,String>)->&str {
+    match map.get("profile").map(String::as_str) {
+        Some("classic")=>"classic",Some("modern"|"default")=>"modern",Some("custom")=>"custom",
+        _=>if CONTROLS.iter().any(|m|map.contains_key(m.key)||m.aliases.iter().any(|a|map.contains_key(*a))){"custom"}else{"modern"}
+    }
+}
+fn classic_value(m:&ControlMeta)->&'static str {CLASSIC_PRESET.iter().find(|(k,_)|*k==m.key).map(|(_,v)|*v).unwrap_or(m.default_text)}
+fn switch_profile(text:&str,target:&str,reset:bool)->String {
+    let mut text=text.to_owned();let map=parse_ini_text(&text);
+    let current=active_profile(&map);
+    if current==target&&!reset{return text;}
+    if current=="custom"&&!reset {
+        for m in CONTROLS {
+            let value=std::iter::once(m.key).chain(m.aliases.iter().copied()).find_map(|k|map.get(k)).map(String::as_str).unwrap_or(m.default_text);
+            text=upsert_ini_key(&text,&format!("void_custom_{}",m.key),&[],value);
+        }
+    }
+    for m in CONTROLS {
+        let backup=format!("void_custom_{}",m.key);
+        let value=match target {"modern"=>m.default_text,"classic"=>classic_value(m),_=>if reset{classic_value(m)}else{map.get(&backup).map(String::as_str).unwrap_or_else(||classic_value(m))}};
+        text=upsert_ini_key(&text,m.key,m.aliases,value);
+        if target=="custom" {text=upsert_ini_key(&text,&backup,&[],value);}
+    }
+    upsert_ini_key(&text,"profile",&[],target)
+}
 fn rows(text:&str)->Vec<Binding>{
     let (_,map)=filled(text);
     CONTROLS.iter().map(|m|{
         let shown=std::iter::once(m.key).chain(m.aliases.iter().copied()).find_map(|k|map.get(k))
             .and_then(|v|names(v)).unwrap_or_else(||names(m.default_text).unwrap_or_else(||m.default_text.into()));
-        Binding{key:m.key,label:m.label,description:m.about,binding:shown,default_binding:names(m.default_text).unwrap_or_else(||m.default_text.into())}
+        Binding{profile:active_profile(&map).to_owned(),key:m.key,label:m.label,description:m.about,binding:shown,default_binding:names(m.default_text).unwrap_or_else(||m.default_text.into())}
     }).collect()
 }
 #[tauri::command]
@@ -632,12 +661,16 @@ pub(super) fn controls_edit(state:State<Launcher>,key:String,action:String,vk:Op
     if let Some(p)=child.as_mut(){if p.try_wait().map_err(err)?.is_none(){return Err("Stop the game before editing controls".into())}}
     super::updater::no_running()?;
     let (mut text,_)=filled(&text_at(&state.root)?);
-    if action=="reset-all" {
-        for m in CONTROLS {text=upsert_ini_key(&text,m.key,m.aliases,m.default_text);}
+    if action=="profile" {
+        if !matches!(key.as_str(),"modern"|"classic"|"custom"){return Err("Unknown profile".into())}
+        text=switch_profile(&text,&key,false);
+    }else if action=="reset-all" {
+        text=switch_profile(&text,"custom",true);
     }else{
+        text=switch_profile(&text,"custom",false);
         let m=CONTROLS.iter().find(|m|m.key==key).ok_or("Unknown control")?;
         let value=match action.as_str(){
-            "reset"=>m.default_text.to_owned(),
+            "reset"=>classic_value(m).to_owned(),
             "clear"=>"none".into(),
             "bind"=>{
                 let v=normalize_rebind_vk(vk.ok_or("Missing key")?);
@@ -647,8 +680,8 @@ pub(super) fn controls_edit(state:State<Launcher>,key:String,action:String,vk:Op
             _=>return Err("Unknown edit action".into())
         };
         text=upsert_ini_key(&text,m.key,m.aliases,&value);
+        text=upsert_ini_key(&text,&format!("void_custom_{}",m.key),&[],&value);
     }
-    text=upsert_ini_key(&text,"profile",&[],"custom");
     let dst=super::updater::checked(&state.root,"controls.ini")?;
     let mut tmp=tempfile::NamedTempFile::new_in(&state.root).map_err(err)?;
     use std::io::Write;
@@ -659,6 +692,6 @@ pub(super) fn controls_edit(state:State<Launcher>,key:String,action:String,vk:Op
 #[cfg(test)]
 mod tests{
  use super::*;
- #[test]fn metadata_and_aliases(){assert_eq!(CONTROLS.len(),40);let text=upsert_ini_key("# keep\nsensitivity = 2\nA = Shift\nsprint = Q\n","sprint",&["a"],"F");let r=rows(&text);assert_eq!(r.iter().find(|r|r.key=="sprint").unwrap().binding,"F");assert!(text.contains("sensitivity = 2"));assert!(!text.contains("A = Shift"));}
+ #[test]fn metadata_and_aliases(){assert_eq!(CONTROLS.len(),44);let text=upsert_ini_key("# keep\nsensitivity = 2\nA = Shift\nsprint = Q\n","sprint",&["a"],"F");let r=rows(&text);assert_eq!(r.iter().find(|r|r.key=="sprint").unwrap().binding,"F");assert!(text.contains("sensitivity = 2"));assert!(!text.contains("A = Shift"));}
  #[test]fn mouse_and_keys(){assert_eq!(vk_name(parse_vk("MOUSE4").unwrap()),"Mouse4");assert_eq!(normalize_rebind_vk(0xA1),0x10);assert_eq!(names("none").as_deref(),Some("Unbound"));}
 }

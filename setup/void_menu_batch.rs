@@ -74,6 +74,10 @@ const BATCH: &[BatchField] = &[
     BatchField { key: "flight_roll_right", label: "Aircraft: roll right", choices: &["rebind", "default"], default: 0, switch: false, optional: false, description: "Pilot seat only: left stick right. Unbound by default (Classic PC profile: D, Num6)." },
     BatchField { key: "flight_fire", label: "Aircraft: fire (RB)", choices: &["rebind", "default"], default: 0, switch: false, optional: false, description: "Pilot seat only: fire the aircraft's weapons (sends RB, the game's aircraft scheme). Unbound by default (Classic PC profile: Space, Num0)." },
     BatchField { key: "flight_gear", label: "Aircraft: landing gear (L3)", choices: &["rebind", "default"], default: 0, switch: false, optional: false, description: "Pilot seat only: landing gear (sends Left Stick click). Unbound by default (Classic PC profile: G)." },
+    BatchField { key: "confirm", label: "Confirm (A)", choices: &["rebind", "default"], default: 0, switch: false, optional: false, description: "Confirm / accept in menus." },
+    BatchField { key: "cancel", label: "Cancel (B)", choices: &["rebind", "default"], default: 0, switch: false, optional: false, description: "Cancel / go back in menus." },
+    BatchField { key: "pause", label: "Pause (Start)", choices: &["rebind", "default"], default: 0, switch: false, optional: false, description: "Open the pause menu." },
+    BatchField { key: "map", label: "Map (Start)", choices: &["rebind", "default"], default: 0, switch: false, optional: false, description: "Open the game menu / map shortcut." },
 ];
 fn batch_path() -> Option<std::path::PathBuf> {
     std::env::var_os("VOID_LAUNCH_INI").map(std::path::PathBuf::from)
