@@ -7,8 +7,9 @@ $shell = New-Object -ComObject WScript.Shell
 $link = $shell.CreateShortcut((Join-Path $desktop "VOID v$version.lnk"))
 $link.TargetPath = Join-Path $root 'VOID.exe'
 $link.WorkingDirectory = $root
-$icon = Join-Path $root "launcher\src-tauri\icons\void-$version.ico"
-if (-not (Test-Path -LiteralPath $icon)) { throw "VOID icon is missing: $icon" }
+# Use the icon embedded in the packed launcher, independent of versioned asset names.
+$icon = $link.TargetPath
+if (-not (Test-Path -LiteralPath $icon -PathType Leaf)) { throw "VOID executable is missing: $icon" }
 $link.IconLocation = "$icon,0"
 $link.Save()
 Write-Host "Created desktop shortcut: VOID v$version"

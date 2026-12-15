@@ -574,24 +574,6 @@ const CLASSIC_PRESET: &[(&str, &str)] = &[
     ("flight_gear", "G"),
 ];
 
-/// Preset keys added after `profile = classic` files were already written. A
-/// file that names the profile but not these keys is still that profile:
-/// the missing keys take the preset's value (filled in at load, so the
-/// Classic PC profile picks up new bindings without turning Custom).
-const PRESET_ADDITIONS: &[&str] = &[
-    "left_stick_drag",
-    "right_stick_drag",
-    "flight_throttle_up",
-    "flight_throttle_down",
-    "flight_yaw_left",
-    "flight_yaw_right",
-    "flight_pitch_down",
-    "flight_pitch_up",
-    "flight_roll_left",
-    "flight_roll_right",
-    "flight_fire",
-    "flight_gear",
-];
 #[derive(Serialize)]
 pub(super) struct Binding {profile:String,key:&'static str,label:&'static str,description:&'static str,binding:String,default_binding:String}
 fn text_at(root:&Path)->Reply<String>{
