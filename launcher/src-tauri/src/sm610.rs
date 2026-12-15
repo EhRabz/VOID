@@ -35,6 +35,32 @@ fn extract(zip:&mut zip::ZipArchive<Cursor<Vec<u8>>>,name:&str,path:&Path)->Repl
  let mut f=tempfile::NamedTempFile::new_in(parent).map_err(err)?;f.write_all(&bytes).map_err(err)?;f.as_file().sync_all().map_err(err)?;
  f.persist(path).map_err(err)?;Ok(())
 }
+// Resolve the complete x64 compiler trio from a single directory, regardless of
+// the official archive's outer prefix or directory order. Never extract arbitrary paths.
+fn dxc_directory(paths:&[String])->Reply<String>{
+ let normalized:Vec<String>=paths.iter().map(|p|p.replace('\\',"/").to_ascii_lowercase()).collect();
+ let mut dirs:Vec<String>=normalized.iter().filter_map(|p|p.strip_suffix("/dxc.exe"))
+  .filter(|d|d.split('/').any(|part|matches!(part,"x64"|"amd64"|"x86_64")))
+  .filter(|d|["dxcompiler.dll","dxil.dll"].iter().all(|n|normalized.contains(&format!("{d}/{n}"))))
+  .map(str::to_owned).collect();
+ dirs.sort();dirs.dedup();
+ if dirs.len()==1{return Ok(dirs.remove(0))}
+ Err(format!("Expected one complete x64 DXC directory, found {}. Compiler entries: {}",dirs.len(),normalized.iter().filter(|p|p.ends_with("/dxc.exe")).cloned().collect::<Vec<_>>().join(", ")))
+}
+#[cfg(test)]
+mod tests{
+ use super::*;
+ #[test] fn resolves_nested_and_reordered_layouts(){
+  for dir in ["bin/x64","x64/bin","release/bin/x64","bin/AMD64"]{
+   let paths=["dxc.exe","dxcompiler.dll","dxil.dll"].map(|n|format!("{dir}/{n}"));
+   assert_eq!(dxc_directory(&paths).unwrap(),dir.to_ascii_lowercase());
+  }
+ }
+ #[test] fn refuses_incomplete_or_wrong_architecture(){
+  assert!(dxc_directory(&["bin/x64/dxc.exe".into()]).is_err());
+  assert!(dxc_directory(&["bin/arm64/dxc.exe".into(),"bin/arm64/dxcompiler.dll".into(),"bin/arm64/dxil.dll".into()]).is_err());
+ }
+}
 fn signed_microsoft(path:&Path)->Reply<()>{
  // Authenticode validation uses Windows trust policy. No unsigned SDK DLL is activated.
  let out=quiet(Command::new("powershell.exe").args(["-NoProfile","-NonInteractive","-Command",
@@ -69,7 +95,12 @@ pub(super) fn prepare(root:&Path,app:&AppHandle)->Reply<String>{
   let bytes=download(DXC)?;if bytes.len()!=32522444||format!("{:x}",Sha256::digest(&bytes))!=DXC_SHA{return Err("DXC release size or SHA-256 mismatch".into())}
   let mut zip=zip::ZipArchive::new(Cursor::new(bytes)).map_err(err)?;
   let stage=tempfile::tempdir_in(root).map_err(err)?;
-  for name in ["dxc.exe","dxcompiler.dll","dxil.dll"]{extract(&mut zip,&format!("bin/x64/{name}"),&stage.path().join(name))?}
+  let paths:Vec<String>=zip.file_names().map(str::to_owned).collect();
+  let dir=dxc_directory(&paths)?;
+  for name in ["dxc.exe","dxcompiler.dll","dxil.dll"]{
+   let entry=paths.iter().find(|p|p.replace('\\',"/").eq_ignore_ascii_case(&format!("{dir}/{name}"))).ok_or_else(||format!("Missing {name} in selected DXC directory {dir}"))?;
+   extract(&mut zip,entry,&stage.path().join(name))?;
+  }
   valid_dxc(&stage.path().join("dxc.exe"))?;
   fs::create_dir_all(&tools).map_err(err)?;
   for name in ["dxcompiler.dll","dxil.dll","dxc.exe"]{fs::copy(stage.path().join(name),tools.join(name)).map_err(err)?;}
