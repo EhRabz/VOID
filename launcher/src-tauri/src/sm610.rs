@@ -1,0 +1,81 @@
+//! Optional SDK/compiler installation. No global Windows changes or driver installation.
+use super::{err, Reply};
+use std::{fs, io::{Read,Write,Cursor}, path::Path, process::{Command,Stdio},time::Duration};
+use sha2::{Digest,Sha256};
+use tauri::{AppHandle,Emitter};
+const SDK:&str="https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.d3d12/1.621.0/microsoft.direct3d.d3d12.1.621.0.nupkg";
+const DXC:&str="https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.10.2611/dxc_2026_11_26.zip";
+const DXC_SHA:&str="c3a3a2ae487b80907671eb2b141749a875fe316f50de228d1bf20eb96374f113";
+const MAX:u64=128*1024*1024;
+fn quiet(c:&mut Command)->&mut Command{
+ #[cfg(windows)]{use std::os::windows::process::CommandExt;c.creation_flags(0x08000000);}
+ c.stdin(Stdio::null())
+}
+fn progress(app:&AppHandle,msg:&str){let _=app.emit("void-launch-progress",msg);let _=app.emit("void-log",format!("[VOID] {msg}"));}
+fn download(url:&str)->Reply<Vec<u8>>{
+ let client=reqwest::blocking::Client::builder().user_agent("VOID-SM610/3.4.0").timeout(Duration::from_secs(180)).build().map_err(err)?;
+ let mut res=client.get(url).send().map_err(err)?.error_for_status().map_err(err)?;
+ let mut bytes=Vec::new();(&mut res).take(MAX+1).read_to_end(&mut bytes).map_err(err)?;
+ if bytes.is_empty()||bytes.len() as u64>MAX{return Err("SDK/compiler download exceeds size limit or is empty".into())}
+ Ok(bytes)
+}
+fn extract(zip:&mut zip::ZipArchive<Cursor<Vec<u8>>>,name:&str,path:&Path)->Reply<()>{
+ let mut entry=zip.by_name(name).map_err(|e|format!("Missing {name} in official package: {e}"))?;
+ let len=entry.size();if len==0||len>MAX{return Err("Invalid package entry size".into())}
+ let mut bytes=Vec::new();(&mut entry).take(len+1).read_to_end(&mut bytes).map_err(err)?;
+ if bytes.len() as u64!=len||!super::mfg_valid(&bytes){return Err(format!("Invalid x64 PE: {name}"))}
+ let parent=path.parent().ok_or("Invalid dependency path")?;fs::create_dir_all(parent).map_err(err)?;
+ let mut f=tempfile::NamedTempFile::new_in(parent).map_err(err)?;f.write_all(&bytes).map_err(err)?;f.as_file().sync_all().map_err(err)?;
+ f.persist(path).map_err(err)?;Ok(())
+}
+fn signed_microsoft(path:&Path)->Reply<()>{
+ // Authenticode validation uses Windows trust policy. No unsigned SDK DLL is activated.
+ let out=quiet(Command::new("powershell.exe").args(["-NoProfile","-NonInteractive","-Command",
+  "$s=Get-AuthenticodeSignature -LiteralPath $env:VOID_VERIFY_FILE; if ($s.Status -eq 'Valid' -and $s.SignerCertificate.Subject -match 'Microsoft Corporation') {exit 0} else {Write-Output $s.Status;exit 1}"]).env("VOID_VERIFY_FILE",path)).output().map_err(err)?;
+ if !out.status.success(){return Err(format!("Microsoft SDK signature verification failed: {}",String::from_utf8_lossy(&out.stdout)))}
+ Ok(())
+}
+fn valid_dxc(path:&Path)->Reply<()>{
+ let dir=tempfile::tempdir().map_err(err)?;let src=dir.path().join("probe.hlsl");let dst=dir.path().join("probe.dxil");
+ fs::write(&src,b"[numthreads(1,1,1)] void main() {}").map_err(err)?;
+ let o=quiet(Command::new(path).args(["-nologo","-T","cs_6_10","-E","main","-Fo"]).arg(&dst).arg(&src)).output().map_err(err)?;
+ if !o.status.success()||!fs::read(&dst).is_ok_and(|v|v.starts_with(b"DXBC")){return Err(format!("DXC cannot compile SM 6.10: {}",String::from_utf8_lossy(&o.stderr)))}
+ Ok(())
+}
+pub(super) fn prepare(root:&Path,app:&AppHandle)->Reply<String>{
+ let sdk=super::updater::checked(root,"bin/D3D12-621")?;
+ let tools=super::updater::checked(root,"tools/dxc-1.10.2611/bin/x64")?;
+ let core=sdk.join("D3D12Core.dll");
+ let dxc=tools.join("dxc.exe");
+ // Stage and validate all required files before publishing them. A failed run is retryable.
+ if !core.is_file()||signed_microsoft(&core).is_err(){
+  progress(app,"Downloading Microsoft Agility SDK 1.621.0…");
+  let stage=tempfile::tempdir_in(root).map_err(err)?;
+  let mut zip=zip::ZipArchive::new(Cursor::new(download(SDK)?)).map_err(err)?;
+  let staged=stage.path().join("D3D12Core.dll");extract(&mut zip,"build/native/bin/x64/D3D12Core.dll",&staged)?;
+  signed_microsoft(&staged)?;
+  fs::create_dir_all(&sdk).map_err(err)?;fs::copy(&staged,&core).map_err(err)?;
+ }
+ if !dxc.is_file()||!tools.join("dxcompiler.dll").is_file()||!tools.join("dxil.dll").is_file()||valid_dxc(&dxc).is_err(){
+  progress(app,"Downloading Microsoft DXC 1.10.2611…");
+  let bytes=download(DXC)?;if bytes.len()!=32522444||format!("{:x}",Sha256::digest(&bytes))!=DXC_SHA{return Err("DXC release size or SHA-256 mismatch".into())}
+  let mut zip=zip::ZipArchive::new(Cursor::new(bytes)).map_err(err)?;
+  let stage=tempfile::tempdir_in(root).map_err(err)?;
+  for name in ["dxc.exe","dxcompiler.dll","dxil.dll"]{extract(&mut zip,&format!("bin/x64/{name}"),&stage.path().join(name))?}
+  valid_dxc(&stage.path().join("dxc.exe"))?;
+  fs::create_dir_all(&tools).map_err(err)?;
+  for name in ["dxcompiler.dll","dxil.dll","dxc.exe"]{fs::copy(stage.path().join(name),tools.join(name)).map_err(err)?;}
+ }
+ progress(app,"Checking selected GPU, driver and SM 6.10 shader variants…");
+ probe(root)
+}
+pub(super) fn probe(root:&Path)->Reply<String>{
+ let bin=super::updater::checked(root,"bin")?;
+ let exe=super::updater::checked(root,"bin/larp.exe")?;
+ let mut c=Command::new(exe);
+ quiet(&mut c).current_dir(&bin).arg("sm610-probe").env("VOID_REQUIRE_SM610","1").env("LARP_SM_6_10","1").env_remove("LARP_AGILITY").env("LARP_SHADER_REPLACE",bin.join("shader-replace")).env("LARP_NO_MODS","1").env("LARP_LOG","info");
+ let out=c.output().map_err(err)?;
+ let stdout=String::from_utf8_lossy(&out.stdout);let stderr=String::from_utf8_lossy(&out.stderr);
+ if out.status.success(){if let Some(line)=stdout.lines().find_map(|l|l.strip_prefix("VOID_SM610 OK ")){return Ok(line.to_owned())}}
+ Err(format!("SM 6.10 unavailable: {} {}\nUpdate to a compatible GPU driver or select SM 6.6. Driver support: https://devblogs.microsoft.com/directx/agility-sdk-1-621-retail-and-shader-model-6-10/",stdout.trim(),stderr.trim()))
+}

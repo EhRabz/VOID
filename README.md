@@ -1,7 +1,7 @@
-<!-- VOID 3.3.7 distribution: native updater, no Python required for installation. -->
+<!-- VOID 3.4.0 distribution: native updater, no Python required for installation. -->
 <div align="center">
 
-<img src="launcher/public/void-3.3.7.png" alt="VOID" width="340">
+<img src="launcher/public/void-3.4.0.png" alt="VOID" width="340">
 
 # VOID
 
@@ -9,7 +9,7 @@
 
 · Developed by [EhRabz](https://github.com/EhRabz)
 
-![Version](https://img.shields.io/badge/version-3.3.7-white?style=flat-square)
+![Version](https://img.shields.io/badge/version-3.4.0-white?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-555555?style=flat-square)
 ![Status](https://img.shields.io/badge/status-experimental-orange?style=flat-square)
 ![License](https://img.shields.io/badge/license-GPL--3.0-555555?style=flat-square)
@@ -129,9 +129,9 @@ The scheduling subsystem investigates how CPU-recorded work reaches the GPU, inc
 | Scheduling GPU trace (light) | Captures GPU timing and submission-gap information |
 | Scheduling Reflex sleep off | Tests disabling the pre-tick Reflex sleep while retaining its initialization and markers |
 
-### Current version: 3.3.7
+### Current version: 3.4.0
 
-Version 3.3.7 adds toggleable console auto-scroll, Copy All for the complete current console history, and removes automatic legacy shader cache migration. It retains demand-first cold startup, adaptive compilation workers, headless Warm Cache and Clear Cache, F9 system information, native updates and Forge diagnostics. Windows validation remains ongoing.
+Version 3.4.0 introduces experimental SM 6.10 with optional local Microsoft SDK/compiler installation and a selected-device compatibility check. SM 6.6 remains the default. The previous version adds toggleable console auto-scroll, Copy All for the complete current console history, and removes automatic legacy shader cache migration. It retains demand-first cold startup, adaptive compilation workers, headless Warm Cache and Clear Cache, F9 system information, native updates and Forge diagnostics. Windows validation remains ongoing.
 
 Eight-worker async compute remains disabled because the title's original context-tracking capacity is insufficient. Full command-list consolidation and dependency-aware GPU parallelization are still development goals, not completed features.
 
@@ -200,3 +200,7 @@ Play has **Warm Cache** (headless shader scan and recorded pipeline recipes, wit
 ### 3.3.7 — Console and clean startup
 
 Console auto-scroll is enabled by default and can be switched off while reading older output. Copy All copies every log line received since launcher start or the last Console Clear, including lines beyond the 8,000-row display window. Console Clear affects only the in-memory console, not saved logs. Automatic legacy shader cache migration is removed; existing VOID caches are retained and fresh installs start empty. Save/settings migration and explicit save import are unchanged.
+
+### Experimental Shader Model 6.10 (3.4.0)
+
+Settings → Graphics → Shader model: choose SM 6.10, then Install / Check (Play also checks). VOID downloads Microsoft's Agility SDK 1.621.0 and DXC 1.10.2611 into its own LocalAppData directory; existing SDK 620 remains untouched. It verifies the SDK DLL's Microsoft Authenticode signature, the DXC archive's pinned SHA-256, a real compiler probe, selected adapter shader-model support and usable existing SM 6.10 replacements. Experimental pipeline cache is separate. No driver is installed automatically. See [Microsoft's hardware/driver table](https://devblogs.microsoft.com/directx/agility-sdk-1-621-retail-and-shader-model-6-10/). This first implementation uses the existing triangle-position shader variants, not new LinAlg/shared-memory/PSDB rewrites. Windows testing is required.

@@ -74,7 +74,7 @@ fn safe(name:&str)->Reply<()>{
         }
     }Ok(())
 }
-fn checked(root:&Path,name:&str)->Reply<PathBuf>{
+pub(super) fn checked(root:&Path,name:&str)->Reply<PathBuf>{
     safe(name)?;let mut p=root.to_path_buf();
     for part in name.split('/'){p.push(part);match fs::symlink_metadata(&p){
         Ok(m)=>{if m.file_type().is_symlink(){return Err(format!("Symlink: {}",p.display()))}

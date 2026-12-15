@@ -4,10 +4,11 @@ use serde::{Deserialize, Serialize};
 mod session_gpu;
 mod updater;
 mod storage;
+mod sm610;
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 
 const REQUIRED: &[(&str,&str)] = &[
- ("LARP_RESOLUTION","2560x1440"),("LARP_DISPLAY_MODE","borderless"),("LARP_FRAME_RATE","unlimited"),
+ ("VOID_SHADER_MODEL","6.6"),("LARP_RESOLUTION","2560x1440"),("LARP_DISPLAY_MODE","borderless"),("LARP_FRAME_RATE","unlimited"),
  ("LARP_UPSCALER","dlss"),("LARP_UPSCALER_SCALE","quality"),("LARP_DLSS_PRESET","L"),("LARP_FG_BACKEND","streamline"),("LARP_FRAME_GENERATOR","mvfg"),("LARP_FRAME_GENERATION","2x"),
  ("LARP_SUBRENDER_WORKERS","8"),("LARP_PRELOAD_THREADS","auto"),("VOID_PIPELINE_STARTUP","progressive"),("LARP_RAM_PRIORITY","0"),("LARP_GPU_DETILE","0"),("LARP_SKIP_INTRO","1"),
  ("LARP_INPLACE","0"),("LARP_HEAP_AHEAD","0"),("LARP_RECOMP","0"),("LARP_MFG_UNLOCKER","0"),("LARP_REFLEX_SLEEP","1")];
@@ -57,6 +58,7 @@ fn validate(c:&Config)->Reply<()> {
  if c.profile!="series-x" && c.profile!="series-s" { return Err("Invalid console profile".into()); }
  for (k,d) in REQUIRED { let v=c.values.get(*k).map(String::as_str).unwrap_or(d); if v.is_empty() || v.contains(&['\r','\n','\0'][..]) { return Err(format!("Invalid value for {k}")); }
  if ["LARP_GPU_DETILE","LARP_SKIP_INTRO","LARP_INPLACE","LARP_HEAP_AHEAD","LARP_RECOMP","LARP_MFG_UNLOCKER","LARP_REFLEX_SLEEP"].contains(k) && v!="0" && v!="1" {return Err("Invalid switch value".into())} }
+ if !matches!(c.values.get("VOID_SHADER_MODEL").map(String::as_str).unwrap_or("6.6"),"6.6"|"6.10"){return Err("Invalid shader model".into())}
  let workers=c.values.get("LARP_PRELOAD_THREADS").map(String::as_str).unwrap_or("auto");
  if !matches!(workers,"auto"|"2"|"4"|"6"|"8"|"12"|"16"|"24"){return Err("Invalid shader worker limit".into())}
  let startup=c.values.get("VOID_PIPELINE_STARTUP").map(String::as_str).unwrap_or("progressive");
@@ -120,7 +122,7 @@ fn install_mfg_files(root:&Path)->Reply<String>{
  let path=mfg_path(root);
  if mfg_present(root){return Ok("MFG Unlocker is already installed.".into())}
  if path.exists(){return Err("An invalid MFGUnlocker.dll already exists in VOID/mfg. Move it aside before reinstalling.".into())}
- let client=reqwest::blocking::Client::builder().user_agent("VOID/3.3.7").timeout(std::time::Duration::from_secs(90)).build().map_err(err)?;
+ let client=reqwest::blocking::Client::builder().user_agent("VOID/3.4.0").timeout(std::time::Duration::from_secs(90)).build().map_err(err)?;
  let response=client.get(MFG_API).header("Accept","application/vnd.github+json").send().map_err(err)?.error_for_status().map_err(err)?;
  let mut meta=Vec::new();response.take(2*1024*1024).read_to_end(&mut meta).map_err(err)?;
  let release:serde_json::Value=serde_json::from_slice(&meta).map_err(err)?;
@@ -143,6 +145,14 @@ fn install_mfg_files(root:&Path)->Reply<String>{
  Ok(format!("Installed MFG Unlocker {MFG_RELEASE}. Enable its toggle and restart the game."))
 }
 
+#[tauri::command] async fn prepare_sm610(app:AppHandle)->Reply<String>{
+ tauri::async_runtime::spawn_blocking(move ||{
+  let state=app.state::<Launcher>();let _operation=state.operation.lock().map_err(err)?;
+  updater::no_running()?;
+  if !updater::runtime_available(&state.root){return Err("Install matching VOID runtime first.".into())}
+  sm610::prepare(&state.root,&app)
+ }).await.map_err(err)?
+}
 #[tauri::command] fn check_game(game:String)->bool {game_ok(Path::new(game.trim().trim_matches('"')))}
 #[tauri::command] async fn launch(app:AppHandle,config:Config,forge:Option<bool>,forge_mode:Option<String>,forge_variant:Option<String>,warm_cache:Option<bool>)->Reply<()> {
  tauri::async_runtime::spawn_blocking(move || {
@@ -180,12 +190,17 @@ fn launch_inner(app:AppHandle,state:&Launcher,mut config:Config,forge:Option<boo
  let data=state.data.clone();fs::create_dir_all(&data).map_err(err)?;
  // Use only VOID's own runtime cache; no import from another engine or installation.
  let cache=state.root.join("cache");fs::create_dir_all(&cache).map_err(err)?;
+ let modern=config.values.get("VOID_SHADER_MODEL").is_some_and(|v|v=="6.10");
+ if modern && variant!="stock"{return Err("SM 6.10 testing requires Stock Forge shaders.".into())}
+ if modern {updater::no_running()?;let info=sm610::prepare(&state.root,&app)?;let _=app.emit("void-log",format!("[VOID] {info}"));}
  let mut cmd=Command::new(exe);cmd.current_dir(&bin);
  if warm_cache {cmd.arg("warm-cache").arg(game.join("game_scarlett_master.exe")).arg("--console").arg(&config.profile);}
  else {cmd.arg("run").arg(game.join("game_scarlett_master.exe")).arg("--execute").arg("--console").arg(&config.profile).arg("--");
  if config.values.get("LARP_SKIP_INTRO").map(String::as_str).unwrap_or("1")=="1" {cmd.arg("-skipToIIS");}}
  cmd.env("LARP_GAME_DIR",&game).env("LARP_CACHE_DIR",&cache).env("LARP_DATA_DIR",&data).env("LARP_SHADER_REPLACE",bin.join("shader-replace")).env("LARP_SDL_PATH",&bin).env("LARP_DLSS_PATH",bin.join("dlss")).env("LARP_STREAMLINE_DIR",bin.join("streamline")).env("LARP_FSR_PATH",bin.join("fsr"));
  for(k,d)in REQUIRED{cmd.env(*k,config.values.get(*k).map(String::as_str).unwrap_or(d));}
+ cmd.env("VOID_REQUIRE_SM610",if modern{"1"}else{"0"}).env("LARP_SM_6_10",if modern{"1"}else{"0"}).env_remove("LARP_AGILITY");
+ if modern {let pipelines=cache.join("sm610-pipelines");fs::create_dir_all(&pipelines).map_err(err)?;cmd.env("LARP_PIPELINE_CACHE_DIR",&pipelines);}else{cmd.env_remove("LARP_PIPELINE_CACHE_DIR");}
  cmd.env_remove("LARP_PRELOAD").env_remove("LARP_PIPELINE_DEMAND_ONLY").env_remove("LARP_PIPELINE_WAIT");
  if warm_cache {cmd.env("VOID_PIPELINE_STARTUP","full").env("LARP_PIPELINE_HOLD_PRIORITY","normal");}
  if config.values.get("LARP_PRELOAD_THREADS").map(String::as_str).unwrap_or("auto")=="auto" {
@@ -256,7 +271,7 @@ fn launch_inner(app:AppHandle,state:&Launcher,mut config:Config,forge:Option<boo
  if warm_cache {cmd.env_remove("LARP_FG_BACKEND").env("LARP_FRAME_GENERATION","0").env("LARP_MFG_UNLOCKER","0").env_remove("LARP_MFG_UNLOCKER_DLL").env("LARP_NO_MODS","1");}
  if !forge && !warm_cache {write_launch(&state.root,&config)?;}
  if warm_cache {let _=app.emit("void-log","[VOID] Headless cache warming: accessible shader containers and recorded pipeline recipes; no game window.");}
- let log=if config.logging || forge || warm_cache {let (path,file)=session_log(&state.root,forge)?;if let Ok(mut f)=file.lock(){let _=writeln!(f,"[VOID] Session {:?} | {} | Dynamic LPT POP=0 | Stall=5s",SystemTime::now(),config.profile);for(k,v)in &config.values{let _=writeln!(f,"[VOID] {k}={v}");}if forge {let meta=serde_json::json!({"version":"3.3.7","profile":config.profile,"values":config.values,"optional":config.optional,"dynamic_pop":false,"timing":schedule_trace||(!schedule&&mode!="native"&&!recall),"gpu_monitor":if schedule{"nvidia-smi-5s"}else{"off"},"reflex_sleep":if schedule{if no_reflex_sleep{"off"}else{"on"}}else{"default"},"schedule_policy":if schedule{if memo{"memo"}else{"baseline"}}else{"off"},"phase_hoist":if schedule{if independent{"off"}else{"cap6"}}else{"default"},"recall_audit":recall,"residency_policy":if adaptive{"adaptive"}else{"lru"},"forge_mode":mode,"variant":variant,"candidate_hashes":candidate_hashes,"cache_policy":"shared-assets-isolated-pipelines-v1","probe_every":if mode=="light"||schedule_trace{64}else{8},"xess_fg":0,"native_mods_disabled":true,"temporary_capture_overrides":true});let _=writeln!(f,"[Forge] {}",meta);}}let _=app.emit("void-log",format!("[VOID] Logging to {}",path.display()));Some(file)}else{None};
+ let log=if config.logging || forge || warm_cache {let (path,file)=session_log(&state.root,forge)?;if let Ok(mut f)=file.lock(){let _=writeln!(f,"[VOID] Session {:?} | {} | Dynamic LPT POP=0 | Stall=5s",SystemTime::now(),config.profile);for(k,v)in &config.values{let _=writeln!(f,"[VOID] {k}={v}");}if forge {let meta=serde_json::json!({"version":"3.4.0","profile":config.profile,"values":config.values,"optional":config.optional,"dynamic_pop":false,"timing":schedule_trace||(!schedule&&mode!="native"&&!recall),"gpu_monitor":if schedule{"nvidia-smi-5s"}else{"off"},"reflex_sleep":if schedule{if no_reflex_sleep{"off"}else{"on"}}else{"default"},"schedule_policy":if schedule{if memo{"memo"}else{"baseline"}}else{"off"},"phase_hoist":if schedule{if independent{"off"}else{"cap6"}}else{"default"},"recall_audit":recall,"residency_policy":if adaptive{"adaptive"}else{"lru"},"forge_mode":mode,"variant":variant,"candidate_hashes":candidate_hashes,"cache_policy":"shared-assets-isolated-pipelines-v1","probe_every":if mode=="light"||schedule_trace{64}else{8},"xess_fg":0,"native_mods_disabled":true,"temporary_capture_overrides":true});let _=writeln!(f,"[Forge] {}",meta);}}let _=app.emit("void-log",format!("[VOID] Logging to {}",path.display()));Some(file)}else{None};
  cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).stdin(Stdio::null());
  #[cfg(windows)] {use std::os::windows::process::CommandExt;cmd.creation_flags(0x08000000);}
  let _=app.emit("void-launch-progress","Starting engine…");
@@ -299,4 +314,4 @@ fn launch_inner(app:AppHandle,state:&Launcher,mut config:Config,forge:Option<boo
  }).await.map_err(err)?
 }
 #[tauri::command] fn stop(state:State<Launcher>)->Reply<()>{if let Some(p)=state.child.lock().map_err(err)?.as_mut(){if p.try_wait().map_err(err)?.is_none(){p.kill().map_err(err)?;}}Ok(())}
-fn main(){if updater::worker_mode(){return}let root=match storage::root(){Ok(p)=>p,Err(e)=>{updater::message(&e);return}};if updater::startup_pending(&root){return}let exe=match std::env::current_exe(){Ok(p)=>p,Err(e)=>{updater::message(&err(e));return}};if let Some(old)=exe.parent(){if let Err(e)=storage::migrate(old,&root){updater::message(&e);return}};tauri::Builder::default().plugin(tauri_plugin_dialog::init()).setup(move |app|{let root=root.clone();if root.join(".void-update/pending").exists(){return Err("VOID update in progress. Finish the updater before launching.".into());}let data=app.path().document_dir()?.join("VOID").join("data");storage::prepare_data(&root,&data,std::env::current_exe()?.parent()).map_err(std::io::Error::other)?;let webview=root.join("launcher").join("webview");fs::create_dir_all(&webview)?;app.manage(Launcher{root,data,child:Mutex::new(None),operation:Mutex::new(()),io:Mutex::new(()),session:Mutex::new(None)});let window=&app.config().app.windows[0];let w=tauri::WebviewWindowBuilder::from_config(app,window)?.data_directory(webview).title("VOID 3.3.7").build()?;w.set_icon(tauri::image::Image::new(include_bytes!("../icons/void-window.rgba"),256,256))?;Ok(())}).on_window_event(|w,event|{if matches!(event,WindowEvent::CloseRequested{..}){let _=stop(w.state::<Launcher>());}}).invoke_handler(tauri::generate_handler![load,defaults,save,check_game,launch,status,stop,clear_cache,open_logs,import_saves,mfg_status,install_mfg,forge_open,forge_logs,forge_analyze,updater::runtime_ready,updater::update_check,updater::update_install]).run(tauri::generate_context!()).expect("VOID could not start");}
+fn main(){if updater::worker_mode(){return}let root=match storage::root(){Ok(p)=>p,Err(e)=>{updater::message(&e);return}};if updater::startup_pending(&root){return}let exe=match std::env::current_exe(){Ok(p)=>p,Err(e)=>{updater::message(&err(e));return}};if let Some(old)=exe.parent(){if let Err(e)=storage::migrate(old,&root){updater::message(&e);return}};tauri::Builder::default().plugin(tauri_plugin_dialog::init()).setup(move |app|{let root=root.clone();if root.join(".void-update/pending").exists(){return Err("VOID update in progress. Finish the updater before launching.".into());}let data=app.path().document_dir()?.join("VOID").join("data");storage::prepare_data(&root,&data,std::env::current_exe()?.parent()).map_err(std::io::Error::other)?;let webview=root.join("launcher").join("webview");fs::create_dir_all(&webview)?;app.manage(Launcher{root,data,child:Mutex::new(None),operation:Mutex::new(()),io:Mutex::new(()),session:Mutex::new(None)});let window=&app.config().app.windows[0];let w=tauri::WebviewWindowBuilder::from_config(app,window)?.data_directory(webview).title("VOID 3.4.0").build()?;w.set_icon(tauri::image::Image::new(include_bytes!("../icons/void-window.rgba"),256,256))?;Ok(())}).on_window_event(|w,event|{if matches!(event,WindowEvent::CloseRequested{..}){let _=stop(w.state::<Launcher>());}}).invoke_handler(tauri::generate_handler![load,defaults,save,check_game,prepare_sm610,launch,status,stop,clear_cache,open_logs,import_saves,mfg_status,install_mfg,forge_open,forge_logs,forge_analyze,updater::runtime_ready,updater::update_check,updater::update_install]).run(tauri::generate_context!()).expect("VOID could not start");}

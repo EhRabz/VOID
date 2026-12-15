@@ -3,6 +3,7 @@ import shader_build
 from cold_pipeline import patch_pipeline
 import headless_warm
 import warning_cleanup
+import sm610
 import hashlib, json, os, re, shutil, subprocess, sys, time, urllib.request, zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -33,7 +34,9 @@ WARM_HLE = 'crates/larp-hle/src/lib.rs'
 CLEAN_EXTRA = 'crates/larp-hle/src/settings/extra.rs'
 CLEAN_FILE = 'crates/larp-hle/src/settings/file.rs'
 CLEAN_GUARD = 'apps/larp/src/heap_events/view_guard.rs'
-HASHES = {'crates/larp-hle/src/settings/extra.rs':'f8aeca4aa8dc3c953ca56320144e8d0ec40894fa', 'crates/larp-hle/src/settings/file.rs':'a336a48e22887ba53f757bbd94a356ad8012dc70', 'apps/larp/src/heap_events/view_guard.rs':'e955c75deadf9eaeb5d23acb50af8484d30b0df5', WARM_MAIN:'d263b530b8feb95ae9516c6a674c73d1d2699ab7', WARM_RUN:'fa3905053a0b0f6118491012939a765dffc54408', WARM_GPU:'648a981b1c81184896e70952bd532b08239e5429', WARM_HLE:'5216b97b0338f5c2ba9a5014b3214464937e5b9d', PIPELINE_MAKE:'b757cb10c8a188377528b4bab507e8dac051247e', BUILD_RS:'2329f6fe5eb650e9c4d94f325b57097652137529', PERF:'fbecd2c2685cd8ce382a189496bf0eb58ff56a0e', OVERLAY:'98a15af76778d4fe275169199bad4b6db425b97f', SMALL:'0bae023f7658adecf0f539a542fb23bd64377784', HOST:'a543e0c84b7fc81f1d3c91cfc1ada28e458672fd', MIPS:'999ec4634fc3adae75d437a65c11f5c5f9d8119f', CARDZONES:'9221835fc974a6cc8ac1ebfd6af30fdcb128f59c', LOOK:'8a9db65c5bf1afec6dcd70e800f9678b6707d3fa', MENU:'4e41c3f47cf60a2375c5d4d864785367836a66b1', DLSS:'2556fcefa90c47a23ad225e12c02e4dfdced299b', MOUSE:'92a27a16ce657a5d870502d3f154aa87f3a304a2', SETTINGS:'82cbe9fa25e863edb012f98211174a8d671d004d', LIFECYCLE:'32ab5612b497c01bcd547bc60297582a1820dba9'}
+SM_AGILITY = 'apps/larp/src/agility.rs'
+SM_REPLACE = 'crates/larp-gpu/src/shader_replace.rs'
+HASHES = {SM_AGILITY:'9bd96e3c45d179537afddc1903a31683dc93b891', SM_REPLACE:'9ab6fcd8d27711119b5174a5a367905ebd0a40bd', 'crates/larp-hle/src/settings/extra.rs':'f8aeca4aa8dc3c953ca56320144e8d0ec40894fa', 'crates/larp-hle/src/settings/file.rs':'a336a48e22887ba53f757bbd94a356ad8012dc70', 'apps/larp/src/heap_events/view_guard.rs':'e955c75deadf9eaeb5d23acb50af8484d30b0df5', WARM_MAIN:'d263b530b8feb95ae9516c6a674c73d1d2699ab7', WARM_RUN:'fa3905053a0b0f6118491012939a765dffc54408', WARM_GPU:'648a981b1c81184896e70952bd532b08239e5429', WARM_HLE:'5216b97b0338f5c2ba9a5014b3214464937e5b9d', PIPELINE_MAKE:'b757cb10c8a188377528b4bab507e8dac051247e', BUILD_RS:'2329f6fe5eb650e9c4d94f325b57097652137529', PERF:'fbecd2c2685cd8ce382a189496bf0eb58ff56a0e', OVERLAY:'98a15af76778d4fe275169199bad4b6db425b97f', SMALL:'0bae023f7658adecf0f539a542fb23bd64377784', HOST:'a543e0c84b7fc81f1d3c91cfc1ada28e458672fd', MIPS:'999ec4634fc3adae75d437a65c11f5c5f9d8119f', CARDZONES:'9221835fc974a6cc8ac1ebfd6af30fdcb128f59c', LOOK:'8a9db65c5bf1afec6dcd70e800f9678b6707d3fa', MENU:'4e41c3f47cf60a2375c5d4d864785367836a66b1', DLSS:'2556fcefa90c47a23ad225e12c02e4dfdced299b', MOUSE:'92a27a16ce657a5d870502d3f154aa87f3a304a2', SETTINGS:'82cbe9fa25e863edb012f98211174a8d671d004d', LIFECYCLE:'32ab5612b497c01bcd547bc60297582a1820dba9'}
 
 def sha(p): return hashlib.sha256(p.read_bytes()).hexdigest()
 def blob(b): return hashlib.sha1(b'blob '+str(len(b)).encode()+b'\0'+b).hexdigest()
@@ -388,7 +391,7 @@ def perf_cache_stats(s):
             let [made, loaded, making, waiting] = crate::pipeline::host_counts();''')
 
 def recipe_revision():
-    return hashlib.sha256(Path(__file__).read_bytes()+(ROOT/'launcher'/'package.json').read_bytes()+b''.join((ROOT/'setup'/n).read_bytes() for n in ('f10_batch.rs','f10_actions.rs','f10_view.rs','f10_mouse.rs','f10_mouse_window.rs','recall_audit.rs','recall_residency.rs','schedule.rs','shader_build.py','cold_pipeline.py','headless_warm.py','warning_cleanup.py'))).hexdigest()
+    return hashlib.sha256(Path(__file__).read_bytes()+(ROOT/'launcher'/'package.json').read_bytes()+b''.join((ROOT/'setup'/n).read_bytes() for n in ('f10_batch.rs','f10_actions.rs','f10_view.rs','f10_mouse.rs','f10_mouse_window.rs','recall_audit.rs','recall_residency.rs','schedule.rs','shader_build.py','cold_pipeline.py','headless_warm.py','warning_cleanup.py','sm610.py'))).hexdigest()
 
 def install():
     started = time.monotonic()
@@ -429,6 +432,12 @@ def install():
     patched[CLEAN_EXTRA]=warning_cleanup.extra(originals[CLEAN_EXTRA].decode())
     patched[CLEAN_FILE]=warning_cleanup.file(originals[CLEAN_FILE].decode())
     patched[CLEAN_GUARD]=warning_cleanup.view_guard(originals[CLEAN_GUARD].decode())
+    patched[WARM_MAIN]=sm610.main(patched[WARM_MAIN])
+    patched[HOST]=sm610.host(patched[HOST])
+    patched[WARM_GPU]=sm610.pipeline(patched[WARM_GPU])
+    patched[WARM_HLE]+='\npub use larp_gpu::pipeline::void_sm610_probe;\n'
+    patched[SM_AGILITY]=sm610.agility(originals[SM_AGILITY].decode())
+    patched[SM_REPLACE]=sm610.shader_replace(originals[SM_REPLACE].decode())
     changed = 0
     for p,s in patched.items():
         dest=source/p

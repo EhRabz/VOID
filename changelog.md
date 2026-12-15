@@ -1,3 +1,7 @@
+## [3.4.0] — Experimental SM 6.10
+
+- Default SM 6.6, optional SM 6.10 with local Agility 621 and DXC installation, signature/hash checks, capability probe and isolated pipeline cache. Use actual selected adapter and existing triangle-position replacements. Driver updates remain manual. Windows build/runtime testing outstanding.
+
 ## [3.3.7] — Console and clean startup
 
 - Repair Cargo.lock after removing the unused Windows dependency: remove nine unreachable package records and normalize remaining dependency references without upgrading versions. Remove the final two reported unused HLE items (retired control descriptions and menu enum variants); update batch pattern bindings. Explicitly approve the pinned esbuild install script in pnpm. Keep the SM 6.10 compatibility warning.
