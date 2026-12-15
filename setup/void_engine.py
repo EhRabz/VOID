@@ -130,12 +130,12 @@ pub fn void_live_scale(scale: f64) -> bool {
     ask_scale(scale); true
 }
 pub fn void_live_upscaler(which: &str) -> bool {
-    let u = match which { "dlss" => DLSS, "fsr" => FSR, "off" => OWN, _ => return false };
+    let u = match which { "dlss" => DLSS, fsr" => FSR, "dittosr" => DITTO, "off" => OWN, _ => return false };
     if !live() || !wanted() || !ready(u) { return false; }
     ask_upscaler(Some(u)); true
 }
 pub fn void_upscaler() -> Option<&'static str> {
-    match upscaler() { DLSS => Some("dlss"), FSR => Some("fsr"), OWN => Some("off"), _ => None }
+    match upscaler() { DLSS => Some("dlss"), FSR => Some("fsr"), DITTO => Some("dittosr"), OWN => Some("off"), _ => None }
 }
 pub fn void_scale() -> Option<f32> {
     let t = TAKEN.load(Relaxed); if t == NOT_TAKEN { None } else { Some(f32::from_bits(t as u32)) }
@@ -300,8 +300,10 @@ def schedule_line(s):
 def void_perf(s):
     s=swap(s, '            let mut rows = vec![Row { band: Band::Head, spans: head }];', '''            let mut rows = vec![
                 Row { band: Band::Plain, spans: vec![span(0, super::VOID_VERSION, Tone::Rgb([101, 255, 53]))] },
-                line("GPU", super::void_gpu(), Tone::Value),
-                line("CPU", super::void_cpu(), Tone::Value),
+                Row { band: Band::Plain, spans: vec![span(0, "GPU", Tone::Dim)] },
+                Row { band: Band::Plain, spans: vec![span(2, super::void_gpu(), Tone::Value)] },
+                Row { band: Band::Plain, spans: vec![span(0, "CPU", Tone::Dim)] },
+                Row { band: Band::Plain, spans: vec![span(2, super::void_cpu(), Tone::Value)] },
                 line("Resolution", super::void_resolution(), Tone::Value),
                 Row { band: Band::Head, spans: head },
             ];''')

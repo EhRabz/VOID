@@ -14,7 +14,7 @@ const BATCH: &[BatchField] = &[
     BatchField { key: "LARP_DISPLAY_MODE", label: "Display mode", choices: &["borderless", "windowed"], default: 0, switch: false, optional: false, description: "Controls the game window style." },
     BatchField { key: "LARP_FRAME_RATE", label: "FPS cap", choices: &["30", "60", "unlimited"], default: 2, switch: false, optional: false, description: "Limits the requested game frame rate." },
     BatchField { key: "LARP_SKIP_INTRO", label: "Skip intro", choices: &["0", "1"], default: 1, switch: true, optional: false, description: "Skips introductory movies." },
-    BatchField { key: "LARP_UPSCALER", label: "Upscaler", choices: &["dlss", "fsr", "off"], default: 0, switch: false, optional: false, description: "Reconstructs the image from fewer pixels." },
+    BatchField { key: "LARP_UPSCALER", label: "Upscaler", choices: &["dlss", "fsr", "dittosr", "off"], default: 0, switch: false, optional: false, description: "Reconstructs the image from fewer pixels." },
     BatchField { key: "LARP_UPSCALER_SCALE", label: "Upscaler mode", choices: &["quality", "balanced", "performance", "ultra performance"], default: 0, switch: false, optional: false, description: "Changes internal render resolution and GPU load." },
     BatchField { key: "LARP_DLSS_PRESET", label: "DLSS preset", choices: &["J", "K", "L", "M"], default: 2, switch: false, optional: false, description: "Selects the reconstruction model, independently of render scale." },
     BatchField { key: "LARP_FG_BACKEND", label: "Frame generation backend", choices: &["streamline"], default: 0, switch: false, optional: false, description: "Selects the DLSS frame-generation integration, not the multiplier." },
@@ -34,8 +34,7 @@ const BATCH: &[BatchField] = &[
     BatchField { key: "LARP_FRAME_GENERATION", label: "Frame generation multiplier", choices: &["off", "2x", "3x", "4x", "5x", "6x"], default: 1, switch: false, optional: false, description: "Requested total frames per native frame; hardware may limit this." },
 ];
 fn batch_path() -> Option<std::path::PathBuf> {
-    let data = std::path::PathBuf::from(std::env::var_os("LARP_DATA_DIR")?);
-    Some(data.parent()?.join("launcher").join("launch.ini"))
+    std::env::var_os("VOID_LAUNCH_INI").map(std::path::PathBuf::from)
 }
 fn batch_scale(v:&str)->Option<f64> { Some(match v {"quality"=>2.0/3.0,"balanced"=>0.58,"performance"=>0.5,"ultra performance"=>1.0/3.0,"native"=>1.0,"ultra quality"=>0.77,_=>return None}) }
 fn batch_scale_name(v:f32)->Option<&'static str> { ["quality","balanced","performance","ultra performance","native","ultra quality"].into_iter().find(|n|batch_scale(n).is_some_and(|r|(v-r as f32).abs()<0.001)) }
@@ -55,9 +54,10 @@ fn batch_running(i: usize) -> String {
     if f.optional { return if std::env::var_os(f.key).is_some_and(|v| !v.is_empty()) { "1" } else { "0" }.to_owned(); }
     std::env::var(f.key).unwrap_or_else(|_| f.choices[f.default].to_owned())
 }
+fn batch_locked()->bool { std::env::var("VOID_SETTINGS_LOCKED").as_deref()==Ok("1") }
 fn batch_read() -> std::collections::BTreeMap<String, String> {
     let mut map: std::collections::BTreeMap<String, String> = BATCH.iter().enumerate().map(|(i,f)| (f.key.to_owned(), if i==21||i==22 {std::env::var(f.key).unwrap_or_else(|_|f.choices[f.default].to_owned())}else{batch_running(i)})).collect();
-    if std::env::var_os("VOID_FORGE_PROFILE").is_some(){map.insert("LARP_FRAME_GENERATOR".into(),"off".into());map.insert("LARP_FRAME_GENERATION".into(),"off".into());map.insert("LARP_MFG_UNLOCKER".into(),"0".into());map.insert("LARP_FG_CAMERA".into(),"0".into());return map;}
+    if batch_locked(){return map;}
     if let Some(raw) = batch_path().and_then(|p| std::fs::read_to_string(p).ok()) {
         for line in raw.lines() {
             if let Some((k,v))=line.split_once('=') { if map.contains_key(k) && !v.is_empty() { map.insert(k.to_owned(), v.to_owned()); } }
@@ -76,7 +76,7 @@ fn batch_value(i:usize,map:&std::collections::BTreeMap<String,String>)->String {
 }
 fn batch_name(i:usize,v:&str)->String {
     if BATCH[i].switch {return if v=="1" {"On"}else{"Off"}.to_owned();}
-    match v {"series-s"=>"Series S".into(),"series-x"=>"Series X".into(),"dlss"=>"DLSS".into(),"fsr"=>"FSR".into(),"streamline"=>"Streamline".into(),"mvfg"=>"MVFG".into(),"ditto"=>"DittoSR".into(),"off"=>"Off".into(),_=>v.to_owned()}
+    match v {"series-s"=>"Series S".into(),"series-x"=>"Series X".into(),"dlss"=>"DLSS".into(),"fsr"=>"FSR".into(),"streamline"=>"Streamline".into(),"mvfg"=>"MVFG".into(),"ditto"|"dittosr"=>"DittoSR".into(),"off"=>"Off".into(),_=>v.to_owned()}
 }
 fn batch_label(i:usize,v:&str,map:&std::collections::BTreeMap<String,String>,details:bool)->String {
     let base=batch_name(i,v);
@@ -95,21 +95,24 @@ fn batch_write(s:&mut State,map:&std::collections::BTreeMap<String,String>)->boo
         let parent=p.parent().ok_or_else(||std::io::Error::other("No settings directory"))?;
         std::fs::create_dir_all(parent)?;
         let tmp=p.with_extension("void-menu-tmp");
-        let text:String=map.iter().map(|(k,v)|format!("{k}={v}\n")).collect();
+        let mut all=std::collections::BTreeMap::<String,String>::new();
+        if let Ok(raw)=std::fs::read_to_string(&p){for line in raw.lines(){if let Some((k,v))=line.split_once('='){all.insert(k.to_owned(),v.to_owned());}}}
+        all.extend(map.iter().map(|(k,v)|(k.clone(),v.clone())));
+        let text:String=all.iter().map(|(k,v)|format!("{k}={v}\n")).collect();
         std::fs::write(&tmp,text)?;std::fs::rename(&tmp,&p)?;Ok(())
     })();
     match result {Ok(())=>{s.menu.note=Some("Saved. Restart from the VOID launcher to apply.".into());true},Err(e)=>{s.menu.note=Some(format!("Settings could not be saved: {e}"));false}}
 }
 fn batch_set(s:&mut State,i:usize,to:usize) {
-    if std::env::var_os("VOID_FORGE_PROFILE").is_some(){s.menu.note=Some("Forge capture: settings locked for a consistent benchmark.".into());return;}
+    if batch_locked(){s.menu.note=Some("Forge capture: settings locked for a consistent benchmark.".into());return;}
     let mut map=batch_read();let choices=batch_choices(i,&map);
     if let Some(v)=choices.get(to){
-        if BATCH[i].key=="LARP_MFG_UNLOCKER" && v=="1" && !batch_path().and_then(|p|p.parent()?.parent().map(|r|r.join("mfg").join("MFGUnlocker.dll"))).is_some_and(|p|p.is_file()) {s.menu.note=Some("Install MFG Unlocker in the VOID launcher first.".into());return;}
+        if BATCH[i].key=="LARP_MFG_UNLOCKER" && v=="1" && std::env::var("VOID_MFG_INSTALLED").as_deref()!=Ok("1") {s.menu.note=Some("Install MFG Unlocker in the VOID launcher first.".into());return;}
         if i==22&&v!="off"&&map.get("LARP_FRAME_GENERATOR").is_some_and(|v|v=="off"){s.menu.note=Some("Choose a frame generator before setting a multiplier.".into());return;}
         map.insert(BATCH[i].key.to_owned(),v.clone());if i==21&&v=="off"{map.insert("LARP_FRAME_GENERATION".into(),"off".into());}if batch_write(s,&map)&&batch_apply(i,v){s.menu.note=Some("Saved. Live change requested; applies at a safe render boundary.".into());}}
 }
 fn batch_reset(s:&mut State,items:&[Item]) {
-    if std::env::var_os("VOID_FORGE_PROFILE").is_some(){s.menu.note=Some("Forge capture: settings locked for a consistent benchmark.".into());return;}
+    if batch_locked(){s.menu.note=Some("Forge capture: settings locked for a consistent benchmark.".into());return;}
     let mut map=batch_read();for item in items {let Item::Batch(i)=*item;let f=&BATCH[i];map.insert(f.key.to_owned(),f.choices[f.default].into());}
     if map.get("LARP_FRAME_GENERATOR").is_some_and(|v|v=="off"){map.insert("LARP_FRAME_GENERATION".into(),"off".into());}
     if batch_write(s,&map) {

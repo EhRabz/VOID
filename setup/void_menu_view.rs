@@ -22,7 +22,7 @@ fn view(s:&State)->View {
         notes.push("FSR/DittoSR: up to 2x; MVFG: up to 6x; DLSS depends on GPU and unlocker support.".to_owned());
         if larp_gpu::dlssfg::generated_each()==0 {notes.push("No generated frames active right now.".to_owned());}
     }
-    if i==20 {notes.push("Install via launcher Settings > Graphics. Restart to apply. RTX 20/30: possible DLSS conflict.".to_owned());}
+    if i==20 {notes.push(format!("Unlocker installed: {}. Startup request: {}. Restart to change; actual DLSS FG availability depends on the runtime and GPU.",if std::env::var("VOID_MFG_INSTALLED").as_deref()==Ok("1"){"Yes"}else{"No"},batch_name(i,&batch_running(i))));}
     if i==7 {notes.push("Model hints depend on the installed DLSS model. Preset L remains the baseline.".to_owned());}
     if i==22 && map.get("LARP_FRAME_GENERATOR").is_some_and(|v|v=="off"){notes.push("Choose a frame generator first.".to_owned());}else if choices.len()==1 {notes.push("Fixed launch-script value.".to_owned());}
     View {chinese:false,title:"VOID  /  SETTINGS".into(),tabs:tabs.iter().map(|t|t.name.to_uppercase()).collect(),tab,lines,picked,
