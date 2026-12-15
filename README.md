@@ -1,7 +1,7 @@
-<!-- VOID 3.4.0 distribution: native updater, no Python required for installation. -->
+<!-- VOID 3.5.0 distribution: native updater, no Python required for installation. -->
 <div align="center">
 
-<img src="launcher/public/void-3.4.0.png" alt="VOID" width="340">
+<img src="launcher/public/void-3.5.0.png" alt="VOID" width="340">
 
 # VOID
 
@@ -9,7 +9,7 @@
 
 · Developed by [EhRabz](https://github.com/EhRabz)
 
-![Version](https://img.shields.io/badge/version-3.4.0-white?style=flat-square)
+![Version](https://img.shields.io/badge/version-3.5.0-white?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-555555?style=flat-square)
 ![Status](https://img.shields.io/badge/status-experimental-orange?style=flat-square)
 ![License](https://img.shields.io/badge/license-GPL--3.0-555555?style=flat-square)
@@ -30,7 +30,7 @@ VOID is under active development. Experimental features are evaluated against th
 
 - **Native Windows launcher** — Rust and Tauri, with six visual themes, automatic settings persistence and first-run setup.
 - **Series X / Series S profiles** — select the console profile, resolution, display mode and frame-rate cap.
-- **Upscaling and frame generation** — DLSS, FSR and supported frame-generation backends, depending on hardware and installed runtimes.
+- **Upscaling and frame generation** — DLSS, FSR, DittoSR and supported frame-generation backends, depending on hardware and installed runtimes.
 - **F10 in-game menu** — adjust supported live upscaling and frame-generation settings without restarting.
 - **Performance controls** — recording workers, GPU detiling, heap preparation and optional engine settings.
 - **Forge** — shader experimentation, native benchmarking, GPU timing captures and session analysis.
@@ -102,7 +102,7 @@ Forge is VOID's profiling and shader optimization environment. It is designed to
 - NVIDIA GPU temperature, graphics/memory clock, power and utilization monitoring when supported.
 - Session reports and CSV exports.
 
-Capture modes temporarily apply controlled benchmark settings, including disabling frame generation. GPU timestamp profiling introduces overhead, so traced runs should not be directly compared with native runs.
+Native benchmark is the default Forge mode and respects saved graphics and performance settings, while excluding external mods. Controlled timing, Recall and Scheduling captures disclose temporary overrides before launch, including eight subrender workers and disabled frame generation, MFG Unlocker and projection fallback. Scheduling also controls Reflex sleep and scheduling policies. Saved settings are preserved. Session logs record requested settings and explicit effective engine environment changes. GPU timestamp profiling introduces overhead, so traced runs should not be directly compared with native runs.
 
 ## Recall
 
@@ -129,9 +129,9 @@ The scheduling subsystem investigates how CPU-recorded work reaches the GPU, inc
 | Scheduling GPU trace (light) | Captures GPU timing and submission-gap information |
 | Scheduling Reflex sleep off | Tests disabling the pre-tick Reflex sleep while retaining its initialization and markers |
 
-### Current version: 3.4.0
+### Current version: 3.5.0
 
-Version 3.4.0 introduces experimental SM 6.10 with optional local Microsoft SDK/compiler installation and a selected-device compatibility check. SM 6.6 remains the default. The previous version adds toggleable console auto-scroll, Copy All for the complete current console history, and removes automatic legacy shader cache migration. It defaults to full precompile and retains optional demand-first startup, adaptive compilation workers, headless Warm Cache and Clear Cache, F9 system information, native updates and Forge diagnostics. Windows validation remains ongoing.
+Version 3.5.0 adds DittoSR 0.7.1 as a built-in upscaler with automatic dependency installation and verification on launch. Forge Native now respects saved graphics and performance settings, including Reflex pre-tick sleep. Controlled captures disclose their temporary overrides. Full precompile remains the default, with optional demand-first startup, adaptive shader workers, Warm Cache and Clear Cache. Experimental SM 6.10 remains available; SM 6.6 is the default. Windows validation of the new DittoSR integration is pending.
 
 Eight-worker async compute remains disabled because the title's original context-tracking capacity is insufficient. Full command-list consolidation and dependency-aware GPU parallelization are still development goals, not completed features.
 
@@ -153,7 +153,7 @@ For the complete version history, including internal changes, testing results an
 
 - **VOID:** [EhRabz](https://github.com/EhRabz).
 - **Launcher:** Rust, Tauri, TypeScript and Vite.
-- **Third-party technologies:** NVIDIA DLSS/Streamline, AMD FidelityFX, Microsoft Direct3D 12 and SDL, where applicable.
+- **Third-party technologies:** NVIDIA DLSS/Streamline, AMD FidelityFX, [DittoSR by Vancete](https://github.com/Vancete/DittoSR), Microsoft Direct3D 12 and SDL, where applicable.
 
 The repository includes the [GNU GPL v3 license](LICENSE). Third-party components remain subject to their respective licenses and notices. VOID is an independent project and is not affiliated with or endorsed by the game publisher, Microsoft, NVIDIA or AMD.
 
@@ -204,3 +204,9 @@ Console auto-scroll is enabled by default and can be switched off while reading 
 ### Experimental Shader Model 6.10 (3.4.0)
 
 Settings → Graphics → Shader model: choose SM 6.10 to install and check automatically, or use Install / Check to retry (Play also checks). VOID downloads Microsoft's Agility SDK 1.621.0 and DXC 1.10.2611 into its own LocalAppData directory; existing SDK 620 remains untouched. It verifies the SDK DLL's Microsoft Authenticode signature, the DXC archive's pinned SHA-256, a real compiler probe, selected adapter shader-model support and usable existing SM 6.10 replacements. Experimental pipeline cache is separate. No driver is installed automatically. See [Microsoft's hardware/driver table](https://devblogs.microsoft.com/directx/agility-sdk-1-621-retail-and-shader-model-6-10/). This first implementation uses the existing triangle-position shader variants, not new LinAlg/shared-memory/PSDB rewrites. Windows testing is required.
+
+### DittoSR upscaling (3.5.0)
+
+Select **Settings → Graphics → Upscaler → DittoSR**, then press Play (or start a Forge capture). VOID automatically obtains the pinned [official DittoSR 0.7.1 release](https://github.com/Vancete/DittoSR/releases/tag/v0.7.1) on first use, verifies the archive size and SHA-256 and checks the x64 DLL. The runtime is isolated under `%LOCALAPPDATA%\\VOID\\bin\\dittosr-0.7.1`; the verified archive is cached under `tools`. Subsequent launches reuse the verified package and repair a mismatched runtime DLL. No external installer is executed, and no game files are changed. An internet connection is required if the verified archive is missing. Installation errors cancel launch rather than silently proceeding with missing dependencies.
+
+DittoSR upscaling is separate from the frame generator selector. For native FPS comparisons, disable frame generation and use the same resolution, upscaling mode, save and route as the DLSS or FSR baseline. Performance and visual-quality gains are not yet established; Windows runtime validation is pending.
