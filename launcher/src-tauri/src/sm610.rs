@@ -13,7 +13,7 @@ fn quiet(c:&mut Command)->&mut Command{
 }
 fn progress(app:&AppHandle,msg:&str){let _=app.emit("void-launch-progress",msg);let _=app.emit("void-log",format!("[VOID] {msg}"));}
 fn download(url:&str)->Reply<Vec<u8>>{
- let client=reqwest::blocking::Client::builder().user_agent("VOID-SM610/3.5.0").timeout(Duration::from_secs(180)).build().map_err(err)?;
+ let client=reqwest::blocking::Client::builder().user_agent("VOID-SM610/3.5.1").timeout(Duration::from_secs(180)).build().map_err(err)?;
  let mut res=client.get(url).send().map_err(err)?.error_for_status().map_err(err)?;
  let mut bytes=Vec::new();(&mut res).take(MAX+1).read_to_end(&mut bytes).map_err(err)?;
  if bytes.is_empty()||bytes.len() as u64>MAX{return Err("SDK/compiler download exceeds size limit or is empty".into())}

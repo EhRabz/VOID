@@ -1,3 +1,12 @@
+## [3.5.1] — In-game settings and diagnostics
+
+- F9 hardware names now use separate rows from CPU/GPU labels to avoid overlap.
+- F10 exposes DittoSR and uses the existing live upscaling API when supported. DittoSR runtime is prepared before normal gameplay regardless of selected upscaler.
+- F10 reads the actual launcher settings path instead of deriving it from the relocated save directory; preserves settings outside the in-game menu.
+- Forge Native no longer locks F10 or forces its displayed frame generation/MFG settings off. Controlled experiments retain their locks.
+- MFG Unlocker uses launcher installation status; changes are persisted for next launch, not hot-loaded. Actual FG support remains hardware/runtime dependent.
+- Windows runtime validation pending.
+
 ## [3.5.0] — DittoSR integration
 
 - Adds DittoSR as a built-in selectable upscaler. Automatically downloads the pinned official 0.7.1 package when selected at launch, verifies SHA-256 and installs an isolated x64 runtime. No game files modified.

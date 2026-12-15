@@ -29,7 +29,7 @@ pub(super) fn prepare(root:&Path,app:&AppHandle)->Reply<PathBuf>{
  let ini=super::updater::checked(root,"bin/dittosr-0.7.1/dittosr.ini")?;
  let bytes=match fs::read(&archive){Ok(b) if verified(&b)=>b,_=>{
   progress(app,"Downloading DittoSR 0.7.1…");
-  let mut response=reqwest::blocking::Client::builder().user_agent("VOID/3.5.0").timeout(Duration::from_secs(120)).build().map_err(err)?.get(URL).send().map_err(err)?.error_for_status().map_err(err)?;
+  let mut response=reqwest::blocking::Client::builder().user_agent("VOID/3.5.1").timeout(Duration::from_secs(120)).build().map_err(err)?.get(URL).send().map_err(err)?.error_for_status().map_err(err)?;
   let mut b=Vec::new();(&mut response).take(SIZE as u64+1).read_to_end(&mut b).map_err(err)?;
   if !verified(&b){return Err("DittoSR package size or SHA-256 mismatch; launch cancelled.".into())}
   publish(&archive,&b)?;b

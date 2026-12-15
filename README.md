@@ -1,7 +1,7 @@
-<!-- VOID 3.5.0 distribution: native updater, no Python required for installation. -->
+<!-- VOID 3.5.1 distribution: native updater, no Python required for installation. -->
 <div align="center">
 
-<img src="launcher/public/void-3.5.0.png" alt="VOID" width="340">
+<img src="launcher/public/void-3.5.1.png" alt="VOID" width="340">
 
 # VOID
 
@@ -9,7 +9,7 @@
 
 · Developed by [EhRabz](https://github.com/EhRabz)
 
-![Version](https://img.shields.io/badge/version-3.5.0-white?style=flat-square)
+![Version](https://img.shields.io/badge/version-3.5.1-white?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-555555?style=flat-square)
 ![Status](https://img.shields.io/badge/status-experimental-orange?style=flat-square)
 ![License](https://img.shields.io/badge/license-GPL--3.0-555555?style=flat-square)
@@ -129,9 +129,9 @@ The scheduling subsystem investigates how CPU-recorded work reaches the GPU, inc
 | Scheduling GPU trace (light) | Captures GPU timing and submission-gap information |
 | Scheduling Reflex sleep off | Tests disabling the pre-tick Reflex sleep while retaining its initialization and markers |
 
-### Current version: 3.5.0
+### Current version: 3.5.1
 
-Version 3.5.0 adds DittoSR 0.7.1 as a built-in upscaler with automatic dependency installation and verification on launch. Forge Native now respects saved graphics and performance settings, including Reflex pre-tick sleep. Controlled captures disclose their temporary overrides. Full precompile remains the default, with optional demand-first startup, adaptive shader workers, Warm Cache and Clear Cache. Experimental SM 6.10 remains available; SM 6.6 is the default. Windows validation of the new DittoSR integration is pending.
+Version 3.5.1 fixes F9 hardware label overlap and F10 settings synchronization, exposes DittoSR in F10, and prepares its runtime before gameplay for supported live switching. MFG Unlocker changes require restart; controlled Forge captures remain locked. Version 3.5.0 adds DittoSR 0.7.1 as a built-in upscaler with automatic dependency installation and verification on launch. Forge Native now respects saved graphics and performance settings, including Reflex pre-tick sleep. Controlled captures disclose their temporary overrides. Full precompile remains the default, with optional demand-first startup, adaptive shader workers, Warm Cache and Clear Cache. Experimental SM 6.10 remains available; SM 6.6 is the default. Windows validation of the new DittoSR integration is pending.
 
 Eight-worker async compute remains disabled because the title's original context-tracking capacity is insufficient. Full command-list consolidation and dependency-aware GPU parallelization are still development goals, not completed features.
 
@@ -207,6 +207,6 @@ Settings → Graphics → Shader model: choose SM 6.10 to install and check auto
 
 ### DittoSR upscaling (3.5.0)
 
-Select **Settings → Graphics → Upscaler → DittoSR**, then press Play (or start a Forge capture). VOID automatically obtains the pinned [official DittoSR 0.7.1 release](https://github.com/Vancete/DittoSR/releases/tag/v0.7.1) on first use, verifies the archive size and SHA-256 and checks the x64 DLL. The runtime is isolated under `%LOCALAPPDATA%\\VOID\\bin\\dittosr-0.7.1`; the verified archive is cached under `tools`. Subsequent launches reuse the verified package and repair a mismatched runtime DLL. No external installer is executed, and no game files are changed. An internet connection is required if the verified archive is missing. Installation errors cancel launch rather than silently proceeding with missing dependencies.
+Select **Settings → Graphics → Upscaler → DittoSR**, then press Play (or start a Forge capture). VOID automatically obtains the pinned [official DittoSR 0.7.1 release](https://github.com/Vancete/DittoSR/releases/tag/v0.7.1) before the first gameplay launch, verifies the archive size and SHA-256 and checks the x64 DLL. The runtime is isolated under `%LOCALAPPDATA%\\VOID\\bin\\dittosr-0.7.1`; the verified archive is cached under `tools`. Subsequent launches reuse the verified package and repair a mismatched runtime DLL. No external installer is executed, and no game files are changed. An internet connection is required if the verified archive is missing. Installation errors cancel launch rather than silently proceeding with missing dependencies.
 
 DittoSR upscaling is separate from the frame generator selector. For native FPS comparisons, disable frame generation and use the same resolution, upscaling mode, save and route as the DLSS or FSR baseline. Performance and visual-quality gains are not yet established; Windows runtime validation is pending.
