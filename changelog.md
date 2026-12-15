@@ -1,3 +1,11 @@
+## [3.5.8] — Accurate F9 GPU identity
+
+- Snapshot physical DXGI adapter names and LUIDs before NVAPI, MFG Unlocker and other optional mod hooks load.
+- Match the active D3D12 device's LUID against the snapshot so F9 shows the real rendering GPU, including multi-GPU systems.
+- Report an unknown GPU rather than a potentially spoofed name when no match exists.
+- Record pre-mod GPU names and LUIDs in the session log. No changes to adapter selection or frame generation.
+- Windows build and MFG-enabled gameplay validation pending.
+
 ## [3.5.7] — Discord Rich Presence
 
 - Native local Discord IPC integration using the VOID application ID.

@@ -441,7 +441,7 @@ def void_perf(s):
                 line("Resolution", super::void_resolution(), Tone::Value),
                 Row { band: Band::Head, spans: head },
             ];''')
-    return s + "\nstatic VOID_OUTPUT: AtomicU64 = AtomicU64::new(0);\n\npub(super) fn void_output(w: u32, h: u32) {\n    VOID_OUTPUT.store((u64::from(w) << 32) | u64::from(h), Ordering::Relaxed);\n}\n\npub(super) fn void_resolution() -> String {\n    let size = VOID_OUTPUT.load(Ordering::Relaxed);\n    if size == 0 { return \"Pending\".into(); }\n    format!(\"{} x {}\", size >> 32, size as u32)\n}\n\npub(super) fn void_cpu() -> &'static str {\n    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();\n    NAME.get_or_init(|| {\n        #[cfg(target_arch = \"x86_64\")]\n        {\n            use std::arch::x86_64::__cpuid;\n            if __cpuid(0x80000000).eax >= 0x80000004 {\n                let mut bytes = Vec::with_capacity(48);\n                for leaf in 0x80000002..=0x80000004 {\n                    let r = __cpuid(leaf);\n                    for v in [r.eax, r.ebx, r.ecx, r.edx] {\n                        bytes.extend_from_slice(&v.to_le_bytes());\n                    }\n                }\n                let name = String::from_utf8_lossy(&bytes);\n                let name = name.trim_matches('\\0').trim();\n                if !name.is_empty() { return name.to_owned(); }\n            }\n        }\n        \"Unknown CPU\".into()\n    })\n}\n\npub(super) fn void_gpu() -> &'static str {\n    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();\n    if let Some(name) = NAME.get() { return name; }\n    if let Some(name) = crate::host::host_if_initialized().and_then(|host| host.void_adapter_name()) {\n        return NAME.get_or_init(|| name);\n    }\n    \"Unknown GPU\"\n}\n\npub(super) const VOID_VERSION: &str = concat!(\"VOID V\", env!(\"VOID_RELEASE_VERSION\"));\n"
+    return s + "\nstatic VOID_OUTPUT: AtomicU64 = AtomicU64::new(0);\n\npub(super) fn void_output(w: u32, h: u32) {\n    VOID_OUTPUT.store((u64::from(w) << 32) | u64::from(h), Ordering::Relaxed);\n}\n\npub(super) fn void_resolution() -> String {\n    let size = VOID_OUTPUT.load(Ordering::Relaxed);\n    if size == 0 { return \"Pending\".into(); }\n    format!(\"{} x {}\", size >> 32, size as u32)\n}\n\npub(super) fn void_cpu() -> &'static str {\n    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();\n    NAME.get_or_init(|| {\n        #[cfg(target_arch = \"x86_64\")]\n        {\n            use std::arch::x86_64::__cpuid;\n            if __cpuid(0x80000000).eax >= 0x80000004 {\n                let mut bytes = Vec::with_capacity(48);\n                for leaf in 0x80000002..=0x80000004 {\n                    let r = __cpuid(leaf);\n                    for v in [r.eax, r.ebx, r.ecx, r.edx] {\n                        bytes.extend_from_slice(&v.to_le_bytes());\n                    }\n                }\n                let name = String::from_utf8_lossy(&bytes);\n                let name = name.trim_matches('\\0').trim();\n                if !name.is_empty() { return name.to_owned(); }\n            }\n        }\n        \"Unknown CPU\".into()\n    })\n}\n\npub(super) fn void_gpu() -> &'static str {\n    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();\n    if let Some(name) = NAME.get() { return name; }\n    if let Some(name) = crate::host::host_if_initialized().and_then(|host| host.void_adapter_name()) {\n        return NAME.get_or_init(|| name);\n    }\n    \"Unknown GPU (no pre-mod match)\"\n}\n\npub(super) const VOID_VERSION: &str = concat!(\"VOID V\", env!(\"VOID_RELEASE_VERSION\"));\n"
 
 def void_overlay(s):
     return swap(s, '        let texel = texel(format)?;\n        let buffers:', '        super::perf::void_output(width, height);\n        let texel = texel(format)?;\n        let buffers:')
@@ -451,13 +451,46 @@ def void_small(s):
     return swap(s, '        (format!("{:.0}", s.fps), 600, O_WHITE),', '        (super::super::perf::VOID_VERSION.into(), 600, [101, 255, 53]),\n        (format!("{:.0}", s.fps), 600, O_WHITE),')
 
 def void_host(s):
-    return swap(s, '    pub(crate) fn adapter_memory(&self) -> u64 {', '''    pub(crate) fn void_adapter_name(&self) -> Option<String> {
-        let desc = unsafe { self.adapter.as_ref()?.GetDesc1() }.ok()?;
-        let end = desc.Description.iter().position(|&c| c == 0).unwrap_or(desc.Description.len());
-        Some(String::from_utf16_lossy(&desc.Description[..end]))
+    s=swap(s, '    pub(crate) fn adapter_memory(&self) -> u64 {', '''    pub(crate) fn void_adapter_name(&self) -> Option<String> {
+        // Match the real rendering device to the pre-mod snapshot, not a
+        // post-hook description or the first GPU in the machine.
+        let luid = unsafe { self.device.GetAdapterLuid() };
+        let adapters = VOID_PHYSICAL_ADAPTERS.get()?;
+        adapters.iter().find(|a| a.0 == luid.HighPart && a.1 == luid.LowPart)
+            .map(|a| a.2.clone())
     }
 
     pub(crate) fn adapter_memory(&self) -> u64 {''')
+    return s + '''
+// Immutable physical adapter descriptions, collected before any optional mods
+// or NVAPI queries. No device creation, GPU selection or MFG policy changes.
+static VOID_PHYSICAL_ADAPTERS: OnceLock<Vec<(i32, u32, String)>> = OnceLock::new();
+
+pub(crate) fn void_capture_physical_adapters() {
+    VOID_PHYSICAL_ADAPTERS.get_or_init(|| {
+        let mut adapters = Vec::new();
+        // Enumerate all adapters, not just the high-performance preference.
+        // SAFETY: DXGI factory and adapter queries return owned COM objects.
+        unsafe {
+            if let Ok(factory) = CreateDXGIFactory2::<IDXGIFactory4>(DXGI_CREATE_FACTORY_FLAGS(0)) {
+                let mut index = 0u32;
+                while let Ok(adapter) = factory.EnumAdapters1(index) {
+                    index += 1;
+                    let Ok(desc) = adapter.GetDesc1() else { continue };
+                    if desc.Flags & (DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32) != 0 { continue; }
+                    let end = desc.Description.iter().position(|&c| c == 0).unwrap_or(desc.Description.len());
+                    let name = String::from_utf16_lossy(&desc.Description[..end]).trim().to_owned();
+                    if name.is_empty() { continue; }
+                    let luid = desc.AdapterLuid;
+                    tracing::info!(gpu = %name, luid_high = luid.HighPart, luid_low = luid.LowPart, "VOID pre-mod GPU snapshot");
+                    adapters.push((luid.HighPart, luid.LowPart, name));
+                }
+            }
+        }
+        adapters
+    });
+}
+'''
 
 def clean_classic(s):
     # These rendering-only helpers were made unreachable by menu_only in prior releases.
@@ -581,6 +614,12 @@ def install():
     patched[CLEAN_FILE]=warning_cleanup.file(originals[CLEAN_FILE].decode())
     patched[CLEAN_GUARD]=warning_cleanup.view_guard(originals[CLEAN_GUARD].decode())
     patched[WARM_MAIN]=sm610.main(patched[WARM_MAIN])
+    # Capture physical adapter names after the host-name guard but before
+    # menu_choices (NVAPI can load proxies), mods::load_all or Streamline.
+    patched[WARM_MAIN]=swap(patched[WARM_MAIN], '            let host = execute.then(host_name::apply);', '''            let host = execute.then(host_name::apply);
+            if execute { larp_hle::void_capture_physical_adapters(); }''')
+    patched[WARM_GPU]+='\npub fn void_capture_physical_adapters() { crate::host::void_capture_physical_adapters(); }\n'
+    patched[WARM_HLE]+='\npub use larp_gpu::pipeline::void_capture_physical_adapters;\n'
     patched[HOST]=sm610.host(patched[HOST])
     patched[WARM_GPU]=sm610.pipeline(patched[WARM_GPU])
     patched[WARM_HLE]+='\npub use larp_gpu::pipeline::void_sm610_probe;\n'
