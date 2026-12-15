@@ -42,6 +42,8 @@ pub(crate) fn void_probe_sm610() -> Result<String, String> {
     if result.is_err() || model.HighestShaderModel.0 < 0x6A {
         let hint=if desc.as_ref().is_some_and(|d|d.VendorId==0x10de) && name.to_ascii_uppercase().contains("RTX") {
             "RTX hardware is listed for this feature; install a compatible NVIDIA driver (Microsoft links the developer driver), then retry."
+        } else if desc.as_ref().is_some_and(|d|d.VendorId==0x10de) && name.to_ascii_uppercase().contains("GTX") {
+            "This GeForce GTX is not in the published supported hardware list for the SM 6.10 triangle-position path. Use SM 6.6."
         } else {
             "Update to a vendor driver supporting SM 6.10. If the GPU is not listed in Microsoft's feature support table, use SM 6.6."
         };
