@@ -1,5 +1,7 @@
 ## [3.3.6] — Shader and compiler optimization
 
+- Fix potential launcher hangs during large legacy cache migrations or runtime cache deletion by moving launch/cache work to a blocking worker and displaying migration progress.
+
 - Default cold startup to bounded demand-first pipeline scheduling instead of waiting for the entire speculative queue.
 - Preserve required pipeline waits; retain full preload as an explicit mode.
 - Graduated RAM/commit-aware compiler limits, conservative automatic worker ceilings and parked workers that resume as memory permits.

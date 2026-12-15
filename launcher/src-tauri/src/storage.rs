@@ -17,7 +17,8 @@ fn reparse(m:&fs::Metadata)->bool{
     false
 }
 // Copy only missing files; never follow links or replace newer local data.
-fn copy_missing(src:&Path,dst:&Path)->Reply<()>{
+fn copy_missing(src:&Path,dst:&Path)->Reply<()>{copy_missing_with_progress(src,dst,&mut |_|{})}
+fn copy_missing_with_progress(src:&Path,dst:&Path,progress:&mut impl FnMut(u64))->Reply<()>{
     let m=match fs::symlink_metadata(src){Ok(m)=>m,Err(e) if e.kind()==std::io::ErrorKind::NotFound=>return Ok(()),Err(e)=>return Err(err(e))};
     if reparse(&m){return Ok(())}
     match fs::symlink_metadata(dst){
@@ -29,14 +30,14 @@ fn copy_missing(src:&Path,dst:&Path)->Reply<()>{
     }
     if m.is_dir(){
         fs::create_dir_all(dst).map_err(err)?;
-        for entry in fs::read_dir(src).map_err(err)?{let entry=entry.map_err(err)?;copy_missing(&entry.path(),&dst.join(entry.file_name()))?;}
+        for entry in fs::read_dir(src).map_err(err)?{let entry=entry.map_err(err)?;copy_missing_with_progress(&entry.path(),&dst.join(entry.file_name()),progress)?;}
     }else if m.is_file(){
         let parent=dst.parent().ok_or("Missing migration parent")?;
         fs::create_dir_all(parent).map_err(err)?;
         let mut temp=tempfile::NamedTempFile::new_in(parent).map_err(err)?;
-        std::io::copy(&mut fs::File::open(src).map_err(err)?,&mut temp).map_err(err)?;
+        let bytes=std::io::copy(&mut fs::File::open(src).map_err(err)?,&mut temp).map_err(err)?;
         temp.flush().map_err(err)?;
-        match temp.persist_noclobber(dst){Ok(_)=>{},Err(e) if e.error.kind()==std::io::ErrorKind::AlreadyExists=>{},Err(e)=>return Err(err(e))}
+        match temp.persist_noclobber(dst){Ok(_)=>progress(bytes),Err(e) if e.error.kind()==std::io::ErrorKind::AlreadyExists=>{},Err(e)=>return Err(err(e))}
     }
     Ok(())
 }
@@ -56,14 +57,21 @@ pub(super) fn migrate(old:&Path,new:&Path)->Reply<()>{
 }
 // Keep both cache generations. The upstream translator keys entries by
 // source, settings and GPU capabilities; D3D12 validates driver pipeline blobs.
-pub(super) fn migrate_shader_cache(root:&Path)->Reply<()>{
+pub(super) fn migrate_shader_cache(root:&Path,mut report:impl FnMut(u64,u64))->Reply<()>{
     let marker=root.join(".legacy-cache-imported-v1");
     if marker.exists(){return Ok(())}
     let local=std::env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA is missing")?;
     let old=PathBuf::from(local).join("larp").join("cache");
     if !old.is_dir(){return Ok(())}
     let dest=root.join("cache");
-    copy_missing(&old,&dest)?;
+    let mut files=0u64;let mut bytes=0u64;let mut last=std::time::Instant::now();
+    copy_missing_with_progress(&old,&dest,&mut |n|{
+        files+=1;bytes=bytes.saturating_add(n);
+        if last.elapsed()>=std::time::Duration::from_secs(1){
+            report(files,bytes);last=std::time::Instant::now();
+        }
+    })?;
+    report(files,bytes);
     fs::write(marker,b"Copied missing legacy cache files; compatibility verified by engine; originals retained.").map_err(err)
 }
 pub(super) fn clear_runtime_cache(root:&Path)->Reply<()>{

@@ -16,7 +16,7 @@ const OPTIONAL: &[(&str,&str)] = &[("LARP_FG_CAMERA","projection"),("LARP_DESCRI
 #[serde(rename_all="camelCase")]
 struct Config { game: String, profile: String, values: BTreeMap<String,String>, optional: BTreeMap<String,bool>, theme: String, #[serde(default = "default_logging")] logging: bool, #[serde(default)] setup_done: bool }
 fn default_logging()->bool { true }
-struct Launcher { root: PathBuf, data: PathBuf, child: Mutex<Option<Child>>, io: Mutex<()>, session: Mutex<Option<Arc<Mutex<fs::File>>>> }
+struct Launcher { root: PathBuf, data: PathBuf, child: Mutex<Option<Child>>, operation: Mutex<()>, io: Mutex<()>, session: Mutex<Option<Arc<Mutex<fs::File>>>> }
 type Reply<T> = Result<T,String>;
 fn err(e: impl std::fmt::Display) -> String { e.to_string() }
 fn game_ok(dir: &Path) -> bool { dir.join("game_scarlett_master.exe").is_file() }
@@ -144,7 +144,14 @@ fn install_mfg_files(root:&Path)->Reply<String>{
 }
 
 #[tauri::command] fn check_game(game:String)->bool {game_ok(Path::new(game.trim().trim_matches('"')))}
-#[tauri::command] fn launch(app:AppHandle,state:State<Launcher>,mut config:Config,forge:Option<bool>,forge_mode:Option<String>,forge_variant:Option<String>,warm_cache:Option<bool>)->Reply<()> {
+#[tauri::command] async fn launch(app:AppHandle,config:Config,forge:Option<bool>,forge_mode:Option<String>,forge_variant:Option<String>,warm_cache:Option<bool>)->Reply<()> {
+ tauri::async_runtime::spawn_blocking(move || {
+  let state=app.state::<Launcher>();
+  launch_inner(app.clone(), &state, config, forge, forge_mode, forge_variant, warm_cache)
+ }).await.map_err(err)?
+}
+fn launch_inner(app:AppHandle,state:&Launcher,mut config:Config,forge:Option<bool>,forge_mode:Option<String>,forge_variant:Option<String>,warm_cache:Option<bool>)->Reply<()> {
+ let _operation=state.operation.lock().map_err(err)?;
  let warm_cache=warm_cache.unwrap_or(false);
  let forge=forge.unwrap_or(false);
  if warm_cache && forge {return Err("Cache warming is a separate operation".into())}
@@ -162,7 +169,7 @@ fn install_mfg_files(root:&Path)->Reply<String>{
  validate(&config)?;
  if forge {config.values.insert("LARP_REFLEX_SLEEP".into(),(if no_reflex_sleep{"0"}else{"1"}).into());config.values.insert("LARP_SUBRENDER_WORKERS".into(),"8".into());config.values.insert("LARP_FRAME_GENERATOR".into(),"off".into());config.values.insert("LARP_MFG_UNLOCKER".into(),"0".into());config.optional.insert("LARP_FG_CAMERA".into(),false);}
  if config.values.get("LARP_FRAME_GENERATOR").is_some_and(|v|v=="off"){config.values.insert("LARP_FRAME_GENERATION".into(),"off".into());}
- let mut child=state.child.lock().map_err(err)?;if let Some(p)=child.as_mut(){if p.try_wait().map_err(err)?.is_none(){return Err("VOID is already running".into())}}
+ {let mut child=state.child.lock().map_err(err)?;if let Some(p)=child.as_mut(){if p.try_wait().map_err(err)?.is_none(){return Err("VOID is already running".into())}}}
  if state.root.join(".void-update/pending").exists(){return Err("An update is pending. Finish the update first.".into())}
  if !updater::runtime_available(&state.root){return Err("Install the matching VOID runtime from the update button first.".into())}
  let game=PathBuf::from(config.game.trim().trim_matches('"'));if !game_ok(&game){return Err("Select your game folder first.".into())}
@@ -172,7 +179,15 @@ fn install_mfg_files(root:&Path)->Reply<String>{
  let bin=state.root.join("bin");let exe=bin.join("larp.exe");if !exe.is_file(){return Err("VOID files missing; extract the complete package".into())}
  let data=state.data.clone();fs::create_dir_all(&data).map_err(err)?;
  let migration_start=std::time::Instant::now();
- if let Err(e)=storage::migrate_shader_cache(&state.root){let _=app.emit("void-log",format!("[VOID] Cache migration warning: {e}"));}
+ if !state.root.join(".legacy-cache-imported-v1").exists(){
+  let _=app.emit("void-log","[VOID] Checking legacy shader cache; copying missing files in background if needed.");
+  let _=app.emit("void-launch-progress","Checking legacy shader cache…");
+ }
+ if let Err(e)=storage::migrate_shader_cache(&state.root,|files,bytes|{
+  let msg=format!("Migrating cache: {files} files, {:.1} MiB copied",bytes as f64/1048576.0);
+  let _=app.emit("void-launch-progress",&msg);
+  let _=app.emit("void-log",format!("[VOID] {msg}"));
+ }){let _=app.emit("void-log",format!("[VOID] Cache migration warning: {e}"));}
  let _=app.emit("void-log",format!("[VOID] Cache preparation {:.2}s; engine validates compatibility",migration_start.elapsed().as_secs_f64()));
  let cache=state.root.join("cache");fs::create_dir_all(&cache).map_err(err)?;
  let mut cmd=Command::new(exe);cmd.current_dir(&bin).arg("run").arg(game.join("game_scarlett_master.exe")).arg("--execute").arg("--console").arg(&config.profile).arg("--");
@@ -251,6 +266,9 @@ fn install_mfg_files(root:&Path)->Reply<String>{
  let log=if config.logging || forge || warm_cache {let (path,file)=session_log(&state.root,forge)?;if let Ok(mut f)=file.lock(){let _=writeln!(f,"[VOID] Session {:?} | {} | Dynamic LPT POP=0 | Stall=5s",SystemTime::now(),config.profile);for(k,v)in &config.values{let _=writeln!(f,"[VOID] {k}={v}");}if forge {let meta=serde_json::json!({"version":"3.3.6","profile":config.profile,"values":config.values,"optional":config.optional,"dynamic_pop":false,"timing":schedule_trace||(!schedule&&mode!="native"&&!recall),"gpu_monitor":if schedule{"nvidia-smi-5s"}else{"off"},"reflex_sleep":if schedule{if no_reflex_sleep{"off"}else{"on"}}else{"default"},"schedule_policy":if schedule{if memo{"memo"}else{"baseline"}}else{"off"},"phase_hoist":if schedule{if independent{"off"}else{"cap6"}}else{"default"},"recall_audit":recall,"residency_policy":if adaptive{"adaptive"}else{"lru"},"forge_mode":mode,"variant":variant,"candidate_hashes":candidate_hashes,"cache_policy":"shared-assets-isolated-pipelines-v1","probe_every":if mode=="light"||schedule_trace{64}else{8},"xess_fg":0,"native_mods_disabled":true,"temporary_capture_overrides":true});let _=writeln!(f,"[Forge] {}",meta);}}let _=app.emit("void-log",format!("[VOID] Logging to {}",path.display()));Some(file)}else{None};
  cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).stdin(Stdio::null());
  #[cfg(windows)] {use std::os::windows::process::CommandExt;cmd.creation_flags(0x08000000);}
+ let _=app.emit("void-launch-progress","Starting engine…");
+ let mut child=state.child.lock().map_err(err)?;
+ if let Some(p)=child.as_mut(){if p.try_wait().map_err(err)?.is_none(){return Err("VOID is already running".into())}}
  let mut p=cmd.spawn().map_err(err)?;
  fn read<R:std::io::Read+Send+'static>(app:AppHandle,stream:R,log:Option<Arc<Mutex<fs::File>>>){thread::spawn(move||{let mut r=BufReader::new(stream);let mut bytes=Vec::new();loop{bytes.clear();match r.read_until(b'\n',&mut bytes){Ok(0)|Err(_)=>break,Ok(_)=>{if let Some(f)=&log{if let Ok(mut f)=f.lock(){let _=f.write_all(&bytes);}}let line=String::from_utf8_lossy(&bytes).trim_end_matches(&['\r','\n'][..]).to_owned();let _=app.emit("void-log",line);}}}});}
  if let Some(s)=p.stdout.take(){read(app.clone(),s,log.clone())} if let Some(s)=p.stderr.take(){read(app.clone(),s,log.clone())} let pid=p.id(); *state.session.lock().map_err(err)?=log.clone(); *child=Some(p);drop(child);
@@ -275,13 +293,17 @@ fn install_mfg_files(root:&Path)->Reply<String>{
 
 #[derive(Serialize)] struct Status{running:bool,code:Option<i32>}
 #[tauri::command] fn status(state:State<Launcher>)->Reply<Status>{let mut child=state.child.lock().map_err(err)?;if let Some(p)=child.as_mut(){if let Some(exit)=p.try_wait().map_err(err)?{if let Some(f)=state.session.lock().map_err(err)?.take(){if let Ok(mut f)=f.lock(){let _=writeln!(f,"\n[VOID] Play ended ({:#010X})",exit.code().unwrap_or(-1) as u32);}}*child=None;return Ok(Status{running:false,code:exit.code()})}return Ok(Status{running:true,code:None})}Ok(Status{running:false,code:None})}
-#[tauri::command] fn clear_cache(state:State<Launcher>)->Reply<String>{
- let mut child=state.child.lock().map_err(err)?;
- if let Some(p)=child.as_mut(){if p.try_wait().map_err(err)?.is_none(){return Err("Stop the game or cache warming first.".into())}}
+#[tauri::command] async fn clear_cache(app:AppHandle)->Reply<String>{
+ tauri::async_runtime::spawn_blocking(move || {
+ let state=app.state::<Launcher>();
+ let _operation=state.operation.lock().map_err(err)?;
+ {let mut child=state.child.lock().map_err(err)?;
+ if let Some(p)=child.as_mut(){if p.try_wait().map_err(err)?.is_none(){return Err("Stop the game or cache warming first.".into())}}}
  if state.root.join(".void-update/pending").exists(){return Err("Finish the update before clearing cache.".into())}
  updater::no_running()?;
  storage::clear_runtime_cache(&state.root)?;
  Ok("Runtime cache cleared. Legacy cache will not be reimported. Saves and settings are unchanged.".into())
+ }).await.map_err(err)?
 }
 #[tauri::command] fn stop(state:State<Launcher>)->Reply<()>{if let Some(p)=state.child.lock().map_err(err)?.as_mut(){if p.try_wait().map_err(err)?.is_none(){p.kill().map_err(err)?;}}Ok(())}
-fn main(){if updater::worker_mode(){return}let root=match storage::root(){Ok(p)=>p,Err(e)=>{updater::message(&e);return}};if updater::startup_pending(&root){return}let exe=match std::env::current_exe(){Ok(p)=>p,Err(e)=>{updater::message(&err(e));return}};if let Some(old)=exe.parent(){if let Err(e)=storage::migrate(old,&root){updater::message(&e);return}};tauri::Builder::default().plugin(tauri_plugin_dialog::init()).setup(move |app|{let root=root.clone();if root.join(".void-update/pending").exists(){return Err("VOID update in progress. Finish the updater before launching.".into());}let data=app.path().document_dir()?.join("VOID").join("data");storage::prepare_data(&root,&data,std::env::current_exe()?.parent()).map_err(std::io::Error::other)?;let webview=root.join("launcher").join("webview");fs::create_dir_all(&webview)?;app.manage(Launcher{root,data,child:Mutex::new(None),io:Mutex::new(()),session:Mutex::new(None)});let window=&app.config().app.windows[0];let w=tauri::WebviewWindowBuilder::from_config(app,window)?.data_directory(webview).title("VOID 3.3.6").build()?;w.set_icon(tauri::image::Image::new(include_bytes!("../icons/void-window.rgba"),256,256))?;Ok(())}).on_window_event(|w,event|{if matches!(event,WindowEvent::CloseRequested{..}){let _=stop(w.state::<Launcher>());}}).invoke_handler(tauri::generate_handler![load,defaults,save,check_game,launch,status,stop,clear_cache,open_logs,import_saves,mfg_status,install_mfg,forge_open,forge_logs,forge_analyze,updater::runtime_ready,updater::update_check,updater::update_install]).run(tauri::generate_context!()).expect("VOID could not start");}
+fn main(){if updater::worker_mode(){return}let root=match storage::root(){Ok(p)=>p,Err(e)=>{updater::message(&e);return}};if updater::startup_pending(&root){return}let exe=match std::env::current_exe(){Ok(p)=>p,Err(e)=>{updater::message(&err(e));return}};if let Some(old)=exe.parent(){if let Err(e)=storage::migrate(old,&root){updater::message(&e);return}};tauri::Builder::default().plugin(tauri_plugin_dialog::init()).setup(move |app|{let root=root.clone();if root.join(".void-update/pending").exists(){return Err("VOID update in progress. Finish the updater before launching.".into());}let data=app.path().document_dir()?.join("VOID").join("data");storage::prepare_data(&root,&data,std::env::current_exe()?.parent()).map_err(std::io::Error::other)?;let webview=root.join("launcher").join("webview");fs::create_dir_all(&webview)?;app.manage(Launcher{root,data,child:Mutex::new(None),operation:Mutex::new(()),io:Mutex::new(()),session:Mutex::new(None)});let window=&app.config().app.windows[0];let w=tauri::WebviewWindowBuilder::from_config(app,window)?.data_directory(webview).title("VOID 3.3.6").build()?;w.set_icon(tauri::image::Image::new(include_bytes!("../icons/void-window.rgba"),256,256))?;Ok(())}).on_window_event(|w,event|{if matches!(event,WindowEvent::CloseRequested{..}){let _=stop(w.state::<Launcher>());}}).invoke_handler(tauri::generate_handler![load,defaults,save,check_game,launch,status,stop,clear_cache,open_logs,import_saves,mfg_status,install_mfg,forge_open,forge_logs,forge_analyze,updater::runtime_ready,updater::update_check,updater::update_install]).run(tauri::generate_context!()).expect("VOID could not start");}
