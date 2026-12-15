@@ -16,6 +16,8 @@ pub(super) fn act_on(s:&mut State,act:u32) {
     else if act&NEXT_PAGE!=0{s.menu.look.tab=(tab+1)%n}
     else if act&RESET_ALL!=0{s.menu.look.ask_reset=true}
     else if act&RESET!=0{batch_reset(s,&[list[at]])}
+    else if i>=CONTROL_FIRST && act&CONFIRM!=0{batch_set(s,i,0)}
+    else if i>=CONTROL_FIRST && act&(LEFT|RIGHT)!=0{batch_set(s,i,0)}
     else if act&CONFIRM!=0 && count>2{s.menu.look.choosing=Some(now)}
     else if act&(LEFT|RIGHT|CONFIRM)!=0 && count>1{let to=if act&LEFT!=0{(now+count-1)%count}else{(now+1)%count};batch_set(s,i,to)}
     else if act&BACK!=0{menu::close(s)}

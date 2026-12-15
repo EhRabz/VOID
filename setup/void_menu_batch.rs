@@ -8,6 +8,8 @@ struct BatchField {
     optional: bool,
     description: &'static str,
 }
+use crate::modules::gameinput::mouse;
+const CONTROL_FIRST: usize = 23;
 const BATCH: &[BatchField] = &[
     BatchField { key: "profile", label: "Console profile", choices: &["series-s", "series-x"], default: 1, switch: false, optional: false, description: "Selects the console hardware profile." },
     BatchField { key: "LARP_RESOLUTION", label: "Resolution", choices: &["1280x720", "1920x1080", "2560x1440", "3840x2160"], default: 2, switch: false, optional: false, description: "Final displayed resolution." },
@@ -32,19 +34,60 @@ const BATCH: &[BatchField] = &[
     BatchField { key: "LARP_MFG_UNLOCKER", label: "Use MFG Unlocker", choices: &["0", "1"], default: 0, switch: true, optional: false, description: "Experimental external frame generation. Restart required." },
     BatchField { key: "LARP_FRAME_GENERATOR", label: "Frame generator", choices: &["off", "dlss", "fsr", "mvfg", "ditto"], default: 3, switch: false, optional: false, description: "Off disables frame generation; choose a technology to enable a multiplier." },
     BatchField { key: "LARP_FRAME_GENERATION", label: "Frame generation multiplier", choices: &["off", "2x", "3x", "4x", "5x", "6x"], default: 1, switch: false, optional: false, description: "Requested total frames per native frame; hardware may limit this." },
+    BatchField { key: "move_up", label: "Move forward / Gas", choices: &["rebind", "default"], default: 0, switch: false, optional: false, description: "Move forward on foot, or accelerate in a vehicle." },
+    BatchField { key: "move_down", label: "Move backward / Brake", choices: &["rebind", "default"], default: 0, switch: false, optional: false, description: "Move backward on foot, or brake/reverse in a vehicle." },
+    BatchField { key: "move_left", label: "Move left / Steer left", choices: &["rebind", "default"], default: 0, switch: false, optional: false, description: "Strafe left on foot, or steer left in a vehicle." },
+    BatchField { key: "move_right", label: "Move right / Steer right", choices: &["rebind", "default"], default: 0, switch: false, optional: false, description: "Strafe right on foot, or steer right in a vehicle." },
+    BatchField { key: "sprint", label: "Sprint / Handbrake (A)", choices: &["rebind", "default"], default: 0, switch: false, optional: false, description: "Xbox A: sprint on foot, handbrake in vehicles, confirm in menus." },
+    BatchField { key: "jump", label: "Jump / Melee (X)", choices: &["rebind", "default"], default: 0, switch: false, optional: false, description: "Xbox X: jump/climb/melee on foot, switch weapon in vehicles." },
+    BatchField { key: "reload", label: "Reload / Cancel (B)", choices: &["rebind", "default"], default: 0, switch: false, optional: false, description: "Xbox B: reload weapon, melee/cancel, back in menus." },
+    BatchField { key: "enter_vehicle", label: "Enter / Hijack (Y)", choices: &["rebind", "default"], default: 0, switch: false, optional: false, description: "Xbox Y: enter, hijack, or exit vehicles." },
+    BatchField { key: "interact", label: "Interact (D-pad Right)", choices: &["rebind", "default"], default: 0, switch: false, optional: false, description: "Context interact action (also drives D-pad Right)." },
+    BatchField { key: "weapon_wheel", label: "Weapon wheel (LB)", choices: &["rebind", "default"], default: 0, switch: false, optional: false, description: "Left bumper: hold to open the weapon/item wheel." },
+    BatchField { key: "cover", label: "Cover / Car fire (RB)", choices: &["rebind", "default"], default: 0, switch: false, optional: false, description: "Right bumper: take cover on foot, fire weapon from vehicle." },
+    BatchField { key: "crouch", label: "Crouch / Horn (LS)", choices: &["rebind", "default"], default: 0, switch: false, optional: false, description: "Left stick click: crouch/stealth on foot, horn in vehicles." },
+    BatchField { key: "look_behind", label: "Look behind (RS)", choices: &["rebind", "default"], default: 0, switch: false, optional: false, description: "Right stick click: look behind you (MMB also triggers RS)." },
+    BatchField { key: "focus", label: "Focus / Special (LS+RS)", choices: &["rebind", "default"], default: 0, switch: false, optional: false, description: "Presses LS + RS together in one button (CapsLock, Mouse4, Mouse5, or any key)." },
+    BatchField { key: "menu", label: "Pause / Menu (Start)", choices: &["rebind", "default"], default: 0, switch: false, optional: false, description: "Open the pause menu." },
+    BatchField { key: "view", label: "Camera / View (Back)", choices: &["rebind", "default"], default: 0, switch: false, optional: false, description: "Cycle camera distance or view mode." },
+    BatchField { key: "dpad_up", label: "D-pad Up (Phone)", choices: &["rebind", "default"], default: 0, switch: false, optional: false, description: "D-pad Up: phone / menu up." },
+    BatchField { key: "dpad_down", label: "D-pad Down", choices: &["rebind", "default"], default: 0, switch: false, optional: false, description: "D-pad Down: character switch / menu down." },
+    BatchField { key: "dpad_left", label: "D-pad Left", choices: &["rebind", "default"], default: 0, switch: false, optional: false, description: "D-pad Left: context action / menu left." },
+    BatchField { key: "dpad_right", label: "D-pad Right", choices: &["rebind", "default"], default: 0, switch: false, optional: false, description: "D-pad Right: interact / menu right." },
+    BatchField { key: "shoot_key", label: "Shoot fallback (RT)", choices: &["rebind", "default"], default: 0, switch: false, optional: false, description: "Keyboard fallback for Right Trigger (LMB always fires/accelerates)." },
+    BatchField { key: "aim_key", label: "Aim fallback (LT)", choices: &["rebind", "default"], default: 0, switch: false, optional: false, description: "Keyboard fallback for Left Trigger (RMB always aims/brakes)." },
+    BatchField { key: "handbrake", label: "Driving handbrake (A)", choices: &["rebind", "default"], default: 0, switch: false, optional: false, description: "Vehicle handbrake when keyboard_driving=1 (yields to X in Cinematic Camera for Auto Drive)." },
+    BatchField { key: "right_stick_mouse", label: "Mouse -> Right stick", choices: &["rebind", "default"], default: 0, switch: false, optional: false, description: "Hold under LARP_MOUSE_CAMERA=direct to steer the 360-degree Right Stick with mouse (minigames)." },
+    BatchField { key: "walk", label: "Walk (hold)", choices: &["rebind", "default"], default: 0, switch: false, optional: false, description: "Hold to walk slowly: the left stick is shortened to walk_scale (LARP_WALK_SCALE, 0.4). Unbound unless set here or by LARP_WALK_KEY." },
+    BatchField { key: "horn", label: "Horn (in vehicle)", choices: &["rebind", "default"], default: 0, switch: false, optional: false, description: "Hold to sound the horn while driving (presses LS; needs keyboard_driving). Replaces that key's on-foot action in a vehicle. Unbound by default." },
+    BatchField { key: "radio_wheel", label: "Radio / vehicle menu (in vehicle)", choices: &["rebind", "default"], default: 0, switch: false, optional: false, description: "While driving (keyboard_driving): D-pad Left, which is radio on foot and the indicator / vehicle menu at the wheel. Replaces that key's on-foot action in a vehicle. Unbound by default." },
+    BatchField { key: "headlights", label: "Headlights (in vehicle)", choices: &["rebind", "default"], default: 0, switch: false, optional: false, description: "While driving (keyboard_driving): toggles headlights (presses B; also duck if held). Replaces that key's on-foot action in a vehicle. Unbound by default." },
+    BatchField { key: "left_stick_drag", label: "Puzzle drag: left stick (hold)", choices: &["rebind", "default"], default: 0, switch: false, optional: false, description: "Hold and move the mouse: the left stick follows the mouse and stays where you leave it (slide / drag / turn puzzles). Released: centered. The camera pauses meanwhile. Unbound by default (Classic PC profile: Mouse4)." },
+    BatchField { key: "right_stick_drag", label: "Puzzle drag: right stick (hold)", choices: &["rebind", "default"], default: 0, switch: false, optional: false, description: "Hold and move the mouse: the right stick follows the mouse and stays where you leave it (dials, lock picks, rotate puzzles). Released: centered. The camera pauses meanwhile. Unbound by default (Classic PC profile: Mouse5)." },
+    BatchField { key: "flight_throttle_up", label: "Aircraft: throttle up / climb", choices: &["rebind", "default"], default: 0, switch: false, optional: false, description: "Pilot seat only: plane throttle, helicopter climb (Right Trigger). Replaces the key's normal action while flying. Unbound by default (Classic PC profile: Num+)." },
+    BatchField { key: "flight_throttle_down", label: "Aircraft: throttle down / descend", choices: &["rebind", "default"], default: 0, switch: false, optional: false, description: "Pilot seat only: plane brake / reverse, helicopter descend (Left Trigger). Unbound by default (Classic PC profile: Num-)." },
+    BatchField { key: "flight_yaw_left", label: "Aircraft: yaw left (X)", choices: &["rebind", "default"], default: 0, switch: false, optional: false, description: "Pilot seat only: yaw / rudder left (sends X, the game's aircraft scheme). Unbound by default (Classic PC profile: Q, Num7)." },
+    BatchField { key: "flight_yaw_right", label: "Aircraft: yaw right (B)", choices: &["rebind", "default"], default: 0, switch: false, optional: false, description: "Pilot seat only: yaw / rudder right (sends B, the game's aircraft scheme). Unbound by default (Classic PC profile: E, Num9)." },
+    BatchField { key: "flight_pitch_down", label: "Aircraft: pitch forward (nose down)", choices: &["rebind", "default"], default: 0, switch: false, optional: false, description: "Pilot seat only: left stick forward. Unbound by default (Classic PC profile: W, Num8)." },
+    BatchField { key: "flight_pitch_up", label: "Aircraft: pitch back (nose up)", choices: &["rebind", "default"], default: 0, switch: false, optional: false, description: "Pilot seat only: left stick back (lift off / climb). Unbound by default (Classic PC profile: S, Num5)." },
+    BatchField { key: "flight_roll_left", label: "Aircraft: roll left", choices: &["rebind", "default"], default: 0, switch: false, optional: false, description: "Pilot seat only: left stick left. Unbound by default (Classic PC profile: A, Num4)." },
+    BatchField { key: "flight_roll_right", label: "Aircraft: roll right", choices: &["rebind", "default"], default: 0, switch: false, optional: false, description: "Pilot seat only: left stick right. Unbound by default (Classic PC profile: D, Num6)." },
+    BatchField { key: "flight_fire", label: "Aircraft: fire (RB)", choices: &["rebind", "default"], default: 0, switch: false, optional: false, description: "Pilot seat only: fire the aircraft's weapons (sends RB, the game's aircraft scheme). Unbound by default (Classic PC profile: Space, Num0)." },
+    BatchField { key: "flight_gear", label: "Aircraft: landing gear (L3)", choices: &["rebind", "default"], default: 0, switch: false, optional: false, description: "Pilot seat only: landing gear (sends Left Stick click). Unbound by default (Classic PC profile: G)." },
 ];
 fn batch_path() -> Option<std::path::PathBuf> {
     std::env::var_os("VOID_LAUNCH_INI").map(std::path::PathBuf::from)
 }
 fn batch_scale(v:&str)->Option<f64> { Some(match v {"quality"=>2.0/3.0,"balanced"=>0.58,"performance"=>0.5,"ultra performance"=>1.0/3.0,"native"=>1.0,"ultra quality"=>0.77,_=>return None}) }
 fn batch_scale_name(v:f32)->Option<&'static str> { ["quality","balanced","performance","ultra performance","native","ultra quality"].into_iter().find(|n|batch_scale(n).is_some_and(|r|(v-r as f32).abs()<0.001)) }
-fn batch_live(i:usize)->bool { match i {5=>larp_gpu::dlss::void_can_live(),6=>larp_gpu::dlss::void_can_live()&&larp_gpu::dlss::void_upscaler()!=Some("off"),7=>larp_gpu::dlss::void_can_preset(),21|22=>true,_=>false} }
+fn batch_live(i:usize)->bool { if i>=CONTROL_FIRST{return true;} match i {5=>larp_gpu::dlss::void_can_live(),6=>larp_gpu::dlss::void_can_live()&&larp_gpu::dlss::void_upscaler()!=Some("off"),7=>larp_gpu::dlss::void_can_preset(),21|22=>true,_=>false} }
 fn batch_apply(i:usize,v:&str)->bool {
     match i { 5=>larp_gpu::dlss::void_live_upscaler(v),6=>batch_scale(v).is_some_and(larp_gpu::dlss::void_live_scale),7=>larp_gpu::dlss::void_live_preset(match v {"J"=>10,"K"=>11,"L"=>12,"M"=>13,_=>0}),
         21=>{if v=="off"{let _=larp_gpu::dlssfg::ask(0);return true;}let n=match v {"dlss"=>1,"fsr"=>2,"mvfg"=>3,"ditto"=>4,_=>return false};larp_gpu::dlssfg::ask_generator(Some(n));true},
         22=>{let n=match v {"off"=>0,"2x"=>1,"3x"=>2,"4x"=>3,"5x"=>4,"6x"=>5,_=>return false};let _=larp_gpu::dlssfg::ask(n);true},_=>false }
 }
 fn batch_running(i: usize) -> String {
+    if i>=CONTROL_FIRST{return mouse::format_binding(BATCH[i].key);}
     let live=match i {5=>larp_gpu::dlss::void_upscaler().map(str::to_owned),6=>larp_gpu::dlss::void_scale().and_then(batch_scale_name).map(str::to_owned),7=>larp_gpu::dlss::void_active_preset(),
         21=>larp_gpu::dlssfg::running().map(|g|match g {larp_gpu::dlssfg::Generator::Dlss=>"dlss",larp_gpu::dlssfg::Generator::Fsr=>"fsr",larp_gpu::dlssfg::Generator::Mvfg=>"mvfg",larp_gpu::dlssfg::Generator::Ditto=>"ditto"}.to_owned()),
         22=>Some(match larp_gpu::dlssfg::generated_each(){0=>"off".to_owned(),n=>format!("{}x",n+1)}),_=>None};
@@ -56,7 +99,7 @@ fn batch_running(i: usize) -> String {
 }
 fn batch_locked()->bool { std::env::var("VOID_SETTINGS_LOCKED").as_deref()==Ok("1") }
 fn batch_read() -> std::collections::BTreeMap<String, String> {
-    let mut map: std::collections::BTreeMap<String, String> = BATCH.iter().enumerate().map(|(i,f)| (f.key.to_owned(), if i==21||i==22 {std::env::var(f.key).unwrap_or_else(|_|f.choices[f.default].to_owned())}else{batch_running(i)})).collect();
+    let mut map: std::collections::BTreeMap<String, String> = BATCH.iter().enumerate().take(CONTROL_FIRST).map(|(i,f)| (f.key.to_owned(), if i==21||i==22 {std::env::var(f.key).unwrap_or_else(|_|f.choices[f.default].to_owned())}else{batch_running(i)})).collect();
     if batch_locked(){return map;}
     if let Some(raw) = batch_path().and_then(|p| std::fs::read_to_string(p).ok()) {
         for line in raw.lines() {
@@ -72,6 +115,7 @@ fn batch_choices(i: usize, map: &std::collections::BTreeMap<String, String>) -> 
     out
 }
 fn batch_value(i:usize,map:&std::collections::BTreeMap<String,String>)->String {
+    if i>=CONTROL_FIRST{return batch_running(i);}
     let f=&BATCH[i];map.get(f.key).cloned().unwrap_or_else(||f.choices[f.default].to_owned())
 }
 fn batch_name(i:usize,v:&str)->String {
@@ -105,6 +149,7 @@ fn batch_write(s:&mut State,map:&std::collections::BTreeMap<String,String>)->boo
 }
 fn batch_set(s:&mut State,i:usize,to:usize) {
     if batch_locked(){s.menu.note=Some("Forge capture: settings locked for a consistent benchmark.".into());return;}
+    if i>=CONTROL_FIRST {if to==0 {menu::void_begin_rebind(s,i-CONTROL_FIRST);} else {batch_reset(s,&[Item::Batch(i)]);}return;}
     let mut map=batch_read();let choices=batch_choices(i,&map);
     if let Some(v)=choices.get(to){
         if BATCH[i].key=="LARP_MFG_UNLOCKER" && v=="1" && std::env::var("VOID_MFG_INSTALLED").as_deref()!=Ok("1") {s.menu.note=Some("Install MFG Unlocker in the VOID launcher first.".into());return;}
@@ -113,6 +158,11 @@ fn batch_set(s:&mut State,i:usize,to:usize) {
 }
 fn batch_reset(s:&mut State,items:&[Item]) {
     if batch_locked(){s.menu.note=Some("Forge capture: settings locked for a consistent benchmark.".into());return;}
+    if items.iter().all(|item|{let Item::Batch(i)=*item;i>=CONTROL_FIRST}) {
+        let mut edit=mouse::ControlsImport::default();
+        for item in items {let Item::Batch(i)=*item;let meta=mouse::CONTROLS[i-CONTROL_FIRST];if let Some(value)=mouse::clean_binding(meta.default_text){edit.binds.push((meta.key,value));}}
+        s.menu.note=Some(match mouse::import_controls(&edit){Ok(_)=>"Default bindings restored and saved.".into(),Err(e)=>format!("Could not save bindings: {e}")});return;
+    }
     let mut map=batch_read();for item in items {let Item::Batch(i)=*item;let f=&BATCH[i];map.insert(f.key.to_owned(),f.choices[f.default].into());}
     if map.get("LARP_FRAME_GENERATOR").is_some_and(|v|v=="off"){map.insert("LARP_FRAME_GENERATION".into(),"off".into());}
     if batch_write(s,&map) {
@@ -123,5 +173,6 @@ fn batch_reset(s:&mut State,items:&[Item]) {
 fn tabs(_s:&State)->Vec<Tab> {
     let section=|title, ids:&[usize]| Section{title,items:ids.iter().map(|&i|Item::Batch(i)).collect()};
     vec![Tab{name:"Display",sections:vec![section("Output",&[0,1,2,3]),section("Startup",&[4])]},
-         Tab{name:"Performance",sections:vec![section("Upscaling",&[5,6,7]),section("Frames",&[21,22,8,9,20]),section("Memory & CPU",&[10,11,12,13,14,15,16,17,18,19])]}]
+         Tab{name:"Performance",sections:vec![section("Upscaling",&[5,6,7]),section("Frames",&[21,22,8,9,20]),section("Memory & CPU",&[10,11,12,13,14,15,16,17,18,19])]},
+         Tab{name:"Controls",sections:vec![section("Movement & actions",&(CONTROL_FIRST..CONTROL_FIRST+24).collect::<Vec<_>>()),section("Additional & aircraft",&(CONTROL_FIRST+24..BATCH.len()).collect::<Vec<_>>())]}]
 }

@@ -12,8 +12,9 @@ fn view(s:&State)->View {
         }
     }
     let Item::Batch(i)=list[at];let f=&BATCH[i];let value=batch_value(i,&map);let choices=batch_choices(i,&map);
-    let options=choices.iter().map(|v|(batch_label(i,v,&map,true),v==&value)).collect();
+    let options=if i>=CONTROL_FIRST {vec![("Rebind".into(),false),("Restore default".into(),false)]}else{choices.iter().map(|v|(batch_label(i,v,&map,true),v==&value)).collect()};
     let mut notes=vec![format!("{}\tCurrent session: {}",if batch_live(i){"LIVE WHEN SUPPORTED"}else{"RESTART REQUIRED"},if i==21 && larp_gpu::dlssfg::running().is_none(){"None active".to_owned()}else{batch_name(i,&batch_running(i))})];
+    if i>=CONTROL_FIRST {notes.push("Select or press Enter to bind a key. Release the initiating input, then press a key or Mouse3/4/5. Esc cancels; Delete clears. Reset restores the default. Some controls share keys in different gameplay contexts.".into());}
     if i==6 {notes.push("Sizes use the selected output resolution and 16-pixel alignment.".to_owned());}
     if f.optional {notes.push("Off removes the batch override; runtime default applies.".to_owned());}
     if i==21||i==22 {
