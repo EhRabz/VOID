@@ -1,3 +1,8 @@
+## [3.5.0] — DittoSR integration
+
+- Adds DittoSR as a built-in selectable upscaler. Automatically downloads the pinned official 0.7.1 package when selected at launch, verifies SHA-256 and installs an isolated x64 runtime. No game files modified.
+- Retains Forge Native settings fixes and Full precompile default.
+
 ## [3.4.0] — Experimental SM 6.10
 
 - Forge Native now preserves Play graphics/performance settings, including subrender workers and frame generation; external mods remain excluded. Controlled captures disclose and confirm their overrides. Default Forge capture mode is Native. Session logs include requested settings and explicit effective engine environment changes.
