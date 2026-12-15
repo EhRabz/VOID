@@ -8,7 +8,7 @@ struct BatchField {
     optional: bool,
     description: &'static str,
 }
-use crate::modules::gameinput::mouse;
+use crate::modules::gameinput::mouse as void_controls;
 const CONTROL_FIRST: usize = 23;
 const BATCH: &[BatchField] = &[
     BatchField { key: "profile", label: "Console profile", choices: &["series-s", "series-x"], default: 1, switch: false, optional: false, description: "Selects the console hardware profile." },
@@ -87,7 +87,7 @@ fn batch_apply(i:usize,v:&str)->bool {
         22=>{let n=match v {"off"=>0,"2x"=>1,"3x"=>2,"4x"=>3,"5x"=>4,"6x"=>5,_=>return false};let _=larp_gpu::dlssfg::ask(n);true},_=>false }
 }
 fn batch_running(i: usize) -> String {
-    if i>=CONTROL_FIRST{return mouse::format_binding(BATCH[i].key);}
+    if i>=CONTROL_FIRST{return void_controls::format_binding(BATCH[i].key);}
     let live=match i {5=>larp_gpu::dlss::void_upscaler().map(str::to_owned),6=>larp_gpu::dlss::void_scale().and_then(batch_scale_name).map(str::to_owned),7=>larp_gpu::dlss::void_active_preset(),
         21=>larp_gpu::dlssfg::running().map(|g|match g {larp_gpu::dlssfg::Generator::Dlss=>"dlss",larp_gpu::dlssfg::Generator::Fsr=>"fsr",larp_gpu::dlssfg::Generator::Mvfg=>"mvfg",larp_gpu::dlssfg::Generator::Ditto=>"ditto"}.to_owned()),
         22=>Some(match larp_gpu::dlssfg::generated_each(){0=>"off".to_owned(),n=>format!("{}x",n+1)}),_=>None};
@@ -159,9 +159,9 @@ fn batch_set(s:&mut State,i:usize,to:usize) {
 fn batch_reset(s:&mut State,items:&[Item]) {
     if batch_locked(){s.menu.note=Some("Forge capture: settings locked for a consistent benchmark.".into());return;}
     if items.iter().all(|item|{let Item::Batch(i)=*item;i>=CONTROL_FIRST}) {
-        let mut edit=mouse::ControlsImport::default();
-        for item in items {let Item::Batch(i)=*item;let meta=mouse::CONTROLS[i-CONTROL_FIRST];if let Some(value)=mouse::clean_binding(meta.default_text){edit.binds.push((meta.key,value));}}
-        s.menu.note=Some(match mouse::import_controls(&edit){Ok(_)=>"Default bindings restored and saved.".into(),Err(e)=>format!("Could not save bindings: {e}")});return;
+        let mut edit=void_controls::ControlsImport::default();
+        for item in items {let Item::Batch(i)=*item;let meta=void_controls::CONTROLS[i-CONTROL_FIRST];if let Some(value)=void_controls::clean_binding(meta.default_text){edit.binds.push((meta.key,value));}}
+        s.menu.note=Some(match void_controls::import_controls(&edit){Ok(_)=>"Default bindings restored and saved.".into(),Err(e)=>format!("Could not save bindings: {e}")});return;
     }
     let mut map=batch_read();for item in items {let Item::Batch(i)=*item;let f=&BATCH[i];map.insert(f.key.to_owned(),f.choices[f.default].into());}
     if map.get("LARP_FRAME_GENERATOR").is_some_and(|v|v=="off"){map.insert("LARP_FRAME_GENERATION".into(),"off".into());}
