@@ -4,7 +4,7 @@
 - Byte-check the known title startup worker-count and async-switch instructions; refuse unsupported builds or silent patch fallback.
 - Record experimental mode and effective worker count in capture logs.
 - No eight-worker async activation: 17 context slots exceed the known 12, and texture tracking also uses an eight-bit mask and bounded sidecar cells. No unverified memory expansion.
-- Local developer startup verifies the packed engine against the checkout and uses that checkout as its isolated runtime; no published release needed. Disable release switching and updates for local builds. Seed missing settings from stable; Documents saves remain shared.
+- Install the current executable's verified embedded engine and matching checkout dependencies into the normal runtime on startup, without consulting GitHub. Keep updates optional and never force replacement by a same-version published executable. No separate developer mode.
 - No stable release or automatic build. Manual Windows compilation and gameplay tests pending; no FPS improvement claimed.
 
 ## [3.5.9] — Automated Windows builds
