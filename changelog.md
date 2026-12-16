@@ -1,3 +1,11 @@
+## [4.0.0] — Async compute lab (experimental branch)
+
+- Forge modes A/B/C isolate stock five-worker async-on/off and eight-worker async-off baselines, with LPT off and matched native rendering settings.
+- Byte-check the known title startup worker-count and async-switch instructions; refuse unsupported builds or silent patch fallback.
+- Record experimental mode and effective worker count in capture logs.
+- No eight-worker async activation: 17 context slots exceed the known 12, and texture tracking also uses an eight-bit mask and bounded sidecar cells. No unverified memory expansion.
+- No stable release or automatic build. Manual Windows compilation and gameplay tests pending; no FPS improvement claimed.
+
 ## [3.5.9] — Automated Windows builds
 
 - Compile the pinned engine and native launcher on a GitHub-hosted Windows x64 runner.

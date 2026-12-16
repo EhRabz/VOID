@@ -1,4 +1,4 @@
-<!-- VOID 3.5.9 distribution: native updater, no Python required for installation. -->
+<!-- VOID 4.0.0 experimental async lab distribution: native updater, no Python required for installation. -->
 <div align="center">
 
 <img src="launcher/public/void-3.5.2.png" alt="VOID" width="340">
@@ -9,7 +9,7 @@
 
 · Developed by [EhRabz](https://github.com/EhRabz)
 
-![Version](https://img.shields.io/badge/version-3.5.9-white?style=flat-square)
+![Version](https://img.shields.io/badge/version-4.0.0-white?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-555555?style=flat-square)
 ![Status](https://img.shields.io/badge/status-experimental-orange?style=flat-square)
 ![License](https://img.shields.io/badge/license-GPL--3.0-555555?style=flat-square)
@@ -129,9 +129,9 @@ The scheduling subsystem investigates how CPU-recorded work reaches the GPU, inc
 | Scheduling GPU trace (light) | Captures GPU timing and submission-gap information |
 | Scheduling Reflex sleep off | Tests disabling the pre-tick Reflex sleep while retaining its initialization and markers |
 
-### Current version: 3.5.9
+### Current version: 4.0.0 (experimental branch)
 
-Version 3.5.9 adds automated Windows builds and release publishing through GitHub Actions. Version 3.5.8 fixes F9 GPU reporting with a pre-mod DXGI adapter snapshot. Version 3.5.7 adds optional Discord Rich Presence for gameplay sessions. Version 3.5.6 adds driving camera auto-recenter and adjustable idle delay in both control menus. Version 3.5.5 exposes Keyboard Driving in the launcher and F10; restart the game to apply. Selecting Classic PC enables keyboard driving. Version 3.5.4 replaces control connector lines with adjacent key badges in every profile and gameplay context. Version 3.5.3 adds control profiles, contextual keyboard and mouse callouts, and four additional menu bindings. Windows runtime validation is pending. Version 3.5.2 introduces a GitHub release picker and the F10 Controls tab for live gameplay key rebinding. Version 3.5.1 fixes F9 hardware label overlap and F10 settings synchronization, exposes DittoSR in F10, and prepares its runtime before gameplay for supported live switching. MFG Unlocker changes require restart; controlled Forge captures remain locked. Version 3.5.0 adds DittoSR 0.7.1 as a built-in upscaler with automatic dependency installation and verification on launch. Forge Native now respects saved graphics and performance settings, including Reflex pre-tick sleep. Controlled captures disclose their temporary overrides. Full precompile remains the default, with optional demand-first startup, adaptive shader workers, Warm Cache and Clear Cache. Experimental SM 6.10 remains available; SM 6.6 is the default. Windows validation of the new DittoSR integration is pending.
+The 4.0 async lab adds three controlled Forge modes with title instruction validation; no expanded async context support yet. Version 3.5.9 adds automated Windows builds and release publishing through GitHub Actions. Version 3.5.8 fixes F9 GPU reporting with a pre-mod DXGI adapter snapshot. Version 3.5.7 adds optional Discord Rich Presence for gameplay sessions. Version 3.5.6 adds driving camera auto-recenter and adjustable idle delay in both control menus. Version 3.5.5 exposes Keyboard Driving in the launcher and F10; restart the game to apply. Selecting Classic PC enables keyboard driving. Version 3.5.4 replaces control connector lines with adjacent key badges in every profile and gameplay context. Version 3.5.3 adds control profiles, contextual keyboard and mouse callouts, and four additional menu bindings. Windows runtime validation is pending. Version 3.5.2 introduces a GitHub release picker and the F10 Controls tab for live gameplay key rebinding. Version 3.5.1 fixes F9 hardware label overlap and F10 settings synchronization, exposes DittoSR in F10, and prepares its runtime before gameplay for supported live switching. MFG Unlocker changes require restart; controlled Forge captures remain locked. Version 3.5.0 adds DittoSR 0.7.1 as a built-in upscaler with automatic dependency installation and verification on launch. Forge Native now respects saved graphics and performance settings, including Reflex pre-tick sleep. Controlled captures disclose their temporary overrides. Full precompile remains the default, with optional demand-first startup, adaptive shader workers, Warm Cache and Clear Cache. Experimental SM 6.10 remains available; SM 6.6 is the default. Windows validation of the new DittoSR integration is pending.
 
 Eight-worker async compute remains disabled because the title's original context-tracking capacity is insufficient. Full command-list consolidation and dependency-aware GPU parallelization are still development goals, not completed features.
 
@@ -216,3 +216,8 @@ DittoSR upscaling is separate from the frame generator selector. For native FPS 
 Click the version at the bottom left of the launcher, beside Check Updates to select a published stable GitHub release. Compatible packed releases (3.3.5+) must have a verified VOID.exe asset. The updater validates the selected tag's manifest and uses the existing transactional install/rollback. Older releases without a packed engine are listed but disabled. Older launchers may not have the selector; use their normal update button to return to the latest version. Settings and saves remain in their existing locations; older versions may not understand newer options.
 
 Open **F10 → Controls** to view and rebind the engine's 40 gameplay keyboard/mouse bindings. Choose a row, press Enter or click its control, release the initiating input, then press a keyboard key or Mouse3/4/5. Escape cancels; Delete clears. Individual and tab reset restore default bindings. Changes are applied live and stored in `%LOCALAPPDATA%\\VOID\\controls.ini`. Shared keys may be intentional across gameplay contexts. F9 and F10 remain fixed menu shortcuts. The launcher **Controls** tab edits the same bindings file while the game is stopped; changes apply on the next launch. Launcher **Settings → Game → Reset controls** backs up the file and restores defaults on next launch. Windows validation is pending.
+
+
+### 4.0 async lab (experimental branch)
+
+Use Forge with Stock shaders: Lab A (5 workers, async on), Lab B (5 workers, async off), Lab C (8 workers, async off). All use saved graphics, no frame generation/MFG, LPT off, Reflex sleep on and native timing. Match save, route and cache state; back up saves first. Known title startup instructions must match the requested mode or launch fails. These are verified startup instructions, not proof of actual GPU overlap or performance. Expanded worker async is deliberately prohibited pending a complete context and texture-state layout audit. Main remains 3.5.9.

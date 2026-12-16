@@ -613,6 +613,50 @@ def install():
     patched[CLEAN_EXTRA]=warning_cleanup.extra(originals[CLEAN_EXTRA].decode())
     patched[CLEAN_FILE]=warning_cleanup.file(originals[CLEAN_FILE].decode())
     patched[CLEAN_GUARD]=warning_cleanup.view_guard(originals[CLEAN_GUARD].decode())
+    # Async lab uses only the original five-context layout or the verified
+    # eight-worker non-async layout. Never enable async on expanded workers.
+    patched[WARM_RUN]=swap(patched[WARM_RUN], '    crate::subrender::recording_threads(&hash, image.base());', '''    crate::subrender::recording_threads(&hash, image.base());
+    void_async_lab(&hash, image.base()).map_err(anyhow::Error::msg)?;''')
+    patched[WARM_RUN]+='''
+// Guard the requested experiment against silent fallback on an unsupported
+// game build. Inspect the exact title instructions before it starts running.
+fn void_async_lab(hash: &str, base: usize) -> Result<(), String> {
+    let Ok(mode) = std::env::var("VOID_ASYNC_LAB") else { return Ok(()) };
+    let (workers, enabled): (u32, bool) = match mode.as_str() {
+        "5-on" => (5, true), "5-off" => (5, false), "8-off" => (8, false),
+        _ => return Err("Unknown async lab mode".into()),
+    };
+    let s = larp_game::hooks::hooks(hash).and_then(|h| h.subrender)
+        .ok_or("Async lab: unsupported game build")?;
+    if std::env::var("LARP_SUBRENDER_WORKERS").ok().and_then(|v| v.parse::<u32>().ok()) != Some(workers) {
+        return Err("Async lab: recording worker request does not match mode".into());
+    }
+    let mut count = s.count.old.to_vec();
+    let n = count.len() - 4;
+    count[n..].copy_from_slice(&workers.to_le_bytes());
+    let mut switch = s.async_compute.old.to_vec();
+    let last = switch.len() - 1;
+    if workers == 8 { switch[last] = 0; }
+    // SAFETY: hash-matched mapped title, verified instruction lengths,
+    // no title thread has started.
+    unsafe {
+        if std::slice::from_raw_parts((base + s.count.rva) as *const u8, count.len()) != count.as_slice() {
+            return Err("Async lab: worker-count patch did not match; refusing invalid capture".into());
+        }
+        if std::slice::from_raw_parts((base + s.async_compute.rva) as *const u8, switch.len()) != switch.as_slice() {
+            return Err("Async lab: unexpected async switch bytes; refusing invalid capture".into());
+        }
+        if workers == 5 && !enabled {
+            let mut off = switch.clone();
+            off[last] = 0;
+            larp_loader::patch(base + s.async_compute.rva, &switch, &off)
+                .map_err(|e| format!("Async lab: disabling stock async failed: {e}"))?;
+        }
+    }
+    tracing::info!(workers, async_compute=enabled, context_slots_required=if enabled {workers*2+1} else {workers+1}, "VOID async lab: verified title startup instructions");
+    Ok(())
+}
+'''
     patched[WARM_MAIN]=sm610.main(patched[WARM_MAIN])
     # Capture physical adapter names after the host-name guard but before
     # menu_choices (NVAPI can load proxies), mods::load_all or Streamline.
