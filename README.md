@@ -221,3 +221,8 @@ Open **F10 → Controls** to view and rebind the engine's 40 gameplay keyboard/m
 ### 4.0 async lab (experimental branch)
 
 Use Forge with Stock shaders: Lab A (5 workers, async on), Lab B (5 workers, async off), Lab C (8 workers, async off). All use saved graphics, no frame generation/MFG, LPT off, Reflex sleep on and native timing. Match save, route and cache state; back up saves first. Known title startup instructions must match the requested mode or launch fails. These are verified startup instructions, not proof of actual GPU overlap or performance. Expanded worker async is deliberately prohibited pending a complete context and texture-state layout audit. Main remains 3.5.9.
+
+
+### Local developer builds
+
+A packed `VOID.exe` opened from the root of a complete source checkout runs directly against the verified local engine, DLLs and shaders. No release or GitHub updater is required. The checkout keeps its own runtime cache, logs, controls and settings; on first launch missing settings are copied from the stable LocalAppData installation. Documents saves remain shared. The release picker and automatic updates are disabled in this mode. For ordinary consumer installation, copy the packed executable outside the checkout and use the normal published-release updater.

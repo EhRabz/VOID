@@ -40,6 +40,16 @@ fn copy_missing(src:&Path,dst:&Path)->Reply<()>{
     }
     Ok(())
 }
+// Seed only missing settings from stable; never overwrite either installation.
+pub(super) fn seed_local_settings(new:&Path)->Reply<()> {
+    let Some(local)=std::env::var_os("LOCALAPPDATA") else{return Ok(())};
+    let old=PathBuf::from(local).join("VOID");
+    if !old.is_absolute() || fs::symlink_metadata(&old).is_ok_and(|m|reparse(&m)){return Ok(())}
+    let old_launcher=old.join("launcher");let new_launcher=new.join("launcher");
+    if fs::symlink_metadata(&old_launcher).is_ok_and(|m|reparse(&m)) || fs::symlink_metadata(&new_launcher).is_ok_and(|m|reparse(&m)){return Ok(())}
+    for name in ["settings.json","launch.ini"]{copy_missing(&old_launcher.join(name),&new_launcher.join(name))?;}
+    Ok(())
+}
 pub(super) fn migrate(old:&Path,new:&Path)->Reply<()>{
     if fs::canonicalize(old).map_err(err)?==fs::canonicalize(new).map_err(err)?{return Ok(())}
     // Only migrate a real legacy installation, not arbitrary Downloads/Desktop folders.

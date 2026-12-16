@@ -171,7 +171,23 @@ pub(super)fn runtime_available(root:&Path)->bool{
     })();
     read.unwrap_or(false)
 }
+// A packed executable beside its complete source checkout is a developer build.
+ // Verify the local manifest and payload before selecting its isolated runtime.
+pub(super) fn local_checkout(exe:&Path)->Reply<Option<PathBuf>> {
+    let Some(root)=exe.parent() else {return Ok(None)};
+    if !root.join("Build VOID.cmd").is_file() || !root.join("launcher/package.json").is_file() || !root.join("setup/void_engine.py").is_file(){return Ok(None)}
+    let root=fs::canonicalize(root).map_err(err)?;
+    let info:Value=serde_json::from_slice(&fs::read(checked(&root,"update.json")?).map_err(err)?).map_err(err)?;
+    manifest(&info,VERSION)?;
+    let payload=Payload::read(exe,VERSION)?;
+    for (n,b) in payload.entries(VERSION) {
+        if !same_bytes(&checked(&root,n)?,b)? {return Err(format!("Local build output does not match packed VOID.exe: {n}. Run Build VOID.cmd again."))}
+    }
+    if !runtime_available(&root){return Err("Local runtime incomplete. Extract the complete source checkout and build again.".into())}
+    Ok(Some(root))
+}
 #[tauri::command]pub(super)fn runtime_ready(state:State<Launcher>)->bool{runtime_available(&state.root)}
+#[tauri::command]pub(super)fn local_build(state:State<Launcher>)->bool{state.local_build}
 fn check(root:&Path,launcher:&Path)->Reply<Value>{
     let bootstrap=!runtime_available(root);
     let c=client()?;
@@ -335,7 +351,8 @@ pub(super)fn worker_mode()->bool{
     if let Err(e)=result{message(&format!("{e}\nSee .void-update/last-update.log. If an update is interrupted, run VOID.exe --void-recover after closing all instances."))}
     true
 }
-#[tauri::command]pub(super)async fn release_list()->Reply<Value>{
+#[tauri::command]pub(super)async fn release_list(state:State<'_,Launcher>)->Reply<Value>{
+    if state.local_build{return Ok(json!([]))}
     tauri::async_runtime::spawn_blocking(move||->Reply<Value>{
         let c=client()?;let mut out=Vec::new();
         for page in 1..=10 {
@@ -358,16 +375,19 @@ pub(super)fn worker_mode()->bool{
         out.sort_by(|a,b|b.0.cmp(&a.0));Ok(json!(out.into_iter().map(|(_,v)|v).collect::<Vec<_>>()))
     }).await.map_err(err)?
 }
-#[tauri::command]pub(super)async fn release_plan(version:String)->Reply<Value>{
+#[tauri::command]pub(super)async fn release_plan(state:State<'_,Launcher>,version:String)->Reply<Value>{
+    if state.local_build{return Err("GitHub release installation is disabled for local developer builds.".into())}
     tauri::async_runtime::spawn_blocking(move||->Reply<Value>{
         let c=client()?;let p=release(&c,Some(&version))?.ok_or("No compatible release")?;
         Ok(json!({"version":p.v,"commit":p.token,"available":true}))
     }).await.map_err(err)?
 }
 #[tauri::command]pub(super)async fn update_check(state:State<'_,Launcher>)->Reply<Value>{
+    if state.local_build{return Ok(json!({"version":VERSION,"commit":"","available":false,"bootstrap":false,"local":true}))}
     let root=state.root.clone();let exe=std::env::current_exe().map_err(err)?;tauri::async_runtime::spawn_blocking(move||check(&root,&exe)).await.map_err(err)?
 }
 #[tauri::command]pub(super)fn update_install(app:AppHandle,state:State<Launcher>,version:String,commit:String)->Reply<()>{
+    if state.local_build{return Err("Local developer build: rebuild from source instead of installing a GitHub release.".into())}
     let mut child=state.child.lock().map_err(err)?;
     if let Some(p)=child.as_mut(){if p.try_wait().map_err(err)?.is_none(){return Err("Stop the game before updating".into())}}
     if !hex(&commit,40)||self::version(&version)?<[3,3,5]{return Err("Invalid update target".into())}
