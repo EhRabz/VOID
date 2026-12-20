@@ -209,6 +209,5 @@ Use your own lawfully obtained game files. No game assets or user saves are dist
 
 **VOID — BY RABZ**
 
-Built to push the translation layer further.
 
 </div>
