@@ -175,6 +175,8 @@ The focus remains on native performance and visual correctness. Experimental opt
 | `%LOCALAPPDATA%\VOID\forge\logs` | Forge capture logs |
 | `Documents\VOID\data` | Saves and player data (including redirected Documents) |
 
+**Save location:** All saved games and player data are stored in your Windows Documents folder under `Documents\VOID\data`, not in the launcher folder or LocalAppData. For the current game, saves are located under `Documents\VOID\data\7952987A\saves`. You can open the folder directly from VOID's Save Manager.
+
 `VOID.exe` remains wherever you put it and is replaced in place by the updater. Existing saves take priority; old data is not deleted by the normal migration. Developer source and build files remain in the checkout.
 
 ## Benchmarking and bug reports
