@@ -1,0 +1,131 @@
+import { invoke } from '@tauri-apps/api/core'
+import './app-maker.css'
+import { supportedNatives } from './app-native-supported'
+import { commands, presets, searchCommands, fields, defaults, commandCode, vehicleModels } from './app-command-library'
+
+type Row = {label:string,kind:'teleport'|'back'|'folder'|'lua'|'toggle'|'numeric',target?:string,code?:string,toggle?:boolean,value?:number,min?:number,max?:number,step?:number,confirm?:boolean}
+type Page = {id:string,title:string,rows:Row[]}
+type App = {id:string,native_id:number,name:string,icon:string,pages:Page[]}
+const newAppId=()=>{try{return crypto.randomUUID()}catch{return 'app-'+Date.now().toString(36)+Math.random().toString(36).slice(2,10)}}
+type Project = {apps:App[]}
+type RowPicker = {query:string, choice:string, values:string[], error:string, pending:boolean}
+let pickers=new WeakMap<Row,RowPicker>()
+const marker='-- void-app-command: '
+function commandInfo(r:Row):{choice:string,values:string[],code:string}{
+  const code=r.code??''
+  if(r.kind!=='lua')return {choice:r.kind,values:[],code}
+  if(code.startsWith(marker)){
+    const end=code.indexOf('\n')
+    if(end>0)try{
+      const [name,label,category,values]=JSON.parse(decodeURIComponent(code.slice(marker.length,end))) as [string,string,string,string[]]
+      const i=commands.findIndex(c=>c.name===name&&c.label===label&&c.category===category)
+      if(i>=0&&Array.isArray(values)&&values.every(v=>typeof v==='string')&&commandCode(commands[i],values)===code.slice(end+1))return {choice:`cmd:${i}`,values,code:code.slice(end+1)}
+    }catch{}
+  }
+  // Recognize existing 2.5.0 rows where the generated code matches the defaults.
+  for(const {c,i} of commands.map((c,i)=>({c,i})).filter(({c})=>c.label.slice(0,36)===r.label))try{
+    const values=defaults(c);if(commandCode(c,values)===code)return {choice:`cmd:${i}`,values,code}
+  }catch{}
+  return {choice:'lua',values:[],code}
+}
+function rowPicker(r:Row){let st=pickers.get(r);if(!st){const info=commandInfo(r);st={query:'',choice:info.choice,values:info.values,error:'',pending:false};pickers.set(r,st)}return st}
+const builtins=[{value:'teleport',label:'Teleport to waypoint',search:'teleport waypoint map'},{value:'back',label:'Return to Home',search:'return home back'},{value:'toggle',label:'Toggle option',search:'toggle switch on off option'},{value:'numeric',label:'Numeric option',search:'numeric number value slider option'},{value:'lua',label:'Custom Luau',search:'custom lua luau script code'}]
+const commandLabel=(choice:string)=>choice.startsWith('cmd:')?commands[Number(choice.slice(4))]?.label??'Custom Luau':builtins.find(b=>b.value===choice)?.label??'Choose a command'
+function option(value:string,label:string,selected:string){return `<option value="${esc(value)}" ${value===selected?'selected':''}>${esc(label)}</option>`}
+// A native select cannot contain collapsible categories. Use an inline anchored
+// dropdown with native disclosure controls, preserving the original command keys.
+const categoryOrder=['Player','Vehicle','NPC','Weapons','Police','World','Objects','Camera & Graphics','Audio','Phone actions','UI & HUD','Game & Systems','Advanced','Not implemented yet']
+const categoryMap:Record<string,string>={PLAYER:'Player',ATTRIBUTE:'Player',VEHICLE:'Vehicle',AITRANSPORT:'Vehicle',PED:'NPC',TASK:'NPC',PERSCHAR:'NPC',POPULATION:'NPC',FLOCK:'NPC',AICOVERPOINT:'NPC',ANIMSCENE:'NPC',ANIMSCRIPT:'NPC',IK:'NPC',WEAPON:'Weapons',LAW:'Police',CLOCK:'World',MISC:'World',FIRE:'World',WATER:'World',INTERIOR:'World',PATH:'World',VOLUME:'World',MAP:'World',OBJECT:'Objects',ENTITY:'Objects',PROPSET:'Objects',PHYSICS:'Objects',SHAPETEST:'Objects',DECORATOR:'Objects',CAM:'Camera & Graphics',CAMERA:'Camera & Graphics',GRAPHICS:'Camera & Graphics',TXD:'Camera & Graphics',AUDIO:'Audio',MOBILE:'Phone actions',HUD:'UI & HUD',DATABINDING:'UI & HUD',UIAPPS:'UI & HUD',UIEVENTS:'UI & HUD',UILOG:'UI & HUD',LOCALIZATION:'UI & HUD',INVENTORY:'Game & Systems',ITEMDATABASE:'Game & Systems',ITEMSETS:'Game & Systems',COLLECTABLE:'Game & Systems',STATS:'Game & Systems',UNLOCK:'Game & Systems',SCRIPT:'Game & Systems',STREAMING:'Game & Systems',EVENT:'Game & Systems',DATAFILE:'Game & Systems',PAD:'Game & Systems',DLC:'Game & Systems',NETWORK:'Advanced',SOCIALCLUB:'Advanced',DEBUG:'Advanced',SYSTEM:'Advanced',BUILTIN:'Advanced',VISE:'Advanced'}
+const rawOnly=(name:string)=>/^(?:_?[A-Z][A-Z0-9]*_)?(?:0x)?[0-9a-f]{8,}$/i.test(name.split('::').pop()??'')
+const supportedNames=new Set([...supportedNatives,'VOID::HEAL','VOID::REPAIR_VEHICLE','VOID::CLEAN_VEHICLE','VOID::CLEAR_WANTED','VOID::NOTIFY','CLOCK::SET_CLOCK_TIME','CLOCK::PAUSE_CLOCK','MISC::CLEAR_OVERRIDE_WEATHER','MISC::CLEAR_WEATHER_TYPE_PERSIST'])
+const isAvailable=(c:typeof commands[number])=>supportedNames.has(c.name)&&!!c.sig
+const visibleCount=commands.filter(c=>!rawOnly(c.name)&&isAvailable(c)).length+3
+function choiceButton(value:string,label:string,i:number,st:RowPicker,available=true){return `<button type="button" class="am-command-option${st.choice===value?' am-chosen':''}" data-am="pick-command" data-i="${i}" data-choice="${esc(value)}" aria-pressed="${st.choice===value}" ${available?'':'disabled title="No standalone VOID executor yet"'}>${esc(label)}</button>`}
+function allOptions(st:RowPicker,i:number){
+ const words=st.query.trim().toLowerCase().replace(/_/g,' ').split(/\s+/).filter(Boolean)
+ const searching=words.length>0, basic=builtins.filter(b=>words.every(w=>b.search.includes(w)))
+ const results=searchCommands(st.query,'All',false).filter(({c})=>!rawOnly(c.name))
+ const sections=new Map<string,string[]>()
+ function add(category:string,html:string){let items=sections.get(category);if(!items){items=[];sections.set(category,items)}items.push(html)}
+ for(const b of basic){const available=!['lua','teleport'].includes(b.value);add(available?'Phone actions':'Not implemented yet',choiceButton(b.value,b.label,i,st,available))}
+ for(const {c,i:ci} of results){const preset=ci<presets.length;const available=isAvailable(c);const group=!available?'Not implemented yet':preset?c.category:(categoryMap[c.category]??'Advanced');add(group,choiceButton(`cmd:${ci}`,c.label,i,st,available))}
+ const html=categoryOrder.filter(k=>sections.has(k)).map(k=>{const items=sections.get(k)!;return `<details class="am-command-category" ${(searching&&k!=='Not implemented yet')||k==='Player'?'open':''}><summary>${esc(k)} <span>${items.length}</span></summary><div class="am-command-options">${items.join('')}</div></details>`}).join('')
+ return {html:html||'<p class="am-no-results">No matching commands.</p>',count:basic.length+results.length}
+}
+function fillDropdown(root:HTMLElement,i:number){const r=page().rows[i];if(!r||r.kind==='folder')return;const st=rowPicker(r),menu=root.querySelector<HTMLElement>(`[data-am-menu="${i}"]`);if(!menu)return;const result=allOptions(st,i);menu.innerHTML=result.html;menu.dataset.loaded='1';const count=root.querySelector<HTMLElement>(`[data-am-count="${i}"]`);if(count)count.textContent=`${result.count.toLocaleString()} matching commands`}
+function closeDropdowns(root:HTMLElement,except?:number){root.querySelectorAll<HTMLDetailsElement>('.am-command-picker[open]').forEach(d=>{if(Number(d.dataset.i)!==except)d.open=false})}
+function commitCommand(r:Row,st:RowPicker){
+  if(!st.choice.startsWith('cmd:')){r.kind=st.choice as Row['kind'];r.label=commandLabel(st.choice);r.target='';r.code=r.kind==='lua'?(commandInfo(r).code||'vise.log("App action executed")'):'';if(r.kind==='toggle')r.toggle=r.toggle??false;if(r.kind==='numeric'){r.value=r.value??0;r.min=r.min??0;r.max=r.max??100;r.step=r.step??1}st.pending=false;return}
+  const c=commands[Number(st.choice.slice(4))];if(!c)throw Error('Command not found')
+  const generated=commandCode(c,st.values)
+  const code=marker+encodeURIComponent(JSON.stringify([c.name,c.label,c.category,st.values]))+'\n'+generated
+  if(new TextEncoder().encode(code).length>4096)throw Error('Command exceeds the 4096-byte Luau limit')
+  r.kind='lua';r.target='';r.label=c.label.slice(0,36);r.code=code;st.pending=false
+}
+function applyParameter(r:Row,st:RowPicker,index:number,value:string){
+  st.values[index]=value;st.pending=true
+  try{const label=r.label;commitCommand(r,st);r.label=label;st.error=''}catch(err){st.error=String(err)}
+}
+function rowControls(r:Row,i:number){
+  if(r.kind==='folder')return `<button type="button" data-am="open-folder" data-i="${i}">Open folder →</button>`
+  const st=rowPicker(r),c=st.choice.startsWith('cmd:')?commands[Number(st.choice.slice(4))]:undefined
+  const fs=c?fields(c):[]
+  const args=c?.sig&&fs.length?`<div class="am-inline-args">${fs.map((t,j)=>{const label=c.labels?.[j]??`Argument ${j+1} (${t})`,value=st.values[j]??'';return `<label>${esc(label)}${t==='b'||t==='h'?`<select data-am-arg="${j}" data-i="${i}">${(t==='b'?['true','false']:['player','vehicle']).map(v=>option(v,v==='player'?'Current player':v==='vehicle'?'Current vehicle':v,value)).join('')}</select>`:`<input data-am-arg="${j}" data-i="${i}" value="${esc(value)}" ${c.custom==='spawnVehicle'&&j===0?`list="am-vehicle-models-${i}"`:''} placeholder="${t==='u32'?'Number or joaat:NAME':t==='v3'?'X, Y, Z':t==='u64'||t==='i64'?'0x…':''}">`}</label>`}).join('')}${c.custom==='spawnVehicle'?`<datalist id="am-vehicle-models-${i}">${vehicleModels.map(m=>`<option value="${esc(m.hash)}">${esc(m.name)}</option>`).join('')}</datalist>`:''}</div>`:''
+  return `<details class="am-command-picker" data-i="${i}"><summary data-am-picker="${i}" aria-label="Command for row ${i+1}"><span data-am-current="${i}">${esc(commandLabel(st.choice))}</span></summary><div class="am-command-menu" data-am-menu="${i}"></div></details><input type="search" data-am-input="search" data-i="${i}" placeholder="Search commands…" aria-label="Search commands for row ${i+1}" value="${esc(st.query)}"><small class="am-match-count" data-am-count="${i}">${st.query?'Open dropdown for matches':`${visibleCount.toLocaleString()} commands`}</small>${c&&!isAvailable(c)?'<small class="am-command-note">This saved command has no standalone VOID executor.</small>':c&&!c.sig?`<small class="am-command-note">Advanced Luau: configure the calling convention before publishing.</small>`:''}${args}<p class="am-inline-error" data-am-error="${i}" role="status">${esc(st.error||(st.pending?'Correct the command parameters before publishing.':''))}</p>${r.kind==='lua'&&st.choice==='lua'?`<textarea data-am-input="code" data-i="${i}" rows="4" maxlength="4096" spellcheck="false" placeholder='vise.log("Hello from my app")'>${esc(commandInfo(r).code)}</textarea>`:''}`
+}
+const W=512,H=1024,MAX_FRAMES=512
+const blankRow=():Row=>({label:'Return to Home',kind:'back'})
+let activeRoot:HTMLElement|null=null
+let draft:Project|null=null, appIndex=0, pageId='home', selected=0, ready=false, busy=false, status='', published=false
+const esc=(s:string)=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!))
+const count=()=>(draft?.apps.reduce((n,a)=>n+a.pages.reduce((m,p)=>m+p.rows.length,0),0)??0)
+const image=(url:string)=>new Promise<HTMLImageElement>((resolve,reject)=>{const im=new Image();im.onload=()=>resolve(im);im.onerror=()=>reject(new Error('Could not decode icon'));im.src=url})
+
+function rounded(c:CanvasRenderingContext2D,x:number,y:number,w:number,h:number,r:number,fill:string,stroke?:string){c.beginPath();c.roundRect(x,y,w,h,r);c.fillStyle=fill;c.fill();if(stroke){c.strokeStyle=stroke;c.lineWidth=2;c.stroke()}}
+function text(c:CanvasRenderingContext2D,s:string,x:number,y:number,max:number,size:number,color='#fff',bold=false){c.font=`${bold?'700':'400'} ${size}px Segoe UI, Arial, sans-serif`;c.fillStyle=color;c.textBaseline='middle';let t=s;while(t.length>1&&c.measureText(t).width>max)t=t.slice(0,-1);if(t!==s){while(t.length>1&&c.measureText(t+'…').width>max)t=t.slice(0,-1);t+='…'}c.fillText(t,x,y)}
+async function appIcon(a:App,i:number){return image(a.icon || '/app-maker-default.png')}
+function drawIcon(c:CanvasRenderingContext2D,im:HTMLImageElement,x:number,y:number,size:number){c.save();c.beginPath();c.roundRect(x,y,size,size,18);c.clip();c.fillStyle='#22192b';c.fillRect(x,y,size,size);c.drawImage(im,x,y,size,size);c.restore()}
+function drawMenu(c:CanvasRenderingContext2D,a:App,p:Page,sel:number,im:HTMLImageElement){
+  c.fillStyle='#0e1119';c.fillRect(0,0,W,H);rounded(c,26,38,460,122,28,'#191c2a');drawIcon(c,im,48,63,74);text(c,a.name,145,98,315,44,'#fff',true);text(c,'VOID APP',147,139,310,18,'#a0a9bd',true);text(c,p.title,30,226,452,33,'#fff',true)
+  const gap=12, rowH=Math.min(120,Math.floor((570-gap*(p.rows.length-1))/p.rows.length));
+  p.rows.forEach((r,i)=>{const y=265+i*(rowH+gap);rounded(c,30,y,452,rowH,20,i===sel?'#30203f':'#191d28',i===sel?'#d56df3':'#414858');text(c,r.label,50,y+rowH/2,402,r.label.length>26?23:27,'#fff',true);if(r.kind==='folder')text(c,'›',450,y+rowH/2,25,28,'#e0b5f8',true)})
+  c.strokeStyle='#414858';c.lineWidth=2;c.beginPath();c.moveTo(30,854);c.lineTo(482,854);c.stroke();c.textAlign='center';text(c,'↑ / ↓  SELECT',256,892,450,25,'#d7dce6',true);text(c,'A / ENTER   •   B / BACK',256,938,460,22,'#a8b2c3');c.textAlign='left';rounded(c,169,977,174,8,4,'#f2f2f7')
+}
+function page(){return draft!.apps[appIndex].pages.find(p=>p.id===pageId)??draft!.apps[appIndex].pages[0]}
+function setStatus(root:HTMLElement,s:string){status=s;const el=root.querySelector<HTMLElement>('.am-status');if(el)el.textContent=s}
+function delTree(a:App,id:string){const p=a.pages.find(p=>p.id===id);if(p)for(const r of p.rows)if(r.kind==='folder'&&r.target)delTree(a,r.target);a.pages=a.pages.filter(p=>p.id!==id)}
+async function preview(root:HTMLElement){if(!draft)return;const a=draft.apps[appIndex],pg=page(),sel=Math.min(selected,pg.rows.length-1);const c=root.querySelector<HTMLCanvasElement>('canvas');if(!c)return;try{const im=await appIcon(a,appIndex);if(!c.isConnected)return;drawMenu(c.getContext('2d')!,a,pg,sel,im)}catch{}}
+function render(root:HTMLElement){if(!draft){root.innerHTML=`<section class="am"><h2>App Maker</h2><p class="am-status">${esc(status||'Loading…')}</p></section>`;return}
+  if(!draft.apps.length){root.innerHTML=`<section class="am"><h2>Phone App Maker</h2><p>No custom apps yet. ${esc(status)}</p><button id="am-first">+ Add app</button> <button id="am-empty-save">Save empty app list</button></section>`;root.querySelector<HTMLButtonElement>("#am-empty-save")!.onclick=async()=>{try{await invoke("app_save",{drafts:[]});status="Saved empty app list";render(root)}catch(e){status=String(e);render(root)}};root.querySelector<HTMLButtonElement>("#am-first")!.onclick=()=>{draft!.apps.push({id:newAppId(),native_id:0,name:"New App",icon:"",pages:[{id:"home",title:"Main menu",rows:[blankRow()]}]});appIndex=0;pageId="home";render(root)};return}const a=draft.apps[appIndex],pg=page();pageId=pg.id;selected=Math.min(selected,pg.rows.length-1);
+  root.innerHTML=`<section class="am"><div class="am-heading"><div><h2>Phone App Maker</h2><p>Create apps and nested menus, then Live Push them into the running game.</p></div><span>${count()} menu rows · Local editor</span></div><div class="am-layout"><aside class="am-sidebar"><h3>Apps (${draft.apps.length}/12)</h3>${draft.apps.map((ap,i)=>`<button type="button" class="am-app ${i===appIndex?'am-active':''}" data-am="app" data-i="${i}"><img src="${esc(ap.icon||'/app-maker-default.png')}" alt="">${esc(ap.name)}</button>`).join('')}<button type="button" data-am="new-app" ${draft.apps.length>=12?'disabled':''}>+ Add app</button><button type="button" data-am="delete-app" ${draft.apps.length===0?'disabled':''}>Remove app</button><h3>Pages</h3>${a.pages.map(p=>`<button type="button" class="${p.id===pageId?'am-active':''}" data-am="page" data-id="${esc(p.id)}">${esc(p.title)}</button>`).join('')}</aside><div class="am-editor"><label>App name<input id="am-name" value="${esc(a.name)}" maxlength="24"></label><label>Icon (PNG/JPEG/WebP)<input id="am-icon" type="file" accept="image/png,image/jpeg,image/webp"></label><label>Page title<input id="am-title" value="${esc(pg.title)}" maxlength="32"></label><h3>Menu rows</h3>${pg.rows.map((r,i)=>`<div class="am-row ${selected===i?'am-active':''}" data-i="${i}"><div class="am-row-top"><button type="button" data-am="highlight" data-i="${i}">${i+1}</button><input data-am-input="label" data-i="${i}" maxlength="36" value="${esc(r.label)}" aria-label="Row label"><button type="button" data-am="up" data-i="${i}" ${i===0?'disabled':''}>↑</button><button type="button" data-am="down" data-i="${i}" ${i===pg.rows.length-1?'disabled':''}>↓</button><button type="button" data-am="delete-row" data-i="${i}" ${pg.rows.length===1?'disabled':''}>×</button></div>${rowControls(r,i)}</div>`).join('')}<div class="am-actions"><button type="button" data-am="add-row" ${pg.rows.length>=6||count()>=MAX_FRAMES?'disabled':''}>+ Action</button><button type="button" data-am="add-folder" ${pg.rows.length>=6||count()+2>MAX_FRAMES?'disabled':''}>+ Folder</button></div></div><div class="am-preview"><h3>Phone preview</h3><canvas width="512" height="1024"></canvas></div></div><div class="am-actions am-footer"><button type="button" class="am-publish" data-am="live-push" ${!ready||busy?'disabled':''}>${busy?'Pushing…':'Live Push Apps'}</button><button type="button" data-am="publish" ${!ready||busy?'disabled':''}>Save apps locally</button><button type="button" data-am="restore" ${busy?'disabled':''}>Reload saved apps</button><span class="am-status" role="status">${esc(status)}</span></div><p class="am-note">Save locally or Live Push to update your apps. Live Push confirms when the running game has applied the changes.</p></section>`;
+  // Open only one dropdown at a time. Category nodes are built lazily.
+  root.onpointerdown=e=>{const t=e.target as HTMLElement;const picker=t.closest<HTMLDetailsElement>('.am-command-picker');const search=t.closest<HTMLElement>('input[data-am-input="search"]');closeDropdowns(root,picker?Number(picker.dataset.i):search?Number(search.dataset.i):undefined)}
+  root.onkeydown=e=>{if(e.key==='Escape'){closeDropdowns(root);return}}
+  root.querySelectorAll<HTMLDetailsElement>('.am-command-picker').forEach(d=>{d.ontoggle=()=>{if(d.open){const i=Number(d.dataset.i);closeDropdowns(root,i);const menu=d.querySelector<HTMLElement>('.am-command-menu');if(!menu?.dataset.loaded)fillDropdown(root,i)}}})
+  root.oninput=e=>{const t=e.target as HTMLInputElement|HTMLTextAreaElement;if(!draft||busy)return;const p=page(),i=Number(t.dataset.i),r=p.rows[i];
+    if(t.dataset.amInput==='search'&&r){rowPicker(r).query=t.value;closeDropdowns(root,i);const picker=root.querySelector<HTMLDetailsElement>(`.am-command-picker[data-i="${i}"]`);if(picker)picker.open=true;fillDropdown(root,i);return}
+    if(t.dataset.amArg!==undefined&&r){const st=rowPicker(r);applyParameter(r,st,Number(t.dataset.amArg),t.value);const err=root.querySelector(`[data-am-error="${i}"]`);if(err)err.textContent=st.error;return}
+    if(t.id==='am-name')draft.apps[appIndex].name=t.value;if(t.id==='am-title')p.title=t.value;if(t.dataset.amInput==='label'&&r)r.label=t.value;if(t.dataset.amInput==='code'&&r){r.code=t.value;const st=rowPicker(r);st.choice='lua';st.values=[];st.pending=false;st.error='';const current=root.querySelector<HTMLElement>(`[data-am-current="${i}"]`);if(current)current.textContent='Custom Luau';const menu=root.querySelector<HTMLElement>(`[data-am-menu="${i}"]`);if(menu)delete menu.dataset.loaded;root.querySelector(`[data-am-error="${i}"]`)!.textContent='';t.closest('.am-row')?.querySelector('.am-inline-args')?.remove();t.closest('.am-row')?.querySelector('.am-command-note')?.remove()}void preview(root)};
+  root.onchange=async e=>{const t=e.target as HTMLInputElement|HTMLSelectElement;if(!draft||busy)return;const i=Number(t.dataset.i),r=page().rows[i];if(t.dataset.amArg!==undefined&&r){const st=rowPicker(r);applyParameter(r,st,Number(t.dataset.amArg),t.value);const err=root.querySelector(`[data-am-error="${i}"]`);if(err)err.textContent=st.error;return}if(t.id==='am-icon'){const file=(t as HTMLInputElement).files?.[0];if(!file)return;if(file.size>20*1024*1024){setStatus(root,'Icon must be under 20 MB.');return}const targetApp=draft.apps[appIndex];const url=URL.createObjectURL(file);try{const im=await image(url);const cv=document.createElement('canvas');cv.width=cv.height=128;const ctx=cv.getContext('2d')!;const size=Math.min(im.naturalWidth,im.naturalHeight);ctx.drawImage(im,(im.naturalWidth-size)/2,(im.naturalHeight-size)/2,size,size,0,0,128,128);if(!draft?.apps.includes(targetApp))return;targetApp.icon=cv.toDataURL('image/png');status='Icon imported — save or Live Push to apply';if(activeRoot?.isConnected)render(activeRoot)}catch(err){setStatus(root,String(err))}finally{URL.revokeObjectURL(url)}}};
+  root.onclick=async e=>{const btn=(e.target as HTMLElement).closest<HTMLButtonElement>('button[data-am]');if(!btn||btn.disabled||!draft||busy)return;const cmd=btn.dataset.am,i=Number(btn.dataset.i),p=page(),app=draft.apps[appIndex];switch(cmd){
+    case'pick-command':{const r=p.rows[i];if(!r)return;const st=rowPicker(r),choice=btn.dataset.choice!;if(choice===st.choice){closeDropdowns(root);return}st.choice=choice;const c=choice.startsWith('cmd:')?commands[Number(choice.slice(4))]:undefined;st.values=c?defaults(c):[];st.error='';st.pending=true;try{commitCommand(r,st);status=c&&!c.sig?'Advanced template selected. Configure its ABI before publishing.':'Command assigned.'}catch(err){st.error=String(err)}selected=i;break}
+    case'app':appIndex=i;pageId='home';selected=0;break;
+    case'page':pageId=btn.dataset.id!;selected=0;break;
+    case'new-app':if(draft.apps.length<12){draft.apps.push({id:newAppId(),native_id:0,name:'New App',icon:'',pages:[{id:'home',title:'Main menu',rows:[blankRow()]}]});appIndex=draft.apps.length-1;pageId='home';selected=0}break;
+    case'delete-app':if(draft.apps.length>0){draft.apps.splice(appIndex,1);appIndex=0;pageId='home';selected=0}break;
+    case'highlight':selected=i;break;
+    case'up':case'down':{const j=i+(cmd==='up'?-1:1);if(j>=0&&j<p.rows.length){[p.rows[i],p.rows[j]]=[p.rows[j],p.rows[i]];selected=j}break}
+    case'delete-row':if(p.rows.length>1){const r=p.rows.splice(i,1)[0];if(r.kind==='folder'&&r.target)delTree(app,r.target)}break;
+    case'add-row':if(p.rows.length<6&&count()<MAX_FRAMES){const row:Row={label:'New action',kind:'lua',code:''};const choice=commands.findIndex(c=>c.name==='VOID::NOTIFY');const st:RowPicker={query:'',choice:`cmd:${choice}`,values:defaults(commands[choice]),error:'',pending:false};commitCommand(row,st);pickers.set(row,st);p.rows.push(row);selected=p.rows.length-1}break;
+    case'add-folder':if(p.rows.length<6&&count()+2<=MAX_FRAMES){const id='page_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,7);p.rows.push({label:'New folder',kind:'folder',target:id});app.pages.push({id,title:'New folder',rows:[blankRow()]});selected=p.rows.length-1}break;
+    case'open-folder':pageId=p.rows[i].target!;selected=0;break;
+    case'publish':case'live-push':{if(!ready)return;if(draft.apps.some(a=>a.pages.some(p=>p.rows.some(r=>pickers.get(r)?.pending)))){setStatus(root,'Correct invalid command parameters before publishing.');return;}busy=true;status=cmd==='live-push'?'Pushing apps to the game…':'Saving apps…';render(root);try{const snapshot=JSON.parse(JSON.stringify(draft)) as Project;const drafts=snapshot.apps.map(a=>({id:a.id,native_id:a.native_id,name:a.name,icon:a.icon,menu:JSON.stringify(a.pages)}));if(cmd==='live-push'){status=await invoke<string>('app_live_push',{drafts})}else{await invoke('app_save',{drafts});status='Saved apps and cached icons locally'}published=true}catch(err){status=String(err)}finally{busy=false;if(activeRoot?.isConnected)render(activeRoot)}return}
+    case'restore':{busy=true;render(root);try{draft=await loadProject();appIndex=0;pageId='home';selected=0;status='Reloaded saved apps';published=false}catch(err){status=String(err)}finally{busy=false;if(activeRoot?.isConnected)render(activeRoot)}return}
+  }render(root)};
+
+  // Prevent edits while generating and saving an immutable snapshot.
+  if(busy)root.querySelectorAll<HTMLInputElement|HTMLTextAreaElement|HTMLSelectElement|HTMLButtonElement>('input,textarea,select,button').forEach(x=>x.disabled=true)
+  void preview(root)
+}
+async function loadProject():Promise<Project>{const rows=await invoke<{id:string,native_id:number,name:string,icon:string,menu:string}[]>('app_drafts');return {apps:rows.map(a=>{let pages:Page[];try{pages=JSON.parse(a.menu);if(!Array.isArray(pages)||!pages.length||!pages.some(p=>p.id==='home'))throw Error('legacy')}catch{pages=[{id:'home',title:'Main menu',rows:a.menu.split(/\r?\n/).filter(Boolean).map(label=>({label,kind:'lua',code:''}))}];if(!pages[0].rows.length)pages[0].rows.push(blankRow())}return {id:a.id||newAppId(),native_id:a.native_id||0,name:a.name,icon:a.icon,pages}})}}
+export function appMakerMount(root:HTMLElement){activeRoot=root;if(draft){render(root);return}status='Loading apps…';render(root);void loadProject().then(x=>{draft=x;ready=true;status='Local editor ready';if(activeRoot?.isConnected)render(activeRoot)}).catch(e=>{status=String(e);if(activeRoot?.isConnected)render(activeRoot)})}

@@ -1,0 +1,11 @@
+/VOID.exe
+/launcher/node_modules/
+/launcher/.pnpm-store/
+/launcher/dist/
+/launcher/target/
+/launcher/src-tauri/target/
+/engine/target/
+/setup/engine-build/
+/release-notes.md
+__pycache__/
+*.pyc
