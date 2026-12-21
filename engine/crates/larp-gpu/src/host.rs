@@ -8491,6 +8491,17 @@ impl Host {
             }
             Some(idx)
         }
+        // Launch private detile work before preparing graphics texture states,
+        // copy waves, and their command list. Every GPU upload (including an
+        // unavailable destination) is retired with this submission below.
+        let ticket = if crate::native64::enabled() {
+            let jobs: Vec<_> = ops.iter().flat_map(|op| match op {
+                Op::GpuUpload { jobs, .. } => jobs.as_slice(),
+                _ => &[],
+            }).collect();
+            crate::native64::dispatch(self, &jobs)
+        } else { None };
+        let native = ticket.is_some();
         self.graphics_send(crate::queues::SEND_MIP_HANDLES, |_| false);
         let Some((lease, list)) = self.small_list() else {
             fail(format_args!("no host list for the mip handles' copies"));
@@ -8571,12 +8582,6 @@ impl Host {
         let sent = unsafe {
             (|| -> windows::core::Result<()> {
                 let mut barriers: Vec<D3D12_RESOURCE_BARRIER> = Vec::new();
-                // All detile inputs are private immutable upload ranges; only
-                // destination texture copies have the title's ordering edges.
-                let native_jobs:Vec<_>=if crate::native64::enabled(){
-                    step_ops.iter().flat_map(|&i|match &ops[i]{Op::GpuUpload{jobs,..}=>jobs.as_slice(),_=>&[]}).collect()
-                }else{Vec::new()};
-                let native=crate::native64::dispatch(self,&native_jobs);
                 emit_mips_waves(&mut states, &steps, |wave_barriers, wave_step_indices| {
                     if !wave_barriers.is_empty() {
                         barriers.clear();
@@ -8659,6 +8664,19 @@ impl Host {
                 crate::submitzones::host(|| -> windows::core::Result<()> {
                     list.Close()?;
                     let cmd: ID3D12CommandList = list.cast()?;
+                    if let Some(ticket) = ticket {
+                        // Existing object-upload prelude lists do not consume
+                        // these private detile outputs. Keep their ordering,
+                        // but submit them before the native fence handoff.
+                        if !gfx_batch.is_empty() {
+                            self.with_queue(crate::queues::GRAPHICS, |q| {
+                                q.ExecuteCommandLists(gfx_batch);
+                            });
+                            gfx_batch.clear();
+                            self.card_sent(crate::queues::GRAPHICS);
+                        }
+                        ticket.join(self);
+                    }
                     if crate::perf_flags::wddm_batch() {
                         gfx_batch.push(Some(cmd));
                     } else {

@@ -4178,6 +4178,13 @@ impl State {
         }
         if compute || crate::cardzones::draws_by_pipeline() {
             crate::cardzones::mark(list, p.pso.as_raw() as u64, || crate::cardzones::pipeline(p));
+        } else if self.targets.len() == 6 && self.depth != 0 && crate::cardzones::mrt77() {
+            // Keep changes of target set visible even when the PSO stays bound.
+            let key = (self.targets_key ^ (p.pso.as_raw() as u64).rotate_left(19)) & !3;
+            crate::cardzones::mark(list, key, || {
+                let layout = p.state.split_once(" MRT77=").map_or("layout unknown", |(_, layout)| layout);
+                format!("MRT6 {} {} {}", self.targets_name(), layout, crate::cardzones::pipeline(p)).into()
+            });
         } else {
             crate::cardzones::mark(list, self.targets_key | 2, || self.targets_name());
         }

@@ -44,6 +44,7 @@ mod void5_compiler;
 mod flm3;
 mod guarded_facts;
 mod vodka_passes;
+mod pressure72;
 
 use super::{
     Attr, Bin, Cast, Const, Func, Inst, MdDef, Module, Op, Term, Ty, TypeDef, V,
@@ -627,6 +628,7 @@ impl Module {
             self.sink_to_lca();
         }
         if passes & (DEAD | FOLD) == (DEAD | FOLD) { self.void5_compile(passes); }
+        if passes & (DEAD | FOLD) == (DEAD | FOLD) && crate::void72_enabled() { self.run_pressure72(); }
     }
 
     fn quad_float_read(&self, v: V, reads: &std::collections::HashSet<V>) -> Option<(V, u64)> {
@@ -8350,6 +8352,31 @@ mod tests {
 
     fn body(m: &Module, b: usize) -> usize {
         m.blocks[b].body.len()
+    }
+
+    #[test]
+    fn pressure72_moves_only_local_cheap_values_and_recreates_second_use() {
+        let Kit {mut m,b,reads,writes,..}=kit();
+        let a=m.i32(1); let z=m.i32(2);
+        let src=m.call(b,reads,vec![a,z]);
+        let masked=m.bin(b,Bin::And,src,z);
+        let mut vals=Vec::new();
+        for _ in 0..32 { vals.push(m.call(b,reads,vec![a,z])); }
+        let first=m.call(b,writes,vec![masked,a]);
+        for v in vals { m.call(b,writes,vec![v,a]); }
+        let second=m.call(b,writes,vec![masked,a]);
+        m.call(b,writes,vec![src,a]);
+        m.terminate(b,Term::Ret);
+        assert_eq!(m.pressure72(),(1,1,1));
+        let V::Inst(i)=masked else {panic!()};
+        let V::Inst(f)=first else {panic!()};
+        let V::Inst(s)=second else {panic!()};
+        let body=&m.blocks[b].body;
+        assert_eq!(body[body.iter().position(|v|*v==f).unwrap()-1],i);
+        let copy=body[body.iter().position(|v|*v==s).unwrap()-1];
+        assert_ne!(copy,i);
+        assert!(matches!(&m.insts[s as usize].op,Op::Call(_,args) if args[0]==V::Inst(copy)));
+        m.write();
     }
 
     #[test]

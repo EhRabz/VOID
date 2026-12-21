@@ -61,4 +61,4 @@ class Integrated69(unittest.TestCase):
         self.assertIn("'void69_backend':1",(ROOT/'setup/void_engine.py').read_text())
         self.assertIn('integrated69={} exact_folds69={}',(GPU/'frame63.rs').read_text())
         for f in [ROOT/'launcher/package.json',RS.parent/'tauri.conf.json']:
-            self.assertEqual(json.loads(f.read_text())['version'],'1.0.1')
+            self.assertEqual(json.loads(f.read_text())['version'],'1.0.2')

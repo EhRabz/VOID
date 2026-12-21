@@ -83,7 +83,7 @@ class Void70(unittest.TestCase):
         self.assertIn('if v70 && forge {\n    ("'+routes['T']+'"',app)
         ui=(ROOT/'launcher/src/main.ts').read_text(encoding='utf8')
         self.assertEqual(ui.count("forgeMode:play70?'play70':null"),2)
-        self.assertIn("autoCodes='T,V71,T'",ui)
+        self.assertIn("autoCodes='A,B,B,A'",ui)
         self.assertIn('if modern {"sm610"} else {"sm66"}',app)
         self.assertIn('cmd.env("VOID_RENDER70",if v70{"1"}else{"0"})',app)
         self.assertIn('"VOID_RENDER70"',(ROOT/'engine/crates/larp-shader/src/lib.rs').read_text())

@@ -15,13 +15,15 @@ static BATCHES: AtomicU64=AtomicU64::new(0);
 static COMPLETED: AtomicU64=AtomicU64::new(0);
 static FALLBACK: AtomicU64=AtomicU64::new(0);
 static READY: AtomicU64=AtomicU64::new(0);
-pub(crate) fn counters() -> [u64;5] {
+static JOIN_READY: AtomicU64=AtomicU64::new(0);
+static JOIN_WAIT: AtomicU64=AtomicU64::new(0);
+pub(crate) fn counters() -> [u64;7] {
     if enabled() {
         if let Some(Some(q))=QUEUE.get() {
             if let Ok(mut q)=q.try_lock(){q.reap();}
         }
     }
-    [READY.load(Relaxed),JOBS.load(Relaxed),BATCHES.load(Relaxed),COMPLETED.load(Relaxed),FALLBACK.load(Relaxed)]
+    [READY.load(Relaxed),JOBS.load(Relaxed),BATCHES.load(Relaxed),COMPLETED.load(Relaxed),FALLBACK.load(Relaxed),JOIN_READY.load(Relaxed),JOIN_WAIT.load(Relaxed)]
 }
 struct Flight {
     value:u64, jobs:u64,
@@ -67,11 +69,28 @@ fn lane(device:&ID3D12Device)->Option<&'static Mutex<Lane>> {
         }
     }).as_ref()
 }
+/// Fence for an already-submitted batch. Join before the first consumer.
+pub(crate) struct Ticket { fence: ID3D12Fence, value: u64 }
+
+impl Ticket {
+    /// Join only at the first graphics consumer; already completed batches
+    /// require no GPU-side Wait packet. Device removal must not be treated as completion.
+    pub(crate) fn join(self, host: &crate::host::Host) {
+        let done = unsafe { self.fence.GetCompletedValue() };
+        if done == u64::MAX { crate::host::fail(format_args!("VOID64 compute device removed")); }
+        if done >= self.value { JOIN_READY.fetch_add(1,Relaxed); return; }
+        JOIN_WAIT.fetch_add(1,Relaxed);
+        if let Err(e) = host.with_queue(crate::queues::GRAPHICS, |g| unsafe { g.Wait(&self.fence, self.value) }) {
+            crate::host::fail(format_args!("VOID64 graphics handoff failed ({e})"));
+        }
+    }
+}
+
 /// Create and record before submitting, so a failure can safely fall back.
 /// Once ExecuteCommandLists has been called, failures are fatal (not replayed).
-pub(crate) fn dispatch(host:&crate::host::Host,jobs:&[&Prepared])->bool{
-    if !enabled()||jobs.is_empty(){return false}
-    let fallback=||{FALLBACK.fetch_add(jobs.len() as u64,Relaxed);false};
+pub(crate) fn dispatch(host:&crate::host::Host,jobs:&[&Prepared])->Option<Ticket>{
+    if !enabled()||jobs.is_empty(){return None}
+    let fallback=||{FALLBACK.fetch_add(jobs.len() as u64,Relaxed);None};
     // Reject unexpected aliasing instead of relying solely on pool policy.
     let mut resources=std::collections::HashSet::new();
     if jobs.iter().any(|j|j.footprint.Offset!=0 || !resources.insert(j.output().as_raw())) {return fallback()}
@@ -102,16 +121,10 @@ pub(crate) fn dispatch(host:&crate::host::Host,jobs:&[&Prepared])->bool{
         if let Err(e)=q.queue.Signal(&q.fence,value){
             crate::host::fail(format_args!("VOID64 compute signal failed ({e})"));
         }
-        // The graphics copy is submitted after this wait. The inputs are
-        // immutable upload memory and each output was exclusively reserved,
-        // so no wait for older unrelated graphics work is necessary.
-        if let Err(e)=host.with_queue(crate::queues::GRAPHICS,|g|g.Wait(&q.fence,value)){
-            crate::host::fail(format_args!("VOID64 graphics handoff failed ({e})"));
-        }
     }
     q.next=value;
     q.pending.push(Flight{value,jobs:jobs.len() as u64,allocator,list});
     JOBS.fetch_add(jobs.len() as u64,Relaxed);
     BATCHES.fetch_add(1,Relaxed);
-    true
+    Some(Ticket { fence: q.fence.clone(), value })
 }

@@ -19,6 +19,7 @@ impl Drop for Guard {
     }
 }
 pub(super) struct Run {
+    pub async_mode: &'static str,
     pub data: PathBuf,
     pub control: PathBuf,
     pub log: PathBuf,
@@ -29,41 +30,36 @@ const BASE: &str = "schedule-async-5-off-lpt-dynamic-nosleep";
 fn defaults() -> Reply<std::collections::BTreeMap<String, String>> {
     serde_json::from_str(include_str!("autobench_profiles.json")).map_err(err)
 }
-fn load_profiles(root: &Path) -> Reply<std::collections::BTreeMap<String, String>> {
-    let built = defaults()?;
-    let dir = root.join("forge").join("profiles");
-    fs::create_dir_all(&dir).map_err(err)?;
-    let path = dir.join("profiles.json");
-    if !path.exists() {
-        fs::write(&path, include_str!("autobench_profiles.json")).map_err(err)?;
+fn paired(code: &str) -> Option<(&'static str, &'static str)> {
+    match code {
+        "A" => Some(("T","5-on")),
+        "B" => Some(("T","5-off")),
+        "C" => Some(("V72","5-on")),
+        "D" => Some(("V72","5-off")),
+        "E" => Some(("V73","5-on")),
+        "F" => Some(("V73","5-off")),
+        "G" => Some(("V74","5-on")),
+        "H" => Some(("V74","5-off")),
+        "I" => Some(("V75","5-on")),
+        "J" => Some(("V75","5-off")),
+        "K" => Some(("V76","5-on")),
+        "L" => Some(("V76","5-off")),
+        "M" => Some(("V71","5-on")),
+        "N" => Some(("V71","5-off")),
+        "O" => Some(("V64N","5-on")),
+        "P" => Some(("V64N","5-off")),
+        "Q" => Some(("V64S","5-on")),
+        "R" => Some(("V64S","5-off")),
+        "S" => Some(("V65L","5-on")),
+        "T" => Some(("V65L","5-off")),
+        "U" => Some(("V66","5-on")),
+        "V" => Some(("V66","5-off")),
+        "W" => Some(("V67","5-on")),
+        "X" => Some(("V67","5-off")),
+        "Y" => Some(("V68","5-on")),
+        "Z" => Some(("V68","5-off")),
+        _ => None,
     }
-    let raw = fs::read(&path).map_err(err)?;
-    if raw.len() > 65536 {
-        return Err("Profile registry exceeds 64 KiB".into());
-    }
-    let edits: std::collections::BTreeMap<String, String> =
-        serde_json::from_slice(&raw).map_err(err)?;
-    for (key, val) in &edits {
-        if key.len() < 1
-            || key.len() > 8
-            || !key
-                .bytes()
-                .all(|x| x.is_ascii_uppercase() || x.is_ascii_digit())
-            || !built.values().any(|v| v == val)
-        {
-            return Err(format!("Invalid AutoBench profile: {key}"));
-        }
-    }
-    let mut merged = built.clone();
-    for (k, v) in edits {
-        if built.contains_key(&k) && built.get(&k) != Some(&v) {
-            return Err(format!(
-                "Built-in profile {k} is immutable; create a new alias"
-            ));
-        }
-        merged.insert(k, v);
-    }
-    Ok(merged)
 }
 fn mode(code: &str) -> Option<String> {
     defaults().ok()?.get(code).cloned()
@@ -144,6 +140,11 @@ fn control(p: &Path, v: &str) -> Reply<()> {
 fn notify(app: &AppHandle, s: &str) {
     let _ = app.emit("void-launch-progress", s);
     let _ = app.emit("void-log", format!("[AutoBench] {s}"));
+}
+fn live(app: &AppHandle, label: &str, detail: &str, record: bool) {
+    let message = format!("{label} — {detail}");
+    let _ = app.emit("void-autobench-progress", json!({"message":message,"record":record}));
+    if record { notify(app, &message); }
 }
 fn stop_child(state: &Launcher) -> Reply<()> {
     let mut child = state.child.lock().map_err(err)?;
@@ -266,6 +267,7 @@ fn capture(
     expect_async: bool,
     expect_v5: bool,
     canonical: &str,
+    label: &str,
 ) -> Reply<Value> {
     let mut tail = Tail::new(&run.log)?;
     let boot = Instant::now();
@@ -274,6 +276,14 @@ fn capture(
     let mut loading = false;
     let mut ready = 0;
     let mut hook = false;
+    let mut run_requested: Option<Instant> = None;
+    let mut last_input_mode = String::new();
+    let mut phase_input_at: Option<Instant> = None;
+    let mut last_live = boot;
+    let mut last_draws = 0;
+    let mut last_pending = 0;
+    let mut moving_verified = false;
+    let mut movement_at: Option<Instant> = None;
     let mut start: Option<Instant> = None;
     let mut sweep: Option<Instant> = None;
     let mut still: Option<Instant> = None;
@@ -287,6 +297,7 @@ fn capture(
     let mut v70_active=false;
     let mut native71_count=0u64;
     let mut v70_metrics=Value::Null;
+    let mut v72_metrics=Value::Null;
     let mut async_seen = false;
     let mut v5_seen = false;
     let mut renderer = "";
@@ -300,6 +311,8 @@ fn capture(
     let mut rays66_loaded = false;
     let mut light66_loaded = false;
     let mut shader66_other_path = false;
+    let mut cascade75_loaded=false;
+    let mut cascade75_fallback=false;
     let mut regions68_loaded=false;
     let mut quality68=None;
     let mut hot67_loaded = false;
@@ -319,6 +332,7 @@ fn capture(
     let mut completed = 0u64;
     let mut frame_us: [Vec<u32>; 3] = [Vec::new(), Vec::new(), Vec::new()];
     let mut gpu_samples: Vec<Value> = Vec::new();
+    live(app,label,"Waiting for game / shaders",true);
     loop {
         if CANCEL.load(Ordering::Acquire) {
             return Err("Cancelled".into());
@@ -337,10 +351,29 @@ fn capture(
             }
         }
         for line in tail.read()? {
+            if let Some((_, mode)) = strip_ansi(&line).split_once("VOID AutoBench input mode=") {
+                last_input_mode = mode.trim().to_owned();
+                live(app,label,&format!("Game input acknowledged: {last_input_mode}"),true);
+            }
+            if let Some((_, raw)) = strip_ansi(&line).split_once("VOID AutoBench movement speed=") {
+                if raw.trim().parse::<f32>().ok().is_some_and(|v| v.is_finite() && v > 0.5) {
+                    movement_at = Some(Instant::now());
+                    if run_requested.is_some() && start.is_none() && last_input_mode == "run-circle" {
+                        start = Some(Instant::now());
+                        moving_verified = true;
+                        phase = "run-circle";
+                        live(app,label,&format!("Phase 1/3: running in a circle ({running_seconds}s) — player movement verified"),true);
+                    }
+                }
+            }
             if line.contains("os error 112") || line.contains("There is not enough space on the disk") {
                 return Err("AutoBench stopped: disk space exhausted. Previous report is preserved.".into())
             }
             if line.contains("VOID71 native RT selected") {native71_count+=1;}
+            if let Some((_,fields))=line.split_once("VOID72_74 ") {
+                v72_metrics=super::render51::fields(&strip_ansi(fields));
+            }
+
             if line.contains("VOID70 startup compiler=paired_integer") {v70_active=true;}
             if let Some((_,fields))=line.split_once("VOID70 active=") {
                 v70_metrics=super::render51::fields(&format!("active={}",strip_ansi(fields)));
@@ -363,6 +396,15 @@ fn capture(
                 let s=strip_ansi(&line);
                 let exact=["render=1712x960","output=2560x1440","perf_quality=2","preset=\"L\""].iter().all(|token|s.split_whitespace().any(|v|v==*token));
                 quality68=Some(quality68.unwrap_or(true)&&exact);
+            }
+            if matches!(canonical,"V75"|"V76") {
+                if line.contains("shader replaced") && line.contains("191ecaed66eea3b1") {
+                    let normalized=strip_ansi(&line).to_lowercase().replace('\\',"/");
+                    let candidate=normalized.contains(if canonical=="V76" {"/void76/"} else {"/void75/"}) && !normalized.contains("/nvidia-od/");
+                    cascade75_loaded |= candidate;
+                    cascade75_fallback |= !candidate;
+                }
+                cascade75_fallback |= line.contains("VOID67 shadow_bound=0");
             }
             if matches!(canonical,"V68"|"V68P") && line.contains("shader replaced") && line.contains("191ecaed66eea3b1"){
                 let path=strip_ansi(&line).to_lowercase().replace('\\',"/");
@@ -485,6 +527,8 @@ fn capture(
             }
             let Some(s) = parse(&line) else { continue };
             last_stats = Instant::now();
+            last_draws = s.draws;
+            last_pending = s.pending;
             if start.is_none() {
                 if !hook {
                     continue;
@@ -493,26 +537,30 @@ fn capture(
                     control(&run.control, "menu")?;
                     menu = true;
                     phase = "menu";
-                    notify(app, "Start menu detected; sending native Continue input");
+                    live(app,label,"Main menu detected — sending Continue",true);
                 }
-                if (menu && (s.draws <= 2 || s.draws >= 50)) || (!menu && s.draws >= 200) {
+                if s.draws >= 1000 {
                     if !loading {
                         control(&run.control, "idle")?;
                         loading = true;
                         phase = "loading";
+                        live(app,label,"3D scene detected — waiting for stable gameplay",true);
                     }
                 }
-                if loading && s.draws >= 3000 && s.draws < 9000 && s.dropped == 0 && s.pending == 0
+                if loading && s.draws >= 3000 && s.dropped == 0 && s.pending == 0
                 {
                     ready += 1;
                 } else {
                     ready = 0;
                 }
-                if ready >= 2 {
+                if ready >= 2 && run_requested.is_none() {
+                    control(&run.control.with_extension("environment"), "lock")?;
+                    live(app,label,"Setting noon and CLEAR using App Maker",true);
                     control(&run.control, "run-circle")?;
-                    start = Some(Instant::now());
-                    phase = "run-circle";
-                    notify(app, &format!("Phase 1/3: running in a circle ({running_seconds}s)"));
+                    run_requested = Some(Instant::now());
+                    phase_input_at = run_requested;
+                    phase = "movement-check";
+                    live(app,label,"Checking movement input before phase 1/3",true);
                 }
             } else {
                 if s.draws < 1000 {
@@ -537,6 +585,32 @@ fn capture(
                     running.push(s);
                 }
             }
+        }
+        if run_requested.is_some_and(|t| t.elapsed() > Duration::from_secs(25)) && start.is_none() {
+            return Err("AutoBench movement not verified: player did not respond to running input".into());
+        }
+        if phase_input_at.is_some_and(|t| t.elapsed() > Duration::from_secs(8)) {
+            let wanted = if still.is_some() {"idle"} else if sweep.is_some() {"camera"} else {"run-circle"};
+            if last_input_mode != wanted { return Err(format!("AutoBench input mode {wanted} not acknowledged")); }
+            phase_input_at = None;
+        }
+        if start.is_some() && sweep.is_none() && movement_at.is_some_and(|t| t.elapsed() > Duration::from_secs(20)) {
+            return Err("AutoBench movement stopped during running phase".into());
+        }
+        if last_live.elapsed() >= Duration::from_secs(1) {
+            last_live = Instant::now();
+            let detail = if let Some(t) = still {
+                format!("Phase 3/3: stationary — {} / {seconds}s",t.elapsed().as_secs().min(seconds))
+            } else if let Some(t) = sweep {
+                format!("Phase 2/3: camera sweep — {} / {camera_seconds}s",t.elapsed().as_secs().min(camera_seconds))
+            } else if let Some(t) = start {
+                format!("Phase 1/3: running — {} / {running_seconds}s",t.elapsed().as_secs().min(running_seconds))
+            } else if run_requested.is_some() {
+                format!("Waiting for movement confirmation — input {last_input_mode}")
+            } else {
+                format!("{phase} — {last_draws} draws/frame, {last_pending} pipelines pending; {}s elapsed",boot.elapsed().as_secs())
+            };
+            live(app,label,&detail,false);
         }
         if !hook && boot.elapsed() > Duration::from_secs(90) {
             return Err("Native AutoBench input hook not detected; rebuild engine".into());
@@ -563,17 +637,30 @@ fn capture(
                 if x.elapsed() >= Duration::from_secs(camera_seconds) {
                     control(&run.control, "idle")?;
                     still = Some(Instant::now());
-                    notify(app, &format!("Phase 3/3: standing still ({seconds}s)"));
+                    phase_input_at = still;
+                    phase = "stationary";
+                    live(app,label,&format!("Phase 3/3: standing still ({seconds}s)"),true);
                 }
             } else if t.elapsed() >= Duration::from_secs(running_seconds) {
                 control(&run.control, "camera")?;
                 sweep = Some(Instant::now());
-                notify(app, &format!("Phase 2/3: circular camera sweep ({camera_seconds}s)"));
+                phase_input_at = sweep;
+                phase = "camera";
+                live(app,label,&format!("Phase 2/3: circular camera sweep ({camera_seconds}s)"),true);
             }
         }
         thread::sleep(Duration::from_millis(400));
     }
     control(&run.control, "idle")?;
+    live(app,label,"Validating and saving measured results",true);
+    if canonical=="V77" {
+        for phase in ["running", "camera", "stationary"] {
+            if !gpu_reports.iter().any(|row| row["phase"] == phase &&
+                row["line"].as_str().is_some_and(|s| s.contains("VOID77 MRT6 (LARP_CARD_TIMES)") && s.contains(" missing_layouts=0 pixel_groups_ms=ps=") && s.contains(" rt["))) {
+                return Err(format!("V77 missing complete six-target GPU timings or layouts during {phase}. Check the engine build and session log."));
+            }
+        }
+    }
     let queue_times=super::render51::queue_times(&gpu_reports);
     if matches!(canonical,"TP"|"V6SP"|"V61P"|"V61AP"|"V62P"|"V62AP"|"V62HP"|"V63D"|"V63AD"|"V65LP"|"V66P"|"V67P"|"V68P"|"V69P")
         && ["running","camera","stationary"].iter().any(|p|queue_times[*p].is_null()){
@@ -630,6 +717,19 @@ fn capture(
     if expect_v5 && !v5_seen {
         return Err("VOID5 backend startup marker not observed".into());
     }
+    if matches!(canonical,"V75"|"V76") && (renderer!="stock" || !cascade75_loaded || !hot67_bound || cascade75_fallback) {
+        return Err(format!("{canonical} cascade not verified: loaded={cascade75_loaded} bound={hot67_bound} fallback={cascade75_fallback}"));
+    }
+    if matches!(canonical,"V72"|"V73"|"V74") {
+        let pressure=if matches!(canonical,"V72"|"V74"){1u64}else{0};
+        let traversal=if matches!(canonical,"V73"|"V74"){1u64}else{0};
+        if renderer!="stock" || v72_metrics["pressure"].as_u64()!=Some(pressure)
+            || v72_metrics["traversal"].as_u64()!=Some(traversal)
+            || (traversal==1 && v72_metrics["tlas_requests"].as_u64().unwrap_or(0)==0) {
+            return Err(format!("V72–V74 experiment not observed in engine telemetry: {v72_metrics}"));
+        }
+        // Warm translations may legitimately have zero rewrites in this run.
+    }
     if canonical=="V71" && native71_count==0 {return Err("No guarded native RT shader selected; V71 experiment did not activate".into());}
     if canonical=="V71" && (!v70_active || v70_metrics["active"]!=1 || renderer!="stock") {
         return Err("Missing VOID 7 startup or runtime counters".into());
@@ -665,7 +765,7 @@ fn capture(
     };
     let all_frames: Vec<u32> = frame_us.iter().flatten().copied().collect();
     Ok(
-        json!({"renderer":renderer,"void70":v70_metrics,"native71_selected":native71_count,"graph":graph,"frame_graph":frame_graph,"shaders66_loaded":rays66_loaded&&light66_loaded&&!shader66_other_path,"dlss_quality68":quality68,"regions68_loaded":regions68_loaded&&hot67_bound&&!hot67_fallback,"hot67_loaded":hot67_loaded&&hot67_bound&&hot67_foliage_loaded&&hot67_foliage_bound&&!hot67_fallback,"hot67_foliage_bound":hot67_foliage_bound,"hot67_bound":hot67_bound,"hot67_fallback":hot67_fallback,"lighting65_loaded":lighting65_loaded&&!lighting65_other_path,"plan63":plan63,"activity63":super::render63::delta(&first63,&plan63),"plan62":plan62,"activity62":super::render62::delta(&first_plan,&plan62),"routing62":super::render62::delta(&first_graph,&frame_graph),"shadow62":shadow62&&!shadow_fallback,"present_intervals":{"running":per_frame(&frame_us[0]),"camera":per_frame(&frame_us[1]),"stationary":per_frame(&frame_us[2]),"combined":per_frame(&all_frames),"note":"title present-return intervals, not display scan-out; phase edges excluded"},"gpu_samples":gpu_samples,"running":stats(&running),"stationary":stats(&stationary),"camera":stats(&rotating),"combined":stats(&combined),"readiness":"heuristic, not verified save or scene identity","gpu_timing":if diagnostic{json!({"diagnostic_only":true,"queues_by_phase":queue_times,"draws_by_last_stage_ms_lower_bound":super::render62::last_stage68(&gpu_reports),"hotspots":super::render62::hotspots(&gpu_reports),"reports":gpu_reports,"phase_attribution":"log receipt time; excludes first 10 seconds of each phase; GPU completion lag possible"})}else{Value::Null}}),
+        json!({"environment":{"time_requested":"12:00:00","weather_requested":"CLEAR","frozen_and_dry":null,"direct_weather_hash_readback":false,"movement_verified":moving_verified,"verified_through_capture":false},"renderer":renderer,"void70":v70_metrics,"void75":{"loaded":canonical=="V75" && cascade75_loaded,"bound":canonical=="V75" && hot67_bound,"fallback":canonical=="V75" && cascade75_fallback},"void76":{"loaded":canonical=="V76" && cascade75_loaded,"bound":canonical=="V76" && hot67_bound,"fallback":canonical=="V76" && cascade75_fallback},"void72_74":v72_metrics,"native71_selected":native71_count,"graph":graph,"frame_graph":frame_graph,"shaders66_loaded":rays66_loaded&&light66_loaded&&!shader66_other_path,"dlss_quality68":quality68,"regions68_loaded":regions68_loaded&&hot67_bound&&!hot67_fallback,"hot67_loaded":hot67_loaded&&hot67_bound&&hot67_foliage_loaded&&hot67_foliage_bound&&!hot67_fallback,"hot67_foliage_bound":hot67_foliage_bound,"hot67_bound":hot67_bound,"hot67_fallback":hot67_fallback,"lighting65_loaded":lighting65_loaded&&!lighting65_other_path,"plan63":plan63,"activity63":super::render63::delta(&first63,&plan63),"plan62":plan62,"activity62":super::render62::delta(&first_plan,&plan62),"routing62":super::render62::delta(&first_graph,&frame_graph),"shadow62":shadow62&&!shadow_fallback,"present_intervals":{"running":per_frame(&frame_us[0]),"camera":per_frame(&frame_us[1]),"stationary":per_frame(&frame_us[2]),"combined":per_frame(&all_frames),"note":"title present-return intervals, not display scan-out; phase edges excluded"},"gpu_samples":gpu_samples,"running":stats(&running),"stationary":stats(&stationary),"camera":stats(&rotating),"combined":stats(&combined),"readiness":"heuristic, not verified save or scene identity","gpu_timing":if diagnostic{json!({"diagnostic_only":true,"queues_by_phase":queue_times,"draws_by_last_stage_ms_lower_bound":super::render62::last_stage68(&gpu_reports),"hotspots":super::render62::hotspots(&gpu_reports),"reports":gpu_reports,"phase_attribution":"log receipt time; excludes first 10 seconds of each phase; GPU completion lag possible"})}else{Value::Null}}),
     )
 }
 #[tauri::command]
@@ -685,80 +785,46 @@ pub(super) async fn autobench_start(
 ) -> Reply<String> {
     tauri::async_runtime::spawn_blocking(move||{
   if ACTIVE.compare_exchange(false,true,Ordering::AcqRel,Ordering::Acquire).is_err(){return Err("AutoBench is already running".into())}let _guard=Guard;CANCEL.store(false,Ordering::Release);
-  let state=app.state::<Launcher>();let profiles=load_profiles(&state.root)?;
-  if codes.is_empty()||codes.len()>24||codes.iter().any(|c|c.as_str()!="PLAY"&&!profiles.contains_key(c))||!(20..=300).contains(&seconds)||!(20..=300).contains(&camera_seconds)||!(20..=300).contains(&running_seconds){return Err("Invalid variant list or duration".into())}
+  let state=app.state::<Launcher>();let profiles=defaults()?;
+  if codes.is_empty()||codes.len()>52||codes.iter().any(|c|paired(c).is_none())||!(20..=300).contains(&seconds)||!(20..=300).contains(&camera_seconds)||!(20..=300).contains(&running_seconds){return Err("Invalid variant list or duration".into())}
   updater::no_running()?;if child_running(&state)?{return Err("Stop the game first".into())}
   // All legs use the known Forge J configuration; user Play preferences are not overwritten.
-  let play_config=config.clone();let mut config=config;config.profile="series-x".into();for(k,v)in [("VOID_SHADER_MODEL","6.10"),("LARP_RESOLUTION","2560x1440"),("LARP_UPSCALER","dlss"),("LARP_UPSCALER_SCALE","quality"),("LARP_DLSS_PRESET","L"),("LARP_FRAME_GENERATOR","off"),("LARP_FRAME_GENERATION","off"),("LARP_MFG_UNLOCKER","0"),("LARP_FRAME_RATE","unlimited"),("LARP_DISPLAY_MODE","borderless"),("LARP_SKIP_INTRO","1"),("VOID_PIPELINE_STARTUP","full"),("LARP_GPU_DETILE","0"),("LARP_HEAP_AHEAD","0"),("LARP_INPLACE","0"),("LARP_RAM_PRIORITY","0"),("LARP_RECOMP","0"),("LARP_PRELOAD_THREADS","auto"),("LARP_FG_BACKEND","streamline"),("LARP_SUBRENDER_WORKERS","5"),("LARP_REFLEX_SLEEP","0")]{config.values.insert(k.into(),v.into());}for v in config.optional.values_mut(){*v=false;}
+  let mut config=config;config.profile="series-x".into();for(k,v)in [("VOID_SHADER_MODEL","6.10"),("LARP_RESOLUTION","2560x1440"),("LARP_UPSCALER","dlss"),("LARP_UPSCALER_SCALE","quality"),("LARP_DLSS_PRESET","L"),("LARP_FRAME_GENERATOR","off"),("LARP_FRAME_GENERATION","off"),("LARP_MFG_UNLOCKER","0"),("LARP_FRAME_RATE","unlimited"),("LARP_DISPLAY_MODE","borderless"),("LARP_SKIP_INTRO","1"),("VOID_PIPELINE_STARTUP","full"),("LARP_GPU_DETILE","0"),("LARP_HEAP_AHEAD","0"),("LARP_INPLACE","0"),("LARP_RAM_PRIORITY","0"),("LARP_RECOMP","0"),("LARP_PRELOAD_THREADS","auto"),("LARP_FG_BACKEND","streamline"),("LARP_SUBRENDER_WORKERS","5"),("LARP_REFLEX_SLEEP","0")]{config.values.insert(k.into(),v.into());}for v in config.optional.values_mut(){*v=false;}
   let saves=state.data.join("7952987A").join("saves");if !saves.is_dir()||fs::read_dir(&saves).map_err(err)?.next().is_none(){return Err("Existing local saves are required for AutoBench".into())}
   let snapshot_bytes=tree_bytes(&state.data)?;const HEADROOM:u64=4*1024*1024*1024;check_space(&state.root,snapshot_bytes.saturating_mul(2).saturating_add(HEADROOM))?;
   let id=SystemTime::now().duration_since(UNIX_EPOCH).map_err(err)?.as_millis();let out=state.root.join("forge").join("autobench").join(format!("{id}-{}",std::process::id()));fs::create_dir_all(&out).map_err(err)?;
   let temp=tempfile::Builder::new().prefix("void-autobench-").tempdir_in(&state.root).map_err(err)?;let snapshot=temp.path().join("snapshot");copy_tree(&state.data,&snapshot)?;
   let path=out.join("report.json");let mut results=Vec::new();
-  // Keep the historical captures intact; they are not route-matched to the new workload.
-  let mut historical=Vec::new();if let Ok(entries)=fs::read_dir(state.root.join("forge/logs")){for e in entries.flatten(){let p=e.path();if p.extension().is_some_and(|x|x=="log"){if let Ok(raw)=fs::read_to_string(&p){if let Some(m)=raw.lines().find_map(|l|l.strip_prefix("[Forge] ").and_then(|s|serde_json::from_str::<Value>(s).ok())){if let Some(m)=m["forge_mode"].as_str(){if m==BASE||m==format!("{BASE}-opt-stage2"){historical.push(json!({"mode":m,"log":p.file_name().unwrap_or_default().to_string_lossy()}));}}}}}}}
-  let mut summary=json!({"schema":2,"workload":"isolated auto-continue; run-circle, camera-circle, stationary","running_seconds":running_seconds,"play_settings":play_config,"settings":config,"historical_baselines":historical,"historical_warning":"Manual route and new scene are not equivalent; no historical percentage or automatic promotion","requested":codes,"stationary_seconds":seconds,"camera_seconds":camera_seconds,"runs":[],"complete":false});report(&path,&summary)?;
-  for(i,code)in codes.iter().enumerate(){if CANCEL.load(Ordering::Acquire){break}check_space(&state.root,snapshot_bytes.saturating_add(HEADROOM))?;notify(&app,&format!("AutoBench {}/{} — Forge {code}",i+1,codes.len()));let leg=temp.path().join(format!("run-{i}"));let log=out.join(format!("{:02}-{code}.log",i+1));fs::create_dir_all(&leg).map_err(err)?;let run=Run{data:leg.join("data"),control:leg.join("input.txt"),log:log.clone(),launch_ini:leg.join("launch.ini"),controls_ini:leg.join("controls.ini")};copy_tree(&snapshot,&run.data)?;control(&run.control,"idle")?;if state.root.join("controls.ini").is_file(){fs::copy(state.root.join("controls.ini"),&run.controls_ini).map_err(err)?;}
-   let canonical=if code=="PLAY" {"PLAY".to_owned()} else {defaults()?.into_iter().find(|(_,v)|profiles.get(code)==Some(v)).map(|(k,_)|k).ok_or("Unknown profile mode")?};
-   let diagnostic=matches!(canonical.as_str(),"AI"|"AJ"|"AW"|"V6P"|"TP"|"V6SP"|"V61P"|"V61AP"|"V62P"|"V62AP"|"V62HP"|"V63D"|"V63AD"|"V65LP"|"V66P"|"V67P"|"V68P"|"V69P");
-   let outcome=launch_inner(app.clone(),&state,if code=="PLAY"{play_config.clone()}else{config.clone()},Some(code!="PLAY"),if code=="PLAY"{if play_experimental{Some("play70".into())}else{None}}else{profiles.get(code).cloned()},Some("stock".into()),Some(false),Some(&run)).and_then(|_|capture(&app,&state,&run,seconds,camera_seconds,running_seconds,diagnostic,matches!(canonical.as_str(),"AO"|"AP"),matches!(canonical.as_str(),"AQ"|"AR"|"AS"|"AT"|"AU"|"AV"|"AW"|"V6"|"V6P"|"V61A"|"V61AP"|"V62A"|"V62AP"|"V63A"|"V63AD"|"V69"|"V69P"),canonical=="AX",&canonical));
+  let mut summary=json!({"schema":2,"environment_target":{"time":"12:00:00","weather":"CLEAR","persistence":true},"workload":"isolated auto-continue; run-circle, camera-circle, stationary","running_seconds":running_seconds,"suite":"paired-async","settings":config,"requested":codes,"stationary_seconds":seconds,"camera_seconds":camera_seconds,"runs":[],"complete":false});report(&path,&summary)?;
+  for(i,code)in codes.iter().enumerate(){if CANCEL.load(Ordering::Acquire){break}check_space(&state.root,snapshot_bytes.saturating_add(HEADROOM))?;let label=format!("Test {}/{}: {code}",i+1,codes.len());live(&app,&label,"Copying isolated save and launching engine",true);let leg=temp.path().join(format!("run-{i}"));let log=out.join(format!("{:02}-{code}.log",i+1));fs::create_dir_all(&leg).map_err(err)?;let (source,async_mode)=paired(code).ok_or("Unknown paired profile")?;
+   let canonical=source.to_owned();
+   let selected=profiles.get(source).ok_or_else(||format!("Missing Forge profile {source}"))?.clone();
+   let run=Run{async_mode,data:leg.join("data"),control:leg.join("input.txt"),log:log.clone(),launch_ini:leg.join("launch.ini"),controls_ini:leg.join("controls.ini")};copy_tree(&snapshot,&run.data)?;control(&run.control,"idle")?;if state.root.join("controls.ini").is_file(){fs::copy(state.root.join("controls.ini"),&run.controls_ini).map_err(err)?;}
+   let diagnostic=matches!(canonical.as_str(),"V77"|"AI"|"AJ"|"AW"|"V6P"|"TP"|"V6SP"|"V61P"|"V61AP"|"V62P"|"V62AP"|"V62HP"|"V63D"|"V63AD"|"V65LP"|"V66P"|"V67P"|"V68P"|"V69P");
+   let outcome=launch_inner(app.clone(),&state,config.clone(),Some(true),Some(selected),Some("stock".into()),Some(false),Some(&run)).and_then(|_|capture(&app,&state,&run,seconds,camera_seconds,running_seconds,diagnostic,false,false,false,&canonical,&label));
    // Do not delete the private save copy until the process has actually exited.
    if let Err(e)=stop_child(&state){let retained=temp.keep();return Err(format!("Failed to stop benchmark engine: {e}. Isolated data retained at {}",retained.display()))}
-   let fatal_setup=outcome.as_ref().err().is_some_and(|e|e.contains("hook not detected")||e.contains("Startup timeout")||e.contains("runtime dependencies")||e.contains("Runtime dependencies")||e.contains("disk space exhausted"));
-   let result=match outcome{Ok(v)=>json!({"variant":code,"canonical":canonical,"log":log,"status":"completed","diagnostic_only":diagnostic,"measurement":v}),Err(e)=>json!({"variant":code,"canonical":canonical,"log":log,"status":"failed","diagnostic_only":diagnostic,"error":e})};results.push(result);summary["runs"]=json!(results);fs::remove_dir_all(&leg).map_err(err)?;report(&path,&summary)?;if fatal_setup{notify(&app,"AutoBench stopped: startup, disk space or native input requires validation");break;}
+   match &outcome {Ok(_)=>live(&app,&label,"Completed",true),Err(e)=>live(&app,&label,&format!("Failed: {e}"),true)};
+   let fatal_setup=outcome.as_ref().err().is_some_and(|e|e.contains("AutoBench movement")||e.contains("AutoBench input mode")||e.contains("hook not detected")||e.contains("Startup timeout")||e.contains("runtime dependencies")||e.contains("Runtime dependencies")||e.contains("disk space exhausted"));
+   let result=match outcome{Ok(v)=>json!({"variant":code,"async_requested":async_mode,"canonical":canonical,"log":log,"status":"completed","diagnostic_only":diagnostic,"measurement":v}),Err(e)=>json!({"variant":code,"async_requested":async_mode,"canonical":canonical,"log":log,"status":"failed","diagnostic_only":diagnostic,"error":e})};results.push(result);summary["runs"]=json!(results);fs::remove_dir_all(&leg).map_err(err)?;report(&path,&summary)?;if fatal_setup{notify(&app,"AutoBench stopped: startup, disk space or native input requires validation");break;}
   }
-  summary["complete"]=json!(results.len()==codes.len()&&results.iter().all(|r|r["status"]=="completed")&&!CANCEL.load(Ordering::Acquire));summary["diagnostic_warning"]=json!("AI/AJ/AW/V6P/TP/V6SP/V61P/V61AP/V62P/V62AP/V62HP/V63D/V63AD/V65LP/V66P/V67P/V68P/V69P are GPU timestamp diagnostics, excluded from FPS rankings. Zone times are not exclusive shader timings or additive across queues; instrumentation can affect performance.");let mut ranking:Vec<_>=results.iter().filter(|r|super::render62::rankable(r)).filter_map(|r|Some((r["variant"].as_str()?.to_owned(),r["measurement"]["stationary"]["median_fps"].as_f64()?))).collect();ranking.sort_by(|a,b|b.1.total_cmp(&a.1));summary["stationary_ranking_provisional"]=json!(ranking);let mut overall:Vec<_>=results.iter().filter(|r|super::render62::rankable(r)).filter_map(|r|Some((r["variant"].as_str()?.to_owned(),r["measurement"]["combined"]["median_fps"].as_f64()?))).collect();overall.sort_by(|a,b|b.1.total_cmp(&a.1));summary["combined_ranking_provisional"]=json!(overall);
-  let comparisons:Vec<_>=ranking.iter().filter_map(|(code,fps)|{let baseline=if code=="X"{"R"}else{"J"};if code==baseline||code=="R"{return None}let (_,base)=ranking.iter().find(|(c,_)|c==baseline)?;Some(json!({"variant":code,"baseline":baseline,"fps_change_pct":100.0*(*fps / *base-1.0),"advisory":"single-run stationary scene; scene identity and visual equivalence unverified"}))}).collect();summary["same_queue_comparisons"]=json!(comparisons);let t_values:Vec<f64>=overall.iter().filter(|(c,_)|c=="T").map(|(_,v)|*v).collect();if let Some(base)=median(t_values){summary["ports_v_combined_vs_t"]=json!(overall.iter().filter(|(c,_)|matches!(c.as_str(),"AB"|"AC"|"AD"|"AE"|"AF"|"AG"|"AH")).map(|(c,v)|json!({"variant":c,"baseline":"T","fps_change_pct":100.0*(*v/base-1.0),"advisory":"provisional; visual equivalence not verified"})).collect::<Vec<_>>());summary["ports_vii_combined_vs_t"]=json!(overall.iter().filter(|(c,_)|matches!(c.as_str(),"AK"|"AL"|"AM"|"AN"|"AO"|"AP")).map(|(c,v)|json!({"variant":c,"baseline":"T","fps_change_pct":100.0*(*v/base-1.0),"advisory":"provisional; visual equivalence not verified"})).collect::<Vec<_>>());summary["ports_viii_combined_vs_t"]=json!(overall.iter().filter(|(c,_)|matches!(c.as_str(),"AQ"|"AR"|"AS"|"AT"|"AU"|"AV")).map(|(c,v)|json!({"variant":c,"baseline":"T","fps_change_pct":100.0*(*v/base-1.0),"screening_threshold_pct":10.0,"advisory":"single-run provisional; repeat and verify visual equivalence before promotion"})).collect::<Vec<_>>());summary["void5_combined_vs_t"]=json!(overall.iter().filter(|(c,_)|c=="AX").map(|(c,v)|json!({"variant":c,"baseline":"T","fps_change_pct":100.0*(*v/base-1.0),"target_pct":20.0,"screen_pass":*v>=base*1.20,"advisory":"not a release qualification; scene and visual equivalence not verified"})).collect::<Vec<_>>());}
-  let has62=results.iter().any(|r|r["canonical"].as_str().is_some_and(super::render62::profile));
-  if has62 || results.iter().any(|r|matches!(r["canonical"].as_str(),Some("V61"|"V61A"|"V6S"))){
-    let mut screens=Vec::new();
-    for (index,run) in results.iter().enumerate(){
-      let Some(code @ ("V6S"|"V61"|"V61A"|"V62"|"V62A"|"V62H"))=run["canonical"].as_str() else{continue};
-      let control=|r: &&Value| r["canonical"]=="T";
-      let mut comparison=match (results[..index].iter().rev().find(control),results[index+1..].iter().find(control)){
-        (Some(a),Some(b))=>super::render51::screen_refs(&[a,run,b]),
-        _=>json!({"screen_pass":false,"reason":"Missing surrounding T controls"})
-      };
-      if summary["complete"]!=true{comparison["screen_pass"]=json!(false);comparison["reason"]=json!("Incomplete queue");}
-      comparison["ranked"]=json!(super::render62::rankable(run));
-      if code=="V62A" && run["status"]=="completed" && !super::render62::rankable(run){
-          comparison["screen_pass"]=json!(false);
-          comparison["reason"]=json!("No verified adaptive reassignment during gameplay. Inspect plan62 and routing62.");
+  summary["complete"]=json!(results.len()==codes.len()&&results.iter().all(|r|r["status"]=="completed")&&!CANCEL.load(Ordering::Acquire));let mut ranking:Vec<_>=results.iter().filter(|r|super::render62::rankable(r)).filter_map(|r|Some((r["variant"].as_str()?.to_owned(),r["measurement"]["stationary"]["median_fps"].as_f64()?))).collect();ranking.sort_by(|a,b|b.1.total_cmp(&a.1));summary["stationary_ranking_provisional"]=json!(ranking);let mut overall:Vec<_>=results.iter().filter(|r|super::render62::rankable(r)).filter_map(|r|Some((r["variant"].as_str()?.to_owned(),r["measurement"]["combined"]["median_fps"].as_f64()?))).collect();overall.sort_by(|a,b|b.1.total_cmp(&a.1));summary["combined_ranking_provisional"]=json!(overall);
+  // Compare medians only after the engine has exited.
+  let mut comparisons=Vec::new();
+  for pair in b"ABCDEFGHIJKLMNOPQRSTUVWXYZ".chunks_exact(2) {
+      let on=(pair[0] as char).to_string();
+      let off=(pair[1] as char).to_string();
+      let score=|key:&str|median(overall.iter().filter(|(k,_)|k==key).map(|(_,fps)|*fps).collect());
+      if let (Some(x),Some(y))=(score(&on),score(&off)){
+          if y>0.0 {comparisons.push(json!({"profile":paired(&on).unwrap().0,"on":on,"off":off,"on_fps":x,"off_fps":y,"async_gain_pct":100.0*(x/y-1.0)}));}
       }
-      comparison["variant"]=run["variant"].clone();
-      comparison["canonical"]=json!(code);
-      comparison["leg"]=json!(index+1);
-      let gain=comparison["gain_pct"].as_f64().map(|n|format!("{n:+.2}%")).unwrap_or_else(||"unmeasured".into());
-      notify(&app,&format!("{code} {gain} vs T. {}. Visual comparison required.",comparison["reason"].as_str().unwrap_or("Incomplete run")));
-      screens.push(comparison);
-    }
-    summary[if has62{"void62"}else{"void61"}]=json!(screens);
   }
-  if results.iter().any(|r|r["canonical"].as_str().is_some_and(|c|super::render63::mode(c).is_some())){
-    summary["void63"]=super::render63::screens(&results,summary["complete"]==true);
-  }
-  if results.iter().any(|r|r["canonical"]=="V71"){
-    let mut screen=super::render51::screen(&results);
-    if summary["complete"]!=true {screen["screen_pass"]=json!(false);}
-    let change=|field:&str|screen[field].as_f64().map(|x|format!("{x:+.2}%")).unwrap_or_else(||"unmeasured".to_string());
-    notify(&app,&format!("V71 vs T | median {} | 1% low {} | {}",change("gain_pct"),change("low_change_pct"),screen["reason"].as_str().unwrap_or("Incomplete")));
-    summary["void70"]=screen;
-  }
-  if codes.iter().any(|c|profiles.get(c)==profiles.get("V6")){
-    summary["void6"]=super::render51::screen(&results);
-    if summary["complete"]!=true{summary["void6"]["screen_pass"]=json!(false);}
-    let screen=&summary["void6"];
-    let gain=screen["gain_pct"].as_f64().map(|n|format!("{n:+.2}%")).unwrap_or_else(||"unmeasured".into());
-    notify(&app,&format!("V6 {gain} vs T. {}. Visual comparison required.",screen["reason"].as_str().unwrap_or("Incomplete run")));
-  }
-  if codes.iter().any(|c|profiles.get(c)==profiles.get("AY")){
-    summary["void51"]=super::render51::screen(&results);
-    if summary["complete"]!=true{summary["void51"]["screen_pass"]=json!(false);}
-    let screen=&summary["void51"];
-    let gain=screen["gain_pct"].as_f64().map(|n|format!("{n:+.2}%")).unwrap_or_else(||"unmeasured".into());
-    notify(&app,&format!("AY {gain} vs T. {}. Visual comparison required.",screen["reason"].as_str().unwrap_or("Incomplete run")));
-  }
-  report(&path,&summary)?;notify(&app,&format!("AutoBench report: {}",path.display()));Ok(path.to_string_lossy().into_owned())
+  summary["async_pairs"]=json!(comparisons);
+  report(&path,&summary)?;
+  let passed=results.iter().filter(|r|r["status"]=="completed").count();
+  let detail=format!("{} — {passed}/{} tests completed. Report saved.",if CANCEL.load(Ordering::Acquire){"Cancelled"}else if summary["complete"]==true{"Complete"}else{"Incomplete"},codes.len());
+  live(&app,"AFK Queue",&detail,true);
+  notify(&app,&format!("AutoBench report: {}",path.display()));Ok(path.to_string_lossy().into_owned())
  }).await.map_err(err)?
 }
 #[cfg(test)]
@@ -774,6 +840,7 @@ mod tests {
     #[test]
     fn mapping() {
         assert_eq!(mode("T").unwrap(), format!("{BASE}-opt-detile"));
-        assert!(mode("A").is_none());
+        assert_eq!(paired("A"),Some(("T","5-on")));
+        assert_eq!(paired("D"),Some(("V72","5-off")));
     }
 }

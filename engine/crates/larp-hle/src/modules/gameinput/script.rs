@@ -423,6 +423,11 @@ mod tests {
 }
 
 // Dedicated, opt-in live input for Forge AutoBench. Never forward host input during a capture.
+pub(super) fn autobench_active() -> bool {
+    static ACTIVE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ACTIVE.get_or_init(|| std::env::var_os("VOID_AUTOBENCH_INPUT").is_some_and(|p| !p.is_empty()))
+}
+
 struct AutoBenchPad {
     host: Box<dyn Source>,
     path: std::path::PathBuf,
@@ -436,10 +441,11 @@ impl AutoBenchPad {
         let now = Instant::now();
         if self.checked.is_some_and(|t| now.duration_since(t) < Duration::from_millis(100)) { return; }
         self.checked = Some(now);
-        let value = std::fs::read_to_string(&self.path).unwrap_or_default();
-        let mode = match value.trim() { "menu" => "menu", "camera" => "camera", "run-circle" => "run-circle", _ => "idle" };
+        let Ok(value) = std::fs::read_to_string(&self.path) else { return; };
+        let mode = match value.trim() { "menu" => "menu", "camera" => "camera", "run-circle" => "run-circle", "idle" => "idle", _ => return };
         if self.mode != mode {
             self.mode = mode.into(); self.changed = now;
+            tracing::info!("VOID AutoBench input mode={mode}");
             if mode == "run-circle" {
                 let (button, key) = super::mouse::autobench_run_binding();
                 self.run_button = button;

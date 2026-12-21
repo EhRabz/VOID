@@ -76,6 +76,10 @@ static REBIND_CAPTURING: AtomicBool = AtomicBool::new(false);
 static REBIND_MOUSE_VK: AtomicU8 = AtomicU8::new(0);
 static CONFIG_REV: AtomicU64 = AtomicU64::new(0);
 static SENS_BITS: AtomicU32 = AtomicU32::new(0);
+const CONTEXT_SENS_KEYS: [&str; 4] = [
+    "sensitivity_on_foot", "sensitivity_driving", "sensitivity_aircraft", "sensitivity_puzzles",
+];
+static CONTEXT_SENS_BITS: [AtomicU32; 4] = [const { AtomicU32::new(0) }; 4];
 static INVERT_Y: AtomicBool = AtomicBool::new(false);
 static WHEEL_INVERT: AtomicBool = AtomicBool::new(false);
 /// `lmb_melee` / `LARP_LMB_MELEE` (off by default): on foot and unarmed, the
@@ -138,7 +142,7 @@ impl AutoCenterMode {
     }
 }
 
-static VEHICLE_AUTO_CENTER_MODE: AtomicU8 = AtomicU8::new(AutoCenterMode::On as u8);
+static VEHICLE_AUTO_CENTER_MODE: AtomicU8 = AtomicU8::new(AutoCenterMode::Auto as u8);
 /// `keyboard_driving` / `LARP_KEYBOARD_DRIVING` (off by default; `crate::vehicle`).
 static KEYBOARD_DRIVING: AtomicBool = AtomicBool::new(false);
 /// The capture was let go because the world map opened; taken back when it closes.
@@ -934,6 +938,11 @@ fn save_atomic(path: &Path, text: &str) -> std::io::Result<()> {
 
 fn sync_atomics(s: &LiveStore) {
     SENS_BITS.store(s.sens.to_bits(), Ordering::Relaxed);
+    for (key, bits) in CONTEXT_SENS_KEYS.iter().zip(&CONTEXT_SENS_BITS) {
+        let value = s.entries.get(*key).and_then(|v| v.parse::<f32>().ok())
+            .filter(|v| v.is_finite()).map_or(0, |v| v.clamp(MIN_SENS, MAX_SENS).to_bits());
+        bits.store(value, Ordering::Relaxed);
+    }
     INVERT_Y.store(s.invert_y, Ordering::Relaxed);
     WHEEL_INVERT.store(s.wheel_invert, Ordering::Relaxed);
     let camera_mode = if s.vehicle_auto_center == AutoCenterMode::On {AutoCenterMode::Auto} else {s.vehicle_auto_center};
@@ -965,7 +974,7 @@ fn store() -> &'static Mutex<LiveStore> {
             .or_else(|_| std::env::var("DARNER_VEHICLE_AUTO_CENTER"))
             .ok()
             .and_then(|v| AutoCenterMode::parse(&v))
-            .unwrap_or(AutoCenterMode::On);
+            .unwrap_or(AutoCenterMode::Auto);
         let mut keyboard_driving =
             std::env::var("LARP_KEYBOARD_DRIVING").is_ok_and(|v| v.trim() == "1");
         let mut enabled = controls_mode() != ControlsMode::Pad;
@@ -1223,6 +1232,16 @@ pub(crate) fn set_live_enabled(on: bool) -> Result<PathBuf, String> {
     })
 }
 
+pub(crate) fn set_context_sensitivity(context: usize, sens: f32) -> Result<PathBuf, String> {
+    let key = *CONTEXT_SENS_KEYS.get(context).ok_or("Unknown mouse context")?;
+    if !sens.is_finite() { return Err("Invalid mouse sensitivity".into()); }
+    let val = format!("{:.2}", sens.clamp(MIN_SENS, MAX_SENS));
+    mutate_and_save(|s| {
+        s.entries.insert(key.to_owned(), val.clone());
+        s.raw_text = upsert_ini_key(&s.raw_text, key, &[], &val);
+    })
+}
+
 pub(crate) fn set_sensitivity(sens: f32) -> Result<PathBuf, String> {
     let clamped = sens.clamp(MIN_SENS, MAX_SENS);
     mutate_and_save(|s| {
@@ -1232,13 +1251,6 @@ pub(crate) fn set_sensitivity(sens: f32) -> Result<PathBuf, String> {
         s.entries.remove("mouse_sensitivity");
         s.raw_text = upsert_ini_key(&s.raw_text, "sensitivity", &["mouse_sensitivity"], &val);
     })
-}
-
-pub(crate) fn adjust_sensitivity(factor: f32) -> f32 {
-    let cur = look_sensitivity();
-    let next = (cur * factor).clamp(MIN_SENS, MAX_SENS);
-    let _ = set_sensitivity(next);
-    next
 }
 
 pub(crate) fn set_invert_y(on: bool) -> Result<PathBuf, String> {
@@ -1939,22 +1951,62 @@ pub(super) fn discard_motion() {
     f.last_motion = None;
 }
 
-/// The saved look sensitivity (`controls.ini` `sensitivity`, `LARP_MOUSE_SENS`;
-/// 1.0 by default). Used by F10 Controls and the `[` / `]` adjustment; this is
-/// never multiplied by `ads_sensitivity`.
+/// The legacy look sensitivity. It remains the fallback for existing profiles.
 pub fn look_sensitivity() -> f32 {
     let _ = load_config();
     f32::from_bits(SENS_BITS.load(Ordering::Relaxed)).max(0.01)
 }
 
-/// Runtime camera look: `look_sensitivity()` times `ads_sensitivity` while
-/// aiming a weapon. Used by `mnk_pad` and the direct mouse camera.
-pub fn camera_look_sensitivity() -> f32 {
+fn context_sensitivity_or(context: usize, fallback: f32) -> f32 {
+    CONTEXT_SENS_BITS.get(context)
+        .map(|bits| bits.load(Ordering::Relaxed))
+        .filter(|bits| *bits != 0)
+        .map_or(fallback, f32::from_bits)
+}
+
+pub(crate) fn context_sensitivity(context: usize) -> f32 {
+    let legacy = look_sensitivity();
+    context_sensitivity_or(context, if context == 3 { 1.0 } else { legacy })
+}
+
+fn mouse_context(seat: crate::vehicle::Seat, puzzle: bool) -> usize {
+    use crate::vehicle::Seat::*;
+    if puzzle { return 3; }
+    match seat {
+        None => 0,
+        Driver | Passenger => 1,
+        AircraftPilot | AircraftPassenger => 2,
+    }
+}
+
+#[cfg(test)]
+mod contextual_mouse_tests {
+    use super::*;
+
+    #[test]
+    fn gameplay_context_follows_seat_and_puzzle_takes_priority() {
+        use crate::vehicle::Seat::*;
+        for (seat, index) in [(None, 0), (Driver, 1), (Passenger, 1),
+            (AircraftPilot, 2), (AircraftPassenger, 2)] {
+            assert_eq!(mouse_context(seat, false), index);
+            assert_eq!(mouse_context(seat, true), 3);
+        }
+    }
+}
+
+
+fn camera_sensitivity_for(context: usize) -> f32 {
+    let legacy = look_sensitivity();
     effective_look_sensitivity(
-        look_sensitivity(),
+        context_sensitivity_or(context, if context == 3 { 1.0 } else { legacy }),
         ads_multiplier(),
-        ARMED_AIMING.load(Ordering::Relaxed),
+        context == 0 && ARMED_AIMING.load(Ordering::Relaxed),
     )
+}
+
+/// Used by the direct camera. Puzzle input is routed through the stick path.
+pub fn camera_look_sensitivity() -> f32 {
+    camera_sensitivity_for(mouse_context(crate::vehicle::seat(), false))
 }
 
 /// `base`, times `ads_mult` while aiming a weapon (`ads_sensitivity`).
@@ -2534,8 +2586,7 @@ pub fn handle_window_message(
         }
         wm::WM_KEYDOWN => {
             // F10 releases mouse capture cleanly; F5 toggles force on-foot mode,
-            // F6 toggles cursor capture, F8 cycles vehicle camera auto-center when hooked,
-            // and '[' / ']' adjust look sensitivity live.
+            // F6 toggles cursor capture, and F8 cycles vehicle camera auto-center when hooked.
             let is_repeat = (lparam & (1 << 30)) != 0;
             if wparam == 0x79 /* VK_F10 */ {
                 set_capture(hwnd, false);
@@ -2557,16 +2608,6 @@ pub fn handle_window_message(
                     let next = crate::vehicle::cycle_auto_center();
                     let _ = set_vehicle_auto_center_mode(next);
                     return true;
-                } else if CAPTURED.load(Ordering::Relaxed) {
-                    if wparam == 0xDB /* '[' */ {
-                        let next = adjust_sensitivity(1.0 / 1.15);
-                        tracing::info!(sensitivity = next, "mouse sensitivity decreased");
-                        return true;
-                    } else if wparam == 0xDD /* ']' */ {
-                        let next = adjust_sensitivity(1.15);
-                        tracing::info!(sensitivity = next, "mouse sensitivity increased");
-                        return true;
-                    }
                 }
             }
             false
@@ -2940,13 +2981,10 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
         0
     };
 
-    // Where the player sits, read only when a seat feature is on.
+    // The camera context follows the actual seat independently of key mapping.
+    let actual_seat = crate::vehicle::seat();
     let force_on_foot = FORCE_ON_FOOT_MODE.load(Ordering::Relaxed);
-    let seat = if !force_on_foot && (crate::vehicle::keyboard_driving() || cfg.flight.any()) {
-        crate::vehicle::seat()
-    } else {
-        crate::vehicle::Seat::None
-    };
+    let seat = if force_on_foot { crate::vehicle::Seat::None } else { actual_seat };
     let driving = crate::vehicle::keyboard_driving() && seat == crate::vehicle::Seat::Driver;
     let flying = cfg.flight.any() && seat == crate::vehicle::Seat::AircraftPilot;
     let flight_mouse = flying && captured && !map_open && FLIGHT_MOUSE.load(Ordering::Relaxed);
@@ -3052,7 +3090,7 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
     // Weapon-aware extras (off unless asked): unarmed LMB melee, and the
     // aiming sensitivity. The weapon is read only when one of them is on.
     let weapon_extras = LMB_MELEE.load(Ordering::Relaxed) || ads_multiplier() != 1.0;
-    let on_foot = weapon_extras && crate::vehicle::seat() == crate::vehicle::Seat::None;
+    let on_foot = weapon_extras && actual_seat == crate::vehicle::Seat::None;
     let unarmed = if weapon_extras && on_foot { crate::vehicle::is_unarmed() } else { None };
     apply_lmb_melee(on_foot, wheel_open, mb, LMB_MELEE.load(Ordering::Relaxed), unarmed, &mut buttons);
     ARMED_AIMING.store(
@@ -3062,11 +3100,12 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
 
     let dx = RAW_DX.swap(0, Ordering::Relaxed) as f32;
     let dy = RAW_DY.swap(0, Ordering::Relaxed) as f32;
-    let sens = camera_look_sensitivity();
+    let puzzle = rs_mouse_held || left_drag_held || right_drag_held;
+    let sens = camera_sensitivity_for(mouse_context(actual_seat, puzzle));
     let invert_y = INVERT_Y.load(Ordering::Relaxed);
     let (left_drag, right_drag) = {
         let mut d = DRAG.lock().unwrap_or_else(|e| e.into_inner());
-        let range = drag_range();
+        let range = drag_range() / context_sensitivity_or(3, 1.0);
         (
             advance_drag(&mut d.left, left_drag_held, dx, dy, range, invert_y),
             advance_drag(&mut d.right, right_drag_held, dx, dy, range, invert_y),

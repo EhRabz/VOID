@@ -6,5 +6,5 @@ supportedArchitectures:
   libc: [current]
 
 # Allow the pinned esbuild install script required by Vite; no blanket approval.
-onlyBuiltDependencies:
-  - esbuild
+allowBuilds:
+  esbuild: true

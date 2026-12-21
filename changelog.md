@@ -1,3 +1,10 @@
+# VOID 1.0.2 — App Maker, controls and AFK benchmarks (2026-12-21)
+
+- **App Maker and VISF** — VOID now waits for managed title plugins to initialize before installing its phone text hook. This addresses a conflict that could prevent VISF from adding pause-menu entries. If VOID encounters an unfamiliar hook, it leaves it in place and skips custom banner names for that session. In-game verification is pending.
+- **Mouse sensitivity** — Set separate values for on-foot movement, driving, aircraft and puzzles in F10 → Controls. VOID switches settings with the active context. Driving camera recentering defaults to on, and the bracket keys no longer change sensitivity.
+- **AFK queue** — Add the same test more than once, append runs with the plus button and drag them into order. Follow the current test and phase in the launcher, then choose **Open Benchmarks** to view the results. Runs request noon and clear weather for consistent comparisons.
+- **Forge comparisons** — The 13 experimental profiles each have an async-on and async-off option. The default queue runs A, B, B, A. When both sides have results, the report compares their median FPS under `async_pairs`. Results depend on hardware and workload.
+
 # VOID 1.0.1 — Standalone App Maker trainer, spawning and inventory (2026-12-20)
  
 - Expands the App Maker wardrobe actions to support nearby NPC clothing removal, using the native update queue, configurable radius and player exclusion.

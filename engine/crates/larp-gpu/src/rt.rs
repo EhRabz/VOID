@@ -3709,6 +3709,31 @@ fn fast_build_tlas() -> bool {
     })
 }
 
+static V73_TOP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static V73_BOTTOM: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub(crate) fn traversal73_enabled() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var("VOID_RT_TRAVERSAL73").as_deref()==Ok("1"))
+}
+pub(crate) fn traversal73_counts() -> (u64,u64) {
+    use std::sync::atomic::Ordering::Relaxed;
+    (V73_TOP.load(Relaxed), V73_BOTTOM.load(Relaxed))
+}
+fn traversal73_flags(top: bool, flags: u32, build: u32, trace: u32) -> u32 {
+    if top { (flags & !build) | trace } else { flags }
+}
+#[cfg(test)]
+#[test]
+fn traversal73_preserves_all_non_preference_flags() {
+    // D3D12 PREFER_FAST_TRACE=4, PREFER_FAST_BUILD=8.
+    for f in 0..64 {
+        assert_eq!(traversal73_flags(false,f,8,4),f);
+        let t=traversal73_flags(true,f,8,4);
+        assert_eq!(t & 12,4);
+        assert_eq!(t & !12,f & !12);
+    }
+}
+
 /// Use the same policy for the size query and the build. Top-level structures
 /// default to `PREFER_FAST_BUILD` (`LARP_RT_FAST_BUILD_TLAS=0` disables), and
 /// static non-updatable bottom levels default to `PREFER_FAST_TRACE`
@@ -3718,6 +3743,18 @@ fn traversal_flags(top: bool, flags: u32) -> u32 {
         | D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PERFORM_UPDATE.0 as u32;
     const FAST_BUILD: u32 = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_BUILD.0 as u32;
     const FAST_TRACE: u32 = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_TRACE.0 as u32;
+    // V73 preserves the title's bottom-level allocation preferences and
+    // selects traversal-oriented TLAS builds. Both sizing and building use
+    // this same immutable process-wide policy (also for updates).
+    if traversal73_enabled() {
+        let selected = traversal73_flags(top, flags, FAST_BUILD, FAST_TRACE);
+        if top {
+            V73_TOP.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        } else {
+            V73_BOTTOM.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+        return selected;
+    }
     if top {
         return if fast_build_tlas() { (flags & !FAST_TRACE) | FAST_BUILD } else { flags };
     }

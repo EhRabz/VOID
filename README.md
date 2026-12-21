@@ -1,4 +1,4 @@
-<!-- VOID 1.0.1: public release series; native updater. -->
+<!-- VOID 1.0.2: public release series; native updater. -->
 <div align="center">
 
 <img src="launcher/public/void.png" alt="VOID" width="340">
@@ -9,7 +9,7 @@
 
 · Developed by [EhRabz](https://github.com/EhRabz)
 
-![Version](https://img.shields.io/badge/version-1.0.1-white?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.0.2-white?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-555555?style=flat-square)
 ![Status](https://img.shields.io/badge/status-experimental-orange?style=flat-square)
 ![License](https://img.shields.io/badge/license-GPL--3.0-555555?style=flat-square)
@@ -152,7 +152,9 @@ The scheduling subsystem investigates how CPU-recorded work reaches the GPU, inc
 | Scheduling GPU trace (light) | Captures GPU timing and submission-gap information |
 | Scheduling Reflex sleep off | Tests disabling the pre-tick Reflex sleep while retaining its initialization and markers |
 
-## Current version: 1.0.1
+## Current version: 1.0.2
+
+1.0.2 changes how App Maker shares phone text with VISF, adds per-context mouse sensitivity in F10 and introduces paired async tests in the AFK queue. See the [public changelog](changelog.md) for details and compatibility notes.
 
 1.0.1 expands App Maker and improves native runtime actions:
 
@@ -196,7 +198,7 @@ When opening an [issue](https://github.com/EhRabz/VOID/issues), include your VOI
 
 ## Project status
 
-VOID 1.0.1 continues public versioning while the translation layer remains an experimental development project. Rendering issues, instability and hardware-specific incompatibilities are possible. Performance gains are not guaranteed.
+VOID 1.0.2 continues public versioning while the translation layer remains an experimental development project. Rendering issues, instability and hardware-specific incompatibilities are possible. Performance gains are not guaranteed.
 
 The source package has passed local source, version, cache, packaging and App Maker checks. A final Windows build and gameplay regression test are still required before distributing the compiled public executable.
 

@@ -1,4 +1,4 @@
-//! VOID App Maker native phone runtime (1.0.1).
+//! VOID App Maker native phone runtime (1.0.2).
 //!
 //! Registers one home-screen tile per custom app from the launcher
 //! registry (live-pushed, see `watch_registry`), intercepts focus/select
@@ -802,52 +802,57 @@ pub(super) fn tick_commands_on_script() { process_commands(true); }
 fn process_commands(on_script: bool) {
     if !READY.load(Ordering::Acquire) { return; }
     if !larp_core::phone_apps::commands_pending() { return; }
-    use larp_core::phone_apps::Command;
     for command in larp_core::phone_apps::drain_commands() {
-        let b = base();
-        let status = match &command {
-            Command::Notify(message) => message.clone(),
-            Command::SetTime { hour, minute, second } => {
-                // Direct CClock write + dirty flag, the fields the native
-                // setter chain updates (catalog note for SET_CLOCK_TIME).
-                unsafe {
-                    let clock = b + title::CLOCK;
-                    ((clock + 0x10) as *mut i32).write_unaligned(i32::from(*hour));
-                    ((clock + 0x14) as *mut i32).write_unaligned(i32::from(*minute));
-                    ((clock + 0x18) as *mut i32).write_unaligned(i32::from(*second));
-                    ((clock + 0x1C) as *mut i32).write_unaligned(0);
-                    ((b + title::CLOCK_MS_ACCUMULATOR) as *mut i32).write_unaligned(0);
-                    ((b + title::CLOCK_DIRTY) as *mut u8).write_volatile(1);
-                }
-                format!("Time set to {hour:02}:{minute:02}")
-            }
-            Command::FreezeTime(enabled) => {
-                unsafe {
-                    ((b + title::CLOCK_PAUSED_FLAG) as *mut u8)
-                        .write_volatile(u8::from(*enabled));
-                }
-                if *enabled { "Time frozen".into() } else { "Time resumed".into() }
-            }
-            Command::ClearWeather => {
-                unsafe {
-                    let clear: unsafe extern "win64" fn() -> u64 =
-                        core::mem::transmute(b + title::CLEAR_FORCED_WEATHER);
-                    let _ = clear();
-                    ((b + title::OVERRIDE_TYPE_IDX) as *mut i32).write_unaligned(-1);
-                }
-                "Weather override cleared".into()
-            }
-            other if on_script => native_calls::execute(other).unwrap_or_else(|e| e),
-            other => {
-                tracing::warn!(
-                    command = %other.describe(),
-                    "VOID phone: command requires the experimental native script bridge"
-                );
-                format!("{}: native script bridge unavailable", other.describe())
-            }
-        };
+        let status = execute_command(&command, on_script);
         tracing::info!(command = %command.describe(), %status, "VOID phone: command result");
         larp_core::phone_apps::set_status(status);
+    }
+}
+
+// Shared by App Maker and AutoBench; execute in the same script context.
+pub(super) fn execute_command(command: &larp_core::phone_apps::Command, on_script: bool) -> String {
+    use larp_core::phone_apps::Command;
+    let b = base();
+    match command {
+        Command::Notify(message) => message.clone(),
+        Command::SetTime { hour, minute, second } => {
+            // Direct CClock write + dirty flag, the fields the native
+            // setter chain updates (catalog note for SET_CLOCK_TIME).
+            unsafe {
+                let clock = b + title::CLOCK;
+                ((clock + 0x10) as *mut i32).write_unaligned(i32::from(*hour));
+                ((clock + 0x14) as *mut i32).write_unaligned(i32::from(*minute));
+                ((clock + 0x18) as *mut i32).write_unaligned(i32::from(*second));
+                ((clock + 0x1C) as *mut i32).write_unaligned(0);
+                ((b + title::CLOCK_MS_ACCUMULATOR) as *mut i32).write_unaligned(0);
+                ((b + title::CLOCK_DIRTY) as *mut u8).write_volatile(1);
+            }
+            format!("Time set to {hour:02}:{minute:02}")
+        }
+        Command::FreezeTime(enabled) => {
+            unsafe {
+                ((b + title::CLOCK_PAUSED_FLAG) as *mut u8)
+                    .write_volatile(u8::from(*enabled));
+            }
+            if *enabled { "Time frozen".into() } else { "Time resumed".into() }
+        }
+        Command::ClearWeather => {
+            unsafe {
+                let clear: unsafe extern "win64" fn() -> u64 =
+                    core::mem::transmute(b + title::CLEAR_FORCED_WEATHER);
+                let _ = clear();
+                ((b + title::OVERRIDE_TYPE_IDX) as *mut i32).write_unaligned(-1);
+            }
+            "Weather override cleared".into()
+        }
+        other if on_script => native_calls::execute(other).unwrap_or_else(|e| e),
+        other => {
+            tracing::warn!(
+                command = %other.describe(),
+                "VOID phone: command requires the experimental native script bridge"
+            );
+            format!("{}: native script bridge unavailable", other.describe())
+        }
     }
 }
 
@@ -950,8 +955,22 @@ fn watch_registry() {
     }
 }
 
+pub(crate) fn finish_banner(b: usize) {
+    if READY.load(Ordering::Acquire) && b == base() {
+        // SAFETY: called only by the pre-entry callback for this mapped image.
+        unsafe { native_banner::finish_text(b); }
+    }
+}
+
 pub fn install(hash: &str, b: usize) {
-    tracing::info!("VOID phone: App Maker runtime 1.0.1 initializing");
+    tracing::info!("VOID phone: App Maker runtime 1.0.2 initializing");
+    // The AFK environment bridge must work even with App Maker disabled.
+    if hash == "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
+        && native_calls::benchmark_enabled()
+    {
+        BASE.store(b, Ordering::Release);
+        native_calls::install(b);
+    }
     if std::env::var("VOID_PHONE_PROBE").ok().as_deref() == Some("0")
         || std::env::var("VOID_APPS").ok().as_deref() == Some("0")
     {

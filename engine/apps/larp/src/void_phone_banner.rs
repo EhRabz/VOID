@@ -220,14 +220,106 @@ pub(super) unsafe fn install(b: usize) {
         }
     }
     if !unsafe { rd::<usize>(b + PROP_VTABLE) }.is_some_and(is_valid_ptr) { return; }
-    if let Err(err) = unsafe { larp_loader::detour(b + TEXT_LOOKUP, TEXT_ENTRY, &[], lookup as *const () as usize, &ORIGINAL_TEXT) } {
-        tracing::warn!(%err, "VOID phone: native text hook failed");
-        return;
-    }
     if let Err(err) = unsafe { larp_loader::detour(b + PUSH_PROP, PUSH_ENTRY, &[], push as *const () as usize, &ORIGINAL_PUSH) } {
         tracing::warn!(%err, "VOID phone: native banner hook failed");
         return;
     }
+    // Keep the known-chainable property hook early. Leave the verified
+    // text entry untouched for plugins that require its original prologue.
+    if std::env::var_os("VOID_MOD_TITLE_LIST").is_none()
+        && std::env::var_os("VOID_MOD_LAST").is_none()
+    {
+        unsafe { finish_text(b); }
+    } else {
+        tracing::info!("VOID phone: deferring text lookup until title plugins return");
+    }
+}
+
+// Decode only complete, unconditional jumps. Never copy relative branches
+// into a trampoline. The previous destination remains the fallback for lookup.
+fn previous_jump(site: usize, code: &[u8]) -> Option<(usize, usize)> {
+    match code {
+        [0xe9, a, b, c, d, ..] => {
+            let offset = i32::from_le_bytes([*a, *b, *c, *d]);
+            Some((site.checked_add(5)?.checked_add_signed(offset as isize)?, 5))
+        }
+        [0xff, 0x25, 0, 0, 0, 0, ..] =>
+            Some((usize::from_le_bytes(code.get(6..14)?.try_into().ok()?), 14)),
+        [0x48, 0xb8, ..] if code.get(10..12) == Some(&[0xff, 0xe0][..]) =>
+            Some((usize::from_le_bytes(code.get(2..10)?.try_into().ok()?), 12)),
+        _ => None,
+    }
+}
+
+fn executable(address: usize) -> bool {
+    use windows_sys::Win32::System::Memory::*;
+    if !is_valid_ptr(address) { return false; }
+    let mut info: MEMORY_BASIC_INFORMATION = unsafe { core::mem::zeroed() };
+    let size = core::mem::size_of_val(&info);
+    let read = unsafe { VirtualQuery(address as *const _, &mut info, size) };
+    read == size && info.State == MEM_COMMIT && info.Protect & PAGE_GUARD == 0
+        && matches!(info.Protect & 0xff, PAGE_EXECUTE | PAGE_EXECUTE_READ
+            | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)
+}
+
+pub(super) unsafe fn finish_text(b: usize) {
+    if ORIGINAL_PUSH.load(Ordering::Acquire) == 0 || ORIGINAL_TEXT.load(Ordering::Acquire) != 0 {
+        return;
+    }
+    let site = b + TEXT_LOOKUP;
+    let hook = lookup as *const () as usize;
+    // Snapshot by value so the loader compares against independent bytes.
+    let code = unsafe { (site as *const [u8; 14]).read_unaligned() };
+    let result = if code.starts_with(TEXT_ENTRY) {
+        unsafe { larp_loader::detour(site, TEXT_ENTRY, &[], hook, &ORIGINAL_TEXT) }
+    } else {
+        let Some((next, len)) = previous_jump(site, &code) else {
+            tracing::warn!("VOID phone: unknown text lookup patch, leaving plugin untouched");
+            return;
+        };
+        if next == hook || (site..site + code.len()).contains(&next) || !executable(next) {
+            tracing::warn!("VOID phone: invalid text lookup destination, leaving plugin untouched");
+            return;
+        }
+        ORIGINAL_TEXT.store(next, Ordering::Release);
+        // SAFETY: pre-entry, same ABI. Replace only the recognized jump,
+        // forwarding all non-VOID labels to the saved plugin destination.
+        let installed = unsafe { larp_loader::replace(site, &code[..len], hook) };
+        if installed.is_ok() {
+            tracing::info!("VOID phone: chained text lookup after title plugins");
+        } else {
+            ORIGINAL_TEXT.store(0, Ordering::Release);
+        }
+        installed
+    };
+    if let Err(err) = result {
+        tracing::warn!(%err, "VOID phone: native text hook failed");
+        return;
+    }
     ENABLED.store(true, Ordering::Release);
     tracing::info!("VOID phone: native home-screen title hooks installed");
+}
+
+#[cfg(test)]
+mod banner_tests {
+    use super::previous_jump;
+
+    #[test]
+    fn supported_text_jumps() {
+        assert_eq!(previous_jump(100, &[0xe9, 15, 0, 0, 0]), Some((120, 5)));
+        assert_eq!(previous_jump(100, &[0xe9, 246, 255, 255, 255]), Some((95, 5)));
+        let dest = 0x7fff_1234_5678usize;
+        let mut indirect = vec![0xff, 0x25, 0, 0, 0, 0];
+        indirect.extend_from_slice(&dest.to_le_bytes());
+        assert_eq!(previous_jump(100, &indirect), Some((dest, 14)));
+        let mut absolute = vec![0x48, 0xb8];
+        absolute.extend_from_slice(&dest.to_le_bytes());
+        absolute.extend_from_slice(&[0xff, 0xe0]);
+        assert_eq!(previous_jump(100, &absolute), Some((dest, 12)));
+        absolute[11] = 0xd0;
+        assert_eq!(previous_jump(100, &absolute), None);
+        assert_eq!(previous_jump(100, &indirect[..13]), None);
+        assert_eq!(previous_jump(100, &[0xe9]), None);
+        assert_eq!(previous_jump(100, &[0xe8, 0, 0, 0, 0]), None);
+    }
 }

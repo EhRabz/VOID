@@ -691,6 +691,13 @@ static MESH_RECOVERED: AtomicU64=AtomicU64::new(0);
 static MESH_FAILED: AtomicU64=AtomicU64::new(0);
 static MESH_PENDING: AtomicU64=AtomicU64::new(0);
 pub(crate) fn report70() {
+    if larp_shader::void72_enabled() || crate::rt::traversal73_enabled() {
+        let (top,bottom)=crate::rt::traversal73_counts();
+        let (hits,misses)=crate::shader_cache::counts();
+        tracing::info!("VOID72_74 pressure={} traversal={} moved={} remat={} blocks={} tlas_requests={} blas_requests={} shader_hits={} shader_misses={}",
+            u8::from(larp_shader::void72_enabled()),u8::from(crate::rt::traversal73_enabled()),
+            larp_shader::VOID72_MOVED.load(Ordering::Relaxed),larp_shader::VOID72_REMAT.load(Ordering::Relaxed),larp_shader::VOID72_BLOCKS.load(Ordering::Relaxed),top,bottom,hits,misses);
+    }
     if !larp_shader::void70_enabled(){return}
     let [hit,miss,evict]=crate::rt::shape70::counts();
     let sample=crate::rt::slab_sample70();

@@ -349,7 +349,11 @@ pub fn run(
     // SAFETY: imports are bound; from here on we run title code.
     // Late native plug-ins need the actual title image and static TLS slot,
     // on the title main thread after all built-in hooks and TLS attachment.
-    let before_entry=if build.is_some(){Some(crate::mods::load_title_mods as fn(usize))}
+    let before_entry=if build.is_some(){Some((|base: usize| {
+        crate::mods::load_title_mods(base);
+        // Still on the title thread, before entry and the first UI refresh.
+        crate::void_phone::finish_banner(base);
+    }) as fn(usize))}
         else{if std::env::var_os("VOID_MOD_TITLE_LIST").is_some() || std::env::var_os("VOID_MOD_LAST").is_some(){tracing::warn!("VOID Mods | Late plugins skipped: unsupported title build");} None};
     let main = unsafe { image.clone().spawn_main(dlls, larp_hle::modules::placement::title_thread, before_entry)? };
     let code = main
@@ -369,6 +373,14 @@ fn pipelines_dir(cfg: &larp_core::Config, settings: &Path) -> Result<std::path::
     use larp_core::config::{PipelinesFrom, cache_dir_at, pipelines_override};
     let setting = larp_hle::settings::layer_value(settings, "pipeline_cache_dir");
     let env = std::env::var_os("LARP_PIPELINE_CACHE_DIR");
+    // A failed V77 override must never redirect benchmark writes to Play.
+    if std::env::var("VOID_MRT77").as_deref() == Ok("1") {
+        let (dir, _) = pipelines_override(env.as_deref(), None)
+            .context("V77 requires its own pipeline cache directory")?;
+        let dir = cache_dir_at(&dir).context("Cannot open the isolated V77 pipeline cache")?;
+        println!("pipelines      kept in {} (from LARP_PIPELINE_CACHE_DIR, V77)", dir.display());
+        return Ok(dir);
+    }
     if let Some((dir, from)) = pipelines_override(env.as_deref(), setting.as_deref()) {
         let by = match from {
             PipelinesFrom::Env => "LARP_PIPELINE_CACHE_DIR".to_owned(),

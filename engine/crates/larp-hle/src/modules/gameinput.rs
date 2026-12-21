@@ -954,7 +954,7 @@ impl State {
             // start screen) never heard the keyboard.
             let keys = self.taps[slot].poll(typed, capture && pad.is_some(), now);
             let pad = pad.map(|mut p| {
-                if slot<PADS {let map=void_pad_map();let raw=p.buttons;let triggers=[p.left_trigger,p.right_trigger];p.buttons=raw&!0x3fff;p.left_trigger=0.0;p.right_trigger=0.0;for(i,&to)in map.iter().enumerate(){let value=if i<14 {if raw&(1<<i)!=0{1.0}else{0.0}}else{triggers[i-14]};match to {14=>p.left_trigger=p.left_trigger.max(value),15=>p.right_trigger=p.right_trigger.max(value),_=>if value>0.5{p.buttons|=1u32<<to;}}}}
+                if slot<PADS && !script::autobench_active() {let map=void_pad_map();let raw=p.buttons;let triggers=[p.left_trigger,p.right_trigger];p.buttons=raw&!0x3fff;p.left_trigger=0.0;p.right_trigger=0.0;for(i,&to)in map.iter().enumerate(){let value=if i<14 {if raw&(1<<i)!=0{1.0}else{0.0}}else{triggers[i-14]};match to {14=>p.left_trigger=p.left_trigger.max(value),15=>p.right_trigger=p.right_trigger.max(value),_=>if value>0.5{p.buttons|=1u32<<to;}}}}
                 with_keys(p,&keys)
             });
             self.update(devices, slot, pad.map(Value::Pad), now, &mut events);

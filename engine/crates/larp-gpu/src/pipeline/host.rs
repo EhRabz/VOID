@@ -1310,9 +1310,20 @@ impl HostPipeline {
                         f.StencilFailOp.0, f.StencilDepthFailOp.0, f.StencilPassOp.0, f.StencilFunc.0
                     )
                 };
+                // Store the actual D3D12 output layout once per PSO, never per draw.
+                let mut mrt = String::new();
+                if g.targets.NumRenderTargets == 6 && crate::cardzones::mrt77() {
+                    let blend = host_blend(&g.blend, &g.targets);
+                    let outputs = (0..6).map(|i| {
+                        let rt = &blend.RenderTarget[if blend.IndependentBlendEnable.as_bool() { i } else { 0 }];
+                        format!("{}/{:x}/{}", g.targets.RTFormats[i].0, rt.RenderTargetWriteMask, rt.BlendEnable.as_bool() as u8)
+                    }).collect::<Vec<_>>().join(",");
+                    mrt = format!(" MRT77=rt[{}] dsv={} ztest={} zwrite={} zfunc={}",
+                        outputs, g.depth_format.0, d.DepthEnable.as_bool(), d.DepthWriteMask.0, d.DepthFunc.0);
+                }
                 let bounds = if depth_bounds { " bounds true" } else { "" };
                 format!(
-                    "depth {} write {} func {}{bounds}; stencil {} read {:#x} write {:#x} front [{}] back [{}]; cull {} front-ccw {}; blend {} src {} dst {} op {} mask {:#x}",
+                    "depth {} write {} func {}{bounds}; stencil {} read {:#x} write {:#x} front [{}] back [{}]; cull {} front-ccw {}; blend {} src {} dst {} op {} mask {:#x}{mrt}",
                     d.DepthEnable.as_bool(),
                     d.DepthWriteMask.0,
                     d.DepthFunc.0,

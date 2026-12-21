@@ -124,6 +124,11 @@ fn on() -> bool {
     larp_tracy::ON || times()
 }
 
+pub(crate) fn mrt77() -> bool {
+    static ENABLED: OnceLock<bool> = OnceLock::new();
+    times() && *ENABLED.get_or_init(|| std::env::var("VOID_MRT77").as_deref() == Ok("1"))
+}
+
 /// Whether a draw is marked by its pipeline and not by its targets.
 #[inline(always)]
 pub(crate) fn draws_by_pipeline() -> bool {
@@ -1006,6 +1011,24 @@ pub(crate) fn report() {
         }
     }
     all.sort_by(|a, b| b.0.total_cmp(&a.0));
+    // Select before the global top-40 cutoff. Include every matching zone in the total.
+    if mrt77() {
+        let mut total = 0.0;
+        let mut count = 0;
+        let mut top = Vec::new();
+        for (ms, stretches, _, name) in &all {
+            if let Some(label) = name.strip_prefix("MRT6 ") {
+                count += 1;
+                total += *ms;
+                if top.len() < 12 {
+                    top.push(format!("{ms:.4} ms/frame {stretches:.2} stretches/frame {label}"));
+                }
+            }
+        }
+        if count > 0 {
+            tracing::info!("VOID77 MRT6 (LARP_CARD_TIMES) frames={frames:.0} total_ms_per_frame={total:.4} groups={count} top={}", top.join("; "));
+        }
+    }
     let heaviest: Vec<String> =
         all.iter().take(40).map(|(ms, n, longest, name)| format!("{name} {ms:.3} ({n:.1}, {longest:.3})")).collect();
     let mut last_stage: Vec<(String, f64)> = last_stage.into_iter().collect();

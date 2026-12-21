@@ -56,6 +56,7 @@ pub fn sources() -> &'static [&'static str] {
         include_str!("emit/bitcode/d2.rs"),
         include_str!("emit/bitcode/opt.rs"),
         include_str!("emit/bitcode/opt/void5_compiler.rs"),
+        include_str!("emit/bitcode/opt/pressure72.rs"),
         include_str!("emit/bitcode/opt/bounded_loops.rs"),
         include_str!("emit/bitcode/opt/flm3.rs"),
         include_str!("emit/bitcode/opt/guarded_facts.rs"),
@@ -124,6 +125,7 @@ pub const SWITCHES: &[&str] = &[
     "LARP_VOID69",
     "VOID_RENDER70",
     "LARP_SHADER_SINK_LCA",
+    "VOID_SHADER_PRESSURE72",
     "LARP_TILED_SHADOWS",
     "LARP_TILE_ALLOC_PATCH",
     "LARP_TILE_BALANCE_CLAMP",
@@ -140,4 +142,14 @@ pub static VOID70_SCHEDULED: std::sync::atomic::AtomicU64 = std::sync::atomic::A
 pub fn void70_enabled() -> bool {
     static V7: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *V7.get_or_init(|| std::env::var("VOID_RENDER70").as_deref() == Ok("1"))
+}
+
+
+// Private Forge candidate only; counted when shaders are actually translated.
+pub static VOID72_MOVED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub static VOID72_REMAT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub static VOID72_BLOCKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub fn void72_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("VOID_SHADER_PRESSURE72").as_deref() == Ok("1"))
 }

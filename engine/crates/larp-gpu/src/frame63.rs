@@ -177,14 +177,14 @@ pub(crate) fn decision(known: Option<u64>, lane: usize) {
 pub(crate) fn report() {
     let m=mode();
     if m==Mode::Off{return}
-    let [native_ready,native_jobs,native_batches,native_done,native_fallback]=crate::native64::counters();
+    let [native_ready,native_jobs,native_batches,native_done,native_fallback,native_join_ready,native_join_wait]=crate::native64::counters();
     tracing::info!(
-        "VOID63 mode={} prefixes={} fused_lists={} forced_flushes={} signal_saved={} swap_buffers={} presents={} present_us={} present_max_us={} present_air={} copy_regions={} copy_saved={} extra_bytes={} samples={} known={} unknown={} offload={} native_ready={} native_jobs={} native_batches={} native_done={} native_fallback={} reject_wait={} reject_unknown={} reject_small={} reject_window={} shader_folds={} lighting_binds={} lighting_fallback={} ray_binds={} ray_fallback={} integrated69={} exact_folds69={} original_queues={}",
+        "VOID63 mode={} prefixes={} fused_lists={} forced_flushes={} signal_saved={} swap_buffers={} presents={} present_us={} present_max_us={} present_air={} copy_regions={} copy_saved={} extra_bytes={} samples={} known={} unknown={} offload={} native_ready={} native_jobs={} native_batches={} native_done={} native_fallback={} native_join_ready={} native_join_wait={} reject_wait={} reject_unknown={} reject_small={} reject_window={} shader_folds={} lighting_binds={} lighting_fallback={} ray_binds={} ray_fallback={} integrated69={} exact_folds69={} original_queues={}",
         match m {Mode::Off=>0,Mode::Batch=>1,Mode::Present=>2,Mode::Copy=>3,Mode::Combined=>4,Mode::Adaptive=>5,Mode::Native64=>6,Mode::Shader64=>7,Mode::Lighting65=>8,Mode::Shaders66=>9},
         PREFIXES.load(Relaxed),FUSED_LISTS.load(Relaxed),FLUSHES.load(Relaxed),SIGNAL_SAVED.load(Relaxed),
         SWAP_BUFFERS.load(Relaxed),PRESENTS.load(Relaxed),PRESENT_US.load(Relaxed),PRESENT_MAX_US.load(Relaxed),PRESENT_AIR.load(Relaxed),
         COPIES.load(Relaxed),COPY_SAVED.load(Relaxed),EXTRA_BYTES.load(Relaxed),
-        SAMPLES.load(Relaxed),KNOWN.load(Relaxed),UNKNOWN.load(Relaxed),OFFLOAD.load(Relaxed),native_ready,native_jobs,native_batches,native_done,native_fallback,REJECT_WAIT.load(Relaxed),REJECT_UNKNOWN.load(Relaxed),REJECT_SMALL.load(Relaxed),REJECT_WINDOW.load(Relaxed),larp_shader::VOID64_SHIFT_FOLDS.load(Relaxed),LIGHTING_BINDS.load(Relaxed),LIGHTING_FALLBACK.load(Relaxed),RAY_BINDS.load(Relaxed),RAY_FALLBACK.load(Relaxed),u8::from(integrated69()),larp_shader::VOID69_FOLDS.load(Relaxed),u8::from(integrated69())
+        SAMPLES.load(Relaxed),KNOWN.load(Relaxed),UNKNOWN.load(Relaxed),OFFLOAD.load(Relaxed),native_ready,native_jobs,native_batches,native_done,native_fallback,native_join_ready,native_join_wait,REJECT_WAIT.load(Relaxed),REJECT_UNKNOWN.load(Relaxed),REJECT_SMALL.load(Relaxed),REJECT_WINDOW.load(Relaxed),larp_shader::VOID64_SHIFT_FOLDS.load(Relaxed),LIGHTING_BINDS.load(Relaxed),LIGHTING_FALLBACK.load(Relaxed),RAY_BINDS.load(Relaxed),RAY_FALLBACK.load(Relaxed),u8::from(integrated69()),larp_shader::VOID69_FOLDS.load(Relaxed),u8::from(integrated69())
     );
 }
 #[cfg(test)]

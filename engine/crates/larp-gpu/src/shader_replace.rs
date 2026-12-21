@@ -499,6 +499,22 @@ fn read(dir: &Path) -> Result<HashMap<(String, &'static str), File>, String> {
         }
     }
     attach_variants(dir, &mut files, &mut refused);
+    let filter76 = std::env::var("VOID_CASCADE76").as_deref() == Ok("1");
+    if filter76 || std::env::var("VOID_CASCADE75").as_deref() == Ok("1") {
+        // Only the two heap widths of this compute program differ from T.
+        let root = dir.parent().ok_or("Missing cascade shader parent")?.join(if filter76 { "void76" } else { "void75" });
+        let name = "191ecaed66eea3b1.compute.dxil";
+        let base = files.get_mut(&(String::from("191ecaed66eea3b1"), "compute"))
+            .ok_or("Stock cascade not available")?;
+        let mut candidate = load_variant(&root.join(name), base, "cascade", &mut refused)
+            .ok_or("Missing or invalid cascade")?;
+        let wide = load_variant(&root.join("heap-2097152").join(name), base, "wide cascade", &mut refused)
+            .ok_or("Missing or invalid wide cascade")?;
+        candidate.wide = Some(Box::new(wide));
+        // Keep the driver-specific safety override. AutoBench rejects its use.
+        candidate.od = base.od.take();
+        *base = candidate;
+    }
     REFUSED.fetch_add(refused, Relaxed);
     tracing::info!(
         folder = %dir.display(),

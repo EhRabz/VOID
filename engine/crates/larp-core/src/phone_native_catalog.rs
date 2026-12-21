@@ -3,6 +3,10 @@
 #[derive(Clone, Copy, Debug)]
 pub struct NativeSpec { pub name: &'static str, pub hash: u64, pub rva: usize, pub sig: &'static str, pub internal: bool }
 pub const NATIVE_SPECS: &[NativeSpec] = &[
+    // Benchmark-only handlers; require the existing verified script TLS context.
+    NativeSpec { name: "CLOCK::SET_CLOCK_TIME", hash: 0x04D21127C5AD3A60, rva: 0x03CD69A0, sig: "i32,i32,i32,b->", internal: true },
+    NativeSpec { name: "CLOCK::PAUSE_CLOCK", hash: 0x6D40C881B2E5A6F3, rva: 0x03CD53C0, sig: "b->", internal: true },
+    NativeSpec { name: "CLOCK::_IS_CLOCK_PAUSED", hash: 0xE140157F368C1995, rva: 0x03CD3E10, sig: "->b", internal: true },
     NativeSpec { name: "CLOCK::GET_CLOCK_HOURS", hash: 0x3D4E6E6637D30DF7, rva: 0x03CD0E10, sig: "->i32", internal: false },
     NativeSpec { name: "CLOCK::GET_CLOCK_MINUTES", hash: 0x47DC2440B1E9DDCE, rva: 0x03CD0E60, sig: "->i32", internal: false },
     NativeSpec { name: "CLOCK::GET_CLOCK_SECONDS", hash: 0x9D4A0F7F49EFE541, rva: 0x03CD0F00, sig: "->i32", internal: false },
