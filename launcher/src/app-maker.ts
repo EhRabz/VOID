@@ -1,14 +1,14 @@
 import { invoke } from '@tauri-apps/api/core'
 import './app-maker.css'
 import { supportedNatives } from './app-native-supported'
-import { commands, presets, searchCommands, fields, defaults, commandCode, vehicleModels } from './app-command-library'
+import { commands, presets, trainerPresets, trainerCatalog, searchCommands, fields, defaults, commandCode, vehicleModels } from './app-command-library'
 
 type Row = {label:string,kind:'teleport'|'back'|'folder'|'lua'|'toggle'|'numeric',target?:string,code?:string,toggle?:boolean,value?:number,min?:number,max?:number,step?:number,confirm?:boolean}
 type Page = {id:string,title:string,rows:Row[]}
 type App = {id:string,native_id:number,name:string,icon:string,pages:Page[]}
 const newAppId=()=>{try{return crypto.randomUUID()}catch{return 'app-'+Date.now().toString(36)+Math.random().toString(36).slice(2,10)}}
 type Project = {apps:App[]}
-type RowPicker = {query:string, choice:string, values:string[], error:string, pending:boolean}
+type RowPicker = {query:string, choice:string, values:string[], error:string, pending:boolean, modelQuery?:string}
 let pickers=new WeakMap<Row,RowPicker>()
 const marker='-- void-app-command: '
 function commandInfo(r:Row):{choice:string,values:string[],code:string}{
@@ -29,17 +29,17 @@ function commandInfo(r:Row):{choice:string,values:string[],code:string}{
   return {choice:'lua',values:[],code}
 }
 function rowPicker(r:Row){let st=pickers.get(r);if(!st){const info=commandInfo(r);st={query:'',choice:info.choice,values:info.values,error:'',pending:false};pickers.set(r,st)}return st}
-const builtins=[{value:'teleport',label:'Teleport to waypoint',search:'teleport waypoint map'},{value:'back',label:'Return to Home',search:'return home back'},{value:'toggle',label:'Toggle option',search:'toggle switch on off option'},{value:'numeric',label:'Numeric option',search:'numeric number value slider option'},{value:'lua',label:'Custom Luau',search:'custom lua luau script code'}]
+const builtins=[{value:'teleport',label:'Teleport to waypoint',search:'teleport to waypoint map'},{value:'back',label:'Return to Home',search:'return home back'},{value:'toggle',label:'Toggle option',search:'toggle switch on off option'},{value:'numeric',label:'Numeric option',search:'numeric number value slider option'},{value:'lua',label:'Custom Luau',search:'custom lua luau script code'}]
 const commandLabel=(choice:string)=>choice.startsWith('cmd:')?commands[Number(choice.slice(4))]?.label??'Custom Luau':builtins.find(b=>b.value===choice)?.label??'Choose a command'
 function option(value:string,label:string,selected:string){return `<option value="${esc(value)}" ${value===selected?'selected':''}>${esc(label)}</option>`}
 // A native select cannot contain collapsible categories. Use an inline anchored
 // dropdown with native disclosure controls, preserving the original command keys.
-const categoryOrder=['Player','Vehicle','NPC','Weapons','Police','World','Objects','Camera & Graphics','Audio','Phone actions','UI & HUD','Game & Systems','Advanced','Not implemented yet']
+const categoryOrder=['Spawning & inventory','Player','Vehicle','NPC','Weapons','Police','World','Objects','Camera & Graphics','Audio','Phone actions','UI & HUD','Game & Systems','Advanced','Not implemented yet']
 const categoryMap:Record<string,string>={PLAYER:'Player',ATTRIBUTE:'Player',VEHICLE:'Vehicle',AITRANSPORT:'Vehicle',PED:'NPC',TASK:'NPC',PERSCHAR:'NPC',POPULATION:'NPC',FLOCK:'NPC',AICOVERPOINT:'NPC',ANIMSCENE:'NPC',ANIMSCRIPT:'NPC',IK:'NPC',WEAPON:'Weapons',LAW:'Police',CLOCK:'World',MISC:'World',FIRE:'World',WATER:'World',INTERIOR:'World',PATH:'World',VOLUME:'World',MAP:'World',OBJECT:'Objects',ENTITY:'Objects',PROPSET:'Objects',PHYSICS:'Objects',SHAPETEST:'Objects',DECORATOR:'Objects',CAM:'Camera & Graphics',CAMERA:'Camera & Graphics',GRAPHICS:'Camera & Graphics',TXD:'Camera & Graphics',AUDIO:'Audio',MOBILE:'Phone actions',HUD:'UI & HUD',DATABINDING:'UI & HUD',UIAPPS:'UI & HUD',UIEVENTS:'UI & HUD',UILOG:'UI & HUD',LOCALIZATION:'UI & HUD',INVENTORY:'Game & Systems',ITEMDATABASE:'Game & Systems',ITEMSETS:'Game & Systems',COLLECTABLE:'Game & Systems',STATS:'Game & Systems',UNLOCK:'Game & Systems',SCRIPT:'Game & Systems',STREAMING:'Game & Systems',EVENT:'Game & Systems',DATAFILE:'Game & Systems',PAD:'Game & Systems',DLC:'Game & Systems',NETWORK:'Advanced',SOCIALCLUB:'Advanced',DEBUG:'Advanced',SYSTEM:'Advanced',BUILTIN:'Advanced',VISE:'Advanced'}
 const rawOnly=(name:string)=>/^(?:_?[A-Z][A-Z0-9]*_)?(?:0x)?[0-9a-f]{8,}$/i.test(name.split('::').pop()??'')
-const supportedNames=new Set([...supportedNatives,'VOID::HEAL','VOID::REPAIR_VEHICLE','VOID::CLEAN_VEHICLE','VOID::CLEAR_WANTED','VOID::NOTIFY','CLOCK::SET_CLOCK_TIME','CLOCK::PAUSE_CLOCK','MISC::CLEAR_OVERRIDE_WEATHER','MISC::CLEAR_WEATHER_TYPE_PERSIST'])
+const supportedNames=new Set([...supportedNatives,...trainerPresets.map(c=>c.name),'VOID::HEAL','VOID::REPAIR_VEHICLE','VOID::CLEAN_VEHICLE','VOID::CLEAR_WANTED','VOID::NOTIFY','CLOCK::SET_CLOCK_TIME','CLOCK::PAUSE_CLOCK','MISC::CLEAR_OVERRIDE_WEATHER','MISC::CLEAR_WEATHER_TYPE_PERSIST'])
 const isAvailable=(c:typeof commands[number])=>supportedNames.has(c.name)&&!!c.sig
-const visibleCount=commands.filter(c=>!rawOnly(c.name)&&isAvailable(c)).length+3
+const visibleCount=commands.filter(c=>!rawOnly(c.name)&&isAvailable(c)).length+4
 function choiceButton(value:string,label:string,i:number,st:RowPicker,available=true){return `<button type="button" class="am-command-option${st.choice===value?' am-chosen':''}" data-am="pick-command" data-i="${i}" data-choice="${esc(value)}" aria-pressed="${st.choice===value}" ${available?'':'disabled title="No standalone VOID executor yet"'}>${esc(label)}</button>`}
 function allOptions(st:RowPicker,i:number){
  const words=st.query.trim().toLowerCase().replace(/_/g,' ').split(/\s+/).filter(Boolean)
@@ -47,9 +47,9 @@ function allOptions(st:RowPicker,i:number){
  const results=searchCommands(st.query,'All',false).filter(({c})=>!rawOnly(c.name))
  const sections=new Map<string,string[]>()
  function add(category:string,html:string){let items=sections.get(category);if(!items){items=[];sections.set(category,items)}items.push(html)}
- for(const b of basic){const available=!['lua','teleport'].includes(b.value);add(available?'Phone actions':'Not implemented yet',choiceButton(b.value,b.label,i,st,available))}
- for(const {c,i:ci} of results){const preset=ci<presets.length;const available=isAvailable(c);const group=!available?'Not implemented yet':preset?c.category:(categoryMap[c.category]??'Advanced');add(group,choiceButton(`cmd:${ci}`,c.label,i,st,available))}
- const html=categoryOrder.filter(k=>sections.has(k)).map(k=>{const items=sections.get(k)!;return `<details class="am-command-category" ${(searching&&k!=='Not implemented yet')||k==='Player'?'open':''}><summary>${esc(k)} <span>${items.length}</span></summary><div class="am-command-options">${items.join('')}</div></details>`}).join('')
+ for(const b of basic){const available=b.value!=='lua';add(available?(b.value==='teleport'?'World':'Phone actions'):'Not implemented yet',choiceButton(b.value,b.label,i,st,available))}
+ for(const {c,i:ci} of results){const preset=ci<presets.length;const available=isAvailable(c);const group=!available?'Not implemented yet':isSpawnCommand(c.name)?'Spawning & inventory':preset?c.category:(categoryMap[c.category]??'Advanced');add(group,choiceButton(`cmd:${ci}`,c.label,i,st,available))}
+ const html=categoryOrder.filter(k=>sections.has(k)).map(k=>{const items=sections.get(k)!;return `<details class="am-command-category" ${(searching&&k!=='Not implemented yet')||k==='Spawning & inventory'?'open':''}><summary>${esc(k)} <span>${items.length}</span></summary><div class="am-command-options">${items.join('')}</div></details>`}).join('')
  return {html:html||'<p class="am-no-results">No matching commands.</p>',count:basic.length+results.length}
 }
 function fillDropdown(root:HTMLElement,i:number){const r=page().rows[i];if(!r||r.kind==='folder')return;const st=rowPicker(r),menu=root.querySelector<HTMLElement>(`[data-am-menu="${i}"]`);if(!menu)return;const result=allOptions(st,i);menu.innerHTML=result.html;menu.dataset.loaded='1';const count=root.querySelector<HTMLElement>(`[data-am-count="${i}"]`);if(count)count.textContent=`${result.count.toLocaleString()} matching commands`}
@@ -64,14 +64,58 @@ function commitCommand(r:Row,st:RowPicker){
 }
 function applyParameter(r:Row,st:RowPicker,index:number,value:string){
   st.values[index]=value;st.pending=true
-  try{const label=r.label;commitCommand(r,st);r.label=label;st.error=''}catch(err){st.error=String(err)}
+  try{const c=commands[Number(st.choice.slice(4))];if(c&&modelOptions(c).length&&!st.values[0])throw Error('Choose a name from the list first');const label=r.label;commitCommand(r,st);r.label=label;st.error=''}catch(err){st.error=String(err)}
+}
+const isSpawnCommand=(name:string)=>/^VOID::TRAINER_(SPAWN_|GIVE_)/.test(name)
+const modelOptions=(c:typeof commands[number])=>trainerCatalog(c.name)
+const modelKey=(s:string)=>s.toLowerCase().replace(/^0x0+/,'0x')
+function namedModel(c:typeof commands[number],value:string){
+  const entries=modelOptions(c)
+  const match=entries.find(m=>modelKey(m.hash)===modelKey(value))
+  if(!match)return undefined
+  const same=entries.filter(m=>m.name===match.name)
+  return same.length>1?match.name+' (variant '+(same.indexOf(match)+1)+')':match.name
+}
+function modelRowLabel(c:typeof commands[number],value:string){
+  const name=namedModel(c,value)
+  if(!name)return c.label.slice(0,36)
+  const verb=c.name.endsWith('GIVE_AMMO')?'Ammo for ':c.name.includes('::TRAINER_GIVE_')?'Give ':'Spawn '
+  return (verb+name).slice(0,36)
+}
+function modelList(c:typeof commands[number],value:string,query:string){
+  const entries=modelOptions(c),words=query.toLowerCase().trim().split(/\s+/).filter(Boolean)
+  const names=new Map<string,number>(),seen=new Map<string,number>()
+  for(const m of entries)names.set(m.name,(names.get(m.name)??0)+1)
+  const matching=entries.flatMap(m=>{
+    const variant=(seen.get(m.name)??0)+1;seen.set(m.name,variant)
+    const label=names.get(m.name)!>1?m.name+' (variant '+variant+')':m.name
+    return words.every(w=>label.toLowerCase().includes(w))?[option(m.hash,label,modelKey(m.hash)===modelKey(value)?m.hash:value)]:[]
+  })
+  return {html:matching.join(''),count:matching.length}
+}
+function modelPicker(c:typeof commands[number],st:RowPicker,i:number){
+  const value=st.values[0]??'',current=namedModel(c,value),result=modelList(c,value,st.modelQuery??'')
+  return `<div class="am-model-picker"><label for="am-model-search-${i}">${esc(c.labels?.[0]??'Model')}</label><input id="am-model-search-${i}" type="search" data-am-input="model-search" data-i="${i}" value="${esc(st.modelQuery??'')}" placeholder="Search by name…" autocomplete="off"><div class="am-model-selection"><span>Selected:</span> <strong data-am-model-name="${i}">${esc(current??(value?'Custom model (saved)':'Choose a model below'))}</strong></div><select size="6" data-am-model-select="${i}" data-i="${i}" aria-label="${esc(c.labels?.[0]??'Model')}">${result.html}</select><small class="am-match-count" data-am-model-count="${i}">${result.count.toLocaleString()} results · Select a name</small></div>`
+}
+function selectModel(r:Row,st:RowPicker,c:typeof commands[number],hash:string){
+  if(!namedModel(c,hash))return
+  const previous=st.values[0]??'',oldLabel=r.label
+  const auto=oldLabel===c.label.slice(0,36)||oldLabel===modelRowLabel(c,previous)||commandInfo(r).choice!==st.choice
+  applyParameter(r,st,0,hash)
+  if(auto)r.label=modelRowLabel(c,hash)
 }
 function rowControls(r:Row,i:number){
   if(r.kind==='folder')return `<button type="button" data-am="open-folder" data-i="${i}">Open folder →</button>`
   const st=rowPicker(r),c=st.choice.startsWith('cmd:')?commands[Number(st.choice.slice(4))]:undefined
   const fs=c?fields(c):[]
-  const args=c?.sig&&fs.length?`<div class="am-inline-args">${fs.map((t,j)=>{const label=c.labels?.[j]??`Argument ${j+1} (${t})`,value=st.values[j]??'';return `<label>${esc(label)}${t==='b'||t==='h'?`<select data-am-arg="${j}" data-i="${i}">${(t==='b'?['true','false']:['player','vehicle']).map(v=>option(v,v==='player'?'Current player':v==='vehicle'?'Current vehicle':v,value)).join('')}</select>`:`<input data-am-arg="${j}" data-i="${i}" value="${esc(value)}" ${c.custom==='spawnVehicle'&&j===0?`list="am-vehicle-models-${i}"`:''} placeholder="${t==='u32'?'Number or joaat:NAME':t==='v3'?'X, Y, Z':t==='u64'||t==='i64'?'0x…':''}">`}</label>`}).join('')}${c.custom==='spawnVehicle'?`<datalist id="am-vehicle-models-${i}">${vehicleModels.map(m=>`<option value="${esc(m.hash)}">${esc(m.name)}</option>`).join('')}</datalist>`:''}</div>`:''
-  return `<details class="am-command-picker" data-i="${i}"><summary data-am-picker="${i}" aria-label="Command for row ${i+1}"><span data-am-current="${i}">${esc(commandLabel(st.choice))}</span></summary><div class="am-command-menu" data-am-menu="${i}"></div></details><input type="search" data-am-input="search" data-i="${i}" placeholder="Search commands…" aria-label="Search commands for row ${i+1}" value="${esc(st.query)}"><small class="am-match-count" data-am-count="${i}">${st.query?'Open dropdown for matches':`${visibleCount.toLocaleString()} commands`}</small>${c&&!isAvailable(c)?'<small class="am-command-note">This saved command has no standalone VOID executor.</small>':c&&!c.sig?`<small class="am-command-note">Advanced Luau: configure the calling convention before publishing.</small>`:''}${args}<p class="am-inline-error" data-am-error="${i}" role="status">${esc(st.error||(st.pending?'Correct the command parameters before publishing.':''))}</p>${r.kind==='lua'&&st.choice==='lua'?`<textarea data-am-input="code" data-i="${i}" rows="4" maxlength="4096" spellcheck="false" placeholder='vise.log("Hello from my app")'>${esc(commandInfo(r).code)}</textarea>`:''}`
+  const trainerOptions=c?modelOptions(c):[];
+  const args=c?.sig&&fs.length?`<div class="am-inline-args">${fs.map((t,j)=>{
+    if(j===0&&trainerOptions.length)return modelPicker(c,st,i)
+    const label=c.labels?.[j]??`Argument ${j+1} (${t})`,value=st.values[j]??''
+    return `<label>${esc(label)}${t==='b'||t==='h'?`<select data-am-arg="${j}" data-i="${i}">${(t==='b'?['true','false']:['player','vehicle']).map(v=>option(v,v==='player'?'Current player':v==='vehicle'?'Current vehicle':v,value)).join('')}</select>`:`<input data-am-arg="${j}" data-i="${i}" value="${esc(value)}" ${c.custom==='spawnVehicle'&&j===0?`list="am-vehicle-models-${i}"`:''} placeholder="${t==='u32'?'Number or joaat:NAME':t==='v3'?'X, Y, Z':t==='u64'||t==='i64'?'0x…':''}">`}</label>`
+  }).join('')}${c.custom==='spawnVehicle'?`<datalist id="am-vehicle-models-${i}">${vehicleModels.map(m=>`<option value="${esc(m.hash)}">${esc(m.name)}</option>`).join('')}</datalist>`:''}${c.name==='VOID::TRAINER_SPAWN_PROP'?'<small class="am-command-note">Advanced: no named object catalog is available in the supplied source.</small>':''}</div>`:''
+
+  return `<details class="am-command-picker" data-i="${i}"><summary data-am-picker="${i}" aria-label="Command for row ${i+1}"><span data-am-current="${i}">${esc(commandLabel(st.choice))}</span></summary><div class="am-command-menu" data-am-menu="${i}"></div></details><input type="search" data-am-input="search" data-i="${i}" placeholder="Search commands…" aria-label="Search commands for row ${i+1}" value="${esc(st.query)}"><small class="am-match-count" data-am-count="${i}">${st.query?'Open dropdown for matches':`${visibleCount.toLocaleString()} commands`}</small>${c&&!isAvailable(c)?'<small class="am-command-note">This saved command has no standalone VOID executor.</small>':c&&!c.sig?`<small class="am-command-note">Advanced Luau: configure the calling convention before publishing.</small>`:''}${args}${c?.name==='VOID::TRAINER_NOCLIP_TOGGLE'?'<small class="am-command-note">Close the phone to fly: WASD, Space up, Ctrl down, Shift boost. Run again to turn off.</small>':''}${st.choice==='teleport'?'<small class="am-command-note">Set a map waypoint or add a marker before activating this action.</small>':''}${c?.name==='VOID::TRAINER_REMOVE_PLAYER_ALL_CLOTHING'?'<small class="am-command-note">Original local adult story protagonist only. Restore clothing through the in-game wardrobe. Experimental: body masking may need a wardrobe refresh.</small>':''}${c?.name==='VOID::TRAINER_REMOVE_NEARBY_ALL_CLOTHING'?'<small class="am-command-note">Applies to nearby NPCs; the player is unaffected. Experimental.</small>':''}${c?.name.includes('REMOVE_')&&c.name.endsWith('OUTERWEAR')?'<small class="am-command-note">Removes supported accessories and jackets over an existing shirt. Keeps base clothing intact.</small>':''}<p class="am-inline-error" data-am-error="${i}" role="status">${esc(st.error||(st.pending?'Correct the command parameters before publishing.':''))}</p>${r.kind==='lua'&&st.choice==='lua'?`<textarea data-am-input="code" data-i="${i}" rows="4" maxlength="4096" spellcheck="false" placeholder='vise.log("Hello from my app")'>${esc(commandInfo(r).code)}</textarea>`:''}`
 }
 const W=512,H=1024,MAX_FRAMES=512
 const blankRow=():Row=>({label:'Return to Home',kind:'back'})
@@ -104,11 +148,12 @@ function render(root:HTMLElement){if(!draft){root.innerHTML=`<section class="am"
   root.querySelectorAll<HTMLDetailsElement>('.am-command-picker').forEach(d=>{d.ontoggle=()=>{if(d.open){const i=Number(d.dataset.i);closeDropdowns(root,i);const menu=d.querySelector<HTMLElement>('.am-command-menu');if(!menu?.dataset.loaded)fillDropdown(root,i)}}})
   root.oninput=e=>{const t=e.target as HTMLInputElement|HTMLTextAreaElement;if(!draft||busy)return;const p=page(),i=Number(t.dataset.i),r=p.rows[i];
     if(t.dataset.amInput==='search'&&r){rowPicker(r).query=t.value;closeDropdowns(root,i);const picker=root.querySelector<HTMLDetailsElement>(`.am-command-picker[data-i="${i}"]`);if(picker)picker.open=true;fillDropdown(root,i);return}
+    if(t.dataset.amInput==='model-search'&&r){const st=rowPicker(r),c=commands[Number(st.choice.slice(4))];if(!c)return;st.modelQuery=t.value;const result=modelList(c,st.values[0]??'',st.modelQuery),list=root.querySelector<HTMLSelectElement>(`[data-am-model-select="${i}"]`);if(list){list.innerHTML=result.html;list.selectedIndex=Array.from(list.options).findIndex(o=>modelKey(o.value)===modelKey(st.values[0]??''))}const count=root.querySelector(`[data-am-model-count="${i}"]`);if(count)count.textContent=`${result.count.toLocaleString()} results · Select a name`;return}
     if(t.dataset.amArg!==undefined&&r){const st=rowPicker(r);applyParameter(r,st,Number(t.dataset.amArg),t.value);const err=root.querySelector(`[data-am-error="${i}"]`);if(err)err.textContent=st.error;return}
     if(t.id==='am-name')draft.apps[appIndex].name=t.value;if(t.id==='am-title')p.title=t.value;if(t.dataset.amInput==='label'&&r)r.label=t.value;if(t.dataset.amInput==='code'&&r){r.code=t.value;const st=rowPicker(r);st.choice='lua';st.values=[];st.pending=false;st.error='';const current=root.querySelector<HTMLElement>(`[data-am-current="${i}"]`);if(current)current.textContent='Custom Luau';const menu=root.querySelector<HTMLElement>(`[data-am-menu="${i}"]`);if(menu)delete menu.dataset.loaded;root.querySelector(`[data-am-error="${i}"]`)!.textContent='';t.closest('.am-row')?.querySelector('.am-inline-args')?.remove();t.closest('.am-row')?.querySelector('.am-command-note')?.remove()}void preview(root)};
-  root.onchange=async e=>{const t=e.target as HTMLInputElement|HTMLSelectElement;if(!draft||busy)return;const i=Number(t.dataset.i),r=page().rows[i];if(t.dataset.amArg!==undefined&&r){const st=rowPicker(r);applyParameter(r,st,Number(t.dataset.amArg),t.value);const err=root.querySelector(`[data-am-error="${i}"]`);if(err)err.textContent=st.error;return}if(t.id==='am-icon'){const file=(t as HTMLInputElement).files?.[0];if(!file)return;if(file.size>20*1024*1024){setStatus(root,'Icon must be under 20 MB.');return}const targetApp=draft.apps[appIndex];const url=URL.createObjectURL(file);try{const im=await image(url);const cv=document.createElement('canvas');cv.width=cv.height=128;const ctx=cv.getContext('2d')!;const size=Math.min(im.naturalWidth,im.naturalHeight);ctx.drawImage(im,(im.naturalWidth-size)/2,(im.naturalHeight-size)/2,size,size,0,0,128,128);if(!draft?.apps.includes(targetApp))return;targetApp.icon=cv.toDataURL('image/png');status='Icon imported — save or Live Push to apply';if(activeRoot?.isConnected)render(activeRoot)}catch(err){setStatus(root,String(err))}finally{URL.revokeObjectURL(url)}}};
+  root.onchange=async e=>{const t=e.target as HTMLInputElement|HTMLSelectElement;if(!draft||busy)return;const i=Number(t.dataset.i),r=page().rows[i];if(t.dataset.amModelSelect!==undefined&&r){const st=rowPicker(r),c=commands[Number(st.choice.slice(4))];if(!c||!t.value)return;selectModel(r,st,c,t.value);const label=root.querySelector<HTMLInputElement>(`input[data-am-input="label"][data-i="${i}"]`);if(label)label.value=r.label;const name=root.querySelector(`[data-am-model-name="${i}"]`);if(name)name.textContent=namedModel(c,t.value)??'Choose a model below';const error=root.querySelector(`[data-am-error="${i}"]`);if(error)error.textContent=st.error;void preview(root);return}if(t.dataset.amArg!==undefined&&r){const st=rowPicker(r);applyParameter(r,st,Number(t.dataset.amArg),t.value);const err=root.querySelector(`[data-am-error="${i}"]`);if(err)err.textContent=st.error;return}if(t.id==='am-icon'){const file=(t as HTMLInputElement).files?.[0];if(!file)return;if(file.size>20*1024*1024){setStatus(root,'Icon must be under 20 MB.');return}const targetApp=draft.apps[appIndex];const url=URL.createObjectURL(file);try{const im=await image(url);const cv=document.createElement('canvas');cv.width=cv.height=128;const ctx=cv.getContext('2d')!;const size=Math.min(im.naturalWidth,im.naturalHeight);ctx.drawImage(im,(im.naturalWidth-size)/2,(im.naturalHeight-size)/2,size,size,0,0,128,128);if(!draft?.apps.includes(targetApp))return;targetApp.icon=cv.toDataURL('image/png');status='Icon imported — save or Live Push to apply';if(activeRoot?.isConnected)render(activeRoot)}catch(err){setStatus(root,String(err))}finally{URL.revokeObjectURL(url)}}};
   root.onclick=async e=>{const btn=(e.target as HTMLElement).closest<HTMLButtonElement>('button[data-am]');if(!btn||btn.disabled||!draft||busy)return;const cmd=btn.dataset.am,i=Number(btn.dataset.i),p=page(),app=draft.apps[appIndex];switch(cmd){
-    case'pick-command':{const r=p.rows[i];if(!r)return;const st=rowPicker(r),choice=btn.dataset.choice!;if(choice===st.choice){closeDropdowns(root);return}st.choice=choice;const c=choice.startsWith('cmd:')?commands[Number(choice.slice(4))]:undefined;st.values=c?defaults(c):[];st.error='';st.pending=true;try{commitCommand(r,st);status=c&&!c.sig?'Advanced template selected. Configure its ABI before publishing.':'Command assigned.'}catch(err){st.error=String(err)}selected=i;break}
+    case'pick-command':{const r=p.rows[i];if(!r)return;const st=rowPicker(r),choice=btn.dataset.choice!;if(choice===st.choice){closeDropdowns(root);return}st.choice=choice;const c=choice.startsWith('cmd:')?commands[Number(choice.slice(4))]:undefined;st.values=c?defaults(c):[];st.modelQuery='';st.error='';st.pending=true;if(c&&modelOptions(c).length){st.values[0]='';st.error='Choose a name from the list to assign the action.';selected=i;break}try{commitCommand(r,st);status=c&&!c.sig?'Advanced template selected. Configure its ABI before publishing.':'Command assigned.'}catch(err){st.error=String(err)}selected=i;break}
     case'app':appIndex=i;pageId='home';selected=0;break;
     case'page':pageId=btn.dataset.id!;selected=0;break;
     case'new-app':if(draft.apps.length<12){draft.apps.push({id:newAppId(),native_id:0,name:'New App',icon:'',pages:[{id:'home',title:'Main menu',rows:[blankRow()]}]});appIndex=draft.apps.length-1;pageId='home';selected=0}break;

@@ -32,6 +32,11 @@ pub(super) fn configure_launch(cmd: &mut std::process::Command, gameplay: bool) 
     let rt_probe = std::env::var("VOID_PHONE_RT_PROBE").ok().as_deref() == Some("1");
     let events = std::env::var("VOID_PHONE_LOG_EVENTS").ok().as_deref() == Some("1");
     set_phone_env(cmd, enabled, rt_probe, events);
+    // Explicit opt-out for diagnosing a native phone surface mismatch. Icons
+    // and command execution remain enabled in screen-space fallback mode.
+    if enabled && std::env::var("VOID_PHONE_NATIVE_SURFACE").ok().as_deref()==Some("0") {
+        cmd.env("VOID_PHONE_NATIVE_SURFACE","0");
+    }
 }
 
 fn set_phone_env(cmd: &mut std::process::Command, enabled: bool, rt_probe: bool, events: bool) {

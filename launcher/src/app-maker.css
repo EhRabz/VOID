@@ -7,3 +7,12 @@
 .am-command-menu{top:calc(100% + 46px)}
 
 .am .am-active{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 18%,var(--surface,#171922))}.am .am-publish{background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}.am button:hover:not(:disabled){border-color:var(--accent)}
+
+/* Name-first model browser; the stored native identifier is never shown. */
+.am-model-picker{display:grid;gap:6px;min-width:0}
+.am-model-picker label{font-weight:600}
+.am-model-picker input,.am-model-picker select{width:100%;box-sizing:border-box}
+.am-model-picker select{padding:4px;min-height:146px;max-height:190px;overflow:auto}
+.am-model-picker option{padding:5px 7px;white-space:normal}
+.am-model-selection{font-size:12px;display:flex;gap:6px;flex-wrap:wrap;color:var(--muted,#9ea5b3)}
+.am-model-selection strong{color:var(--text,#eee);overflow-wrap:anywhere}

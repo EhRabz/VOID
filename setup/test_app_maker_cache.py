@@ -15,6 +15,23 @@ class AppMakerCacheTests(TestCase):
             with self.assertRaisesRegex(RuntimeError, 'Incomplete App Maker source'):
                 void_engine.verify_app_maker_source(Path(root))
 
+    def test_phone_surface_and_flight_sources(self):
+        root = void_engine.ROOT / 'engine'
+        draw = (root/'crates/larp-gpu/src/draw.rs').read_text()
+        lists = (root/'crates/larp-gpu/src/list.rs').read_text()
+        core = (root/'crates/larp-core/src/phone_apps.rs').read_text()
+        ui = (root/'crates/larp-hle/src/modules/gameinput.rs').read_text()
+        motion = (root/'apps/larp/src/void_phone_motion.rs').read_text()
+        self.assertIn('if !menu_open() { HOMESCREEN_SEEN.fetch_add',core)
+        self.assertIn('generation - target.0 > 2',draw)
+        self.assertIn('note_native_phone_copy()',draw)
+        self.assertIn('state.finish_native_phone_target(host);',lists)
+        self.assertIn('phone_render_watch(larp_gpu::overlay::native_phone_copy_count())',ui)
+        self.assertIn('freeze_physics(b,t,true)?;collision(b,t,false)?;',motion)
+        self.assertIn('freeze_physics(b,old.target,false)?;',motion)
+        self.assertIn('let mut next=f.anchor;',motion)
+        self.assertIn('flight_step(f.anchor',motion)
+
     def test_bundled_deflate_overrides_old_folder(self):
         env = {'LARP_DEFLATE_SRC': 'old directory'}
         build_cache.configure_deflate(void_engine.ROOT / 'engine', env)

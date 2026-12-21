@@ -1,5 +1,7 @@
 import { nativeCatalog } from './app-native-catalog'
 import { vehicleModels } from './app-vehicle-models'
+import { trainerCatalogs } from './app-trainer-catalog'
+export function trainerCatalog(name:string){const types:Record<string,string>={SPAWN_VEHICLE:'vehicles',SPAWN_NPC:'peds',GIVE_ITEM:'items',GIVE_WEAPON:'weapons',GIVE_AMMO:'weapons'};return trainerCatalogs[types[name.replace('VOID::TRAINER_','')]]??[]}
 export type Command = {name:string,label:string,category:string,hash:string,sig:string,note:string,values?:string[],labels?:string[],custom?:'spawnPed'|'spawnVehicle'|'manual'}
 const pretty=(s:string)=>s.replace(/^_+/,'').toLowerCase().split('_').map(w=>w? w[0].toUpperCase()+w.slice(1):'').join(' ')
 const indexed=new Map(nativeCatalog.map(r=>[r[0],r]))
@@ -7,7 +9,41 @@ function preset(category:string,label:string,name:string,sig:string,values:strin
  return {category,label,name,sig,values,labels,note,hash:indexed.get(name)?.[1]??''}
 }
 const p=preset
+// Standalone trainer presets use the title update queue, not a script VM.
+const trainer=(category:string,label:string,key:string,sig:string,values:string[],labels:string[]) =>
+ p(category,label,'VOID::TRAINER_'+key,sig,values,labels,'Experimental standalone trainer action; runs on VOID’s game-update thread. No external mod required.')
+export const trainerPresets:Command[]=[
+ trainer('Player','Toggle noclip','NOCLIP_TOGGLE','f32->',['10'],['Flight speed (m/s, 1–30)']),
+ trainer('Player','Disable noclip','NOCLIP_OFF','->',[],[]),
+ trainer('Player','Remove all player clothing','REMOVE_PLAYER_ALL_CLOTHING','->',[],[]),
+ trainer('Player','Remove player outerwear','REMOVE_PLAYER_OUTERWEAR','->',[],[]),
+ trainer('NPC','Remove nearby NPC outerwear','REMOVE_NEARBY_OUTERWEAR','f32->',['6.096'],['Radius (m; 6.096 = 20 ft)']),
+ trainer('NPC','Remove all nearby NPC clothing','REMOVE_NEARBY_ALL_CLOTHING','f32->',['6.096'],['Radius (m; 6.096 = 20 ft)']),
+ trainer('World','World gravity scale','WORLD_GRAVITY','f32->',['1'],['Scale (0.02–3)']),
+ trainer('Player','Player opacity','PLAYER_ALPHA','u32->',['255'],['Opacity (0–255)']),
+ trainer('Vehicle','Vehicle opacity','VEHICLE_ALPHA','u32->',['255'],['Opacity (0–255)']),
+ trainer('Vehicle','Instant vehicle stop','VEHICLE_STOP','->',[],[]),
+ trainer('Vehicle','Vehicle gravity strength','VEHICLE_GRAVITY','f32->',['9.81'],['Gravity (0–35)']),
+ trainer('Vehicle','Refill vehicle fuel','VEHICLE_REFUEL','->',[],[]),
+ trainer('World','Set map waypoint coordinates','SET_WAYPOINT','f32,f32,f32->',['100','100','10'],['X','Y','Z']),
+ trainer('World','Clear map waypoint','CLEAR_WAYPOINT','->',[],[]),
+ trainer('Vehicle','Spawn vehicle','SPAWN_VEHICLE','u64->',[trainerCatalogs.vehicles[0].hash],['Vehicle']),
+ trainer('NPC','Spawn NPC','SPAWN_NPC','u64,f32->',[trainerCatalogs.peds[0].hash,'3'],['Character / NPC','Distance ahead (m)']),
+ trainer('Objects','Spawn prop by model hash','SPAWN_PROP','u64,f32,b->',['0x','3','true'],['Object model hash','Distance ahead (m)','Dynamic physics']),
+ trainer('Game & Systems','Give inventory item','GIVE_ITEM','u32,u32->',[trainerCatalogs.items[0].hash,'1'],['Inventory item','Quantity']),
+ trainer('Weapons','Give weapon and ammo','GIVE_WEAPON','u32,u32,b->',[trainerCatalogs.weapons[0].hash,'100','true'],['Weapon','Ammunition','Equip if owned']),
+ trainer('Weapons','Give weapon ammunition','GIVE_AMMO','u32,u32->',[trainerCatalogs.weapons[0].hash,'100'],['Weapon','Quantity']),
+ trainer('World','Clock speed (ms per game minute)','CLOCK_RATE','u32->',['2000'],['Milliseconds (100–600000)']),
+]
+const trainerBounds:Record<string,readonly (readonly [number,number,boolean])[]>={
+ WORLD_GRAVITY:[[0.02,3,false]], PLAYER_ALPHA:[[0,255,true]], VEHICLE_ALPHA:[[0,255,true]],
+ VEHICLE_STOP:[], VEHICLE_GRAVITY:[[0,35,false]], VEHICLE_REFUEL:[],
+ SET_WAYPOINT:[[-20000,20000,false],[-20000,20000,false],[-2000,10000,false]],
+ NOCLIP_TOGGLE:[[1,30,false]], NOCLIP_OFF:[], TELEPORT_WAYPOINT:[], REMOVE_PLAYER_OUTERWEAR:[], REMOVE_PLAYER_ALL_CLOTHING:[], REMOVE_NEARBY_OUTERWEAR:[[2,25,false]], REMOVE_NEARBY_ALL_CLOTHING:[[2,25,false]],
+ CLEAR_WAYPOINT:[], CLOCK_RATE:[[100,600000,true]],
+}
 export const presets:Command[]=[
+ ...trainerPresets,
  p('Phone actions','Show notification','VOID::NOTIFY','str->',['Hello from VOID'],['Message'],'VOID built-in command. Runs in VOID\'s validated dispatcher; no VISF/VISE needed.'),
  p('Player','Restore health','VOID::HEAL','->',[],[],'VOID built-in command. Experimental native bridge; restores player health.'),
  p('Vehicle','Repair current vehicle (VOID)','VOID::REPAIR_VEHICLE','->',[],[],'VOID built-in command. Experimental native bridge; repairs the current vehicle.'),
@@ -70,6 +106,16 @@ export const presets:Command[]=[
  p('World','Set wind speed','MISC::SET_WIND_SPEED','f32->',['5'],['Speed']),
  p('World','Set puddle level','MISC::_SET_PUDDLE_LEVEL_OVERRIDE','f32->',['0.5'],['Level']),
  p('World','Reset puddle level','MISC::_CLEAR_PUDDLE_LEVEL_OVERRIDE','->',[],[]),
+ p('Vehicle','Freeze current vehicle','ENTITY::FREEZE_ENTITY_POSITION','h,b->',['vehicle','true'],['Target','Freeze']),
+ p('Vehicle','Unfreeze current vehicle','ENTITY::FREEZE_ENTITY_POSITION','h,b->',['vehicle','false'],['Target','Freeze']),
+ p('Vehicle','Hide current vehicle','ENTITY::SET_ENTITY_VISIBLE','h,b->',['vehicle','false'],['Target','Visible']),
+ p('Vehicle','Show current vehicle','ENTITY::SET_ENTITY_VISIBLE','h,b->',['vehicle','true'],['Target','Visible']),
+ p('Vehicle','Lock vehicle doors','VEHICLE::SET_VEHICLE_DOORS_LOCKED','h,i32->',['vehicle','2'],['Target','Lock state']),
+ p('Vehicle','Unlock vehicle doors','VEHICLE::SET_VEHICLE_DOORS_LOCKED','h,i32->',['vehicle','1'],['Target','Lock state']),
+ p('Vehicle','Vehicle gravity off','ENTITY::SET_ENTITY_HAS_GRAVITY','h,b->',['vehicle','false'],['Target','Gravity']),
+ p('Vehicle','Vehicle gravity on','ENTITY::SET_ENTITY_HAS_GRAVITY','h,b->',['vehicle','true'],['Target','Gravity']),
+ p('Player','Player gravity off','ENTITY::SET_ENTITY_HAS_GRAVITY','h,b->',['player','false'],['Target','Gravity']),
+ p('Player','Player gravity on','ENTITY::SET_ENTITY_HAS_GRAVITY','h,b->',['player','true'],['Target','Gravity']),
  p('World','Disable random cops','PED::SET_CREATE_RANDOM_COPS','b->',['false'],['Enabled']),
  p('World','Enable random cops','PED::SET_CREATE_RANDOM_COPS','b->',['true'],['Enabled']),
  {...p('NPC','Spawn NPC by model hash','VISE::_CREATE_PED','u64,v3,f32->i32',['0x','3'],['64-bit ped model hash','Distance ahead (m)'],'Queues one ambient NPC in front of the player. Use a valid GTA VI model hash.'),custom:'spawnPed'},
@@ -88,6 +134,19 @@ function hash64(s:string){if(!/^0x[0-9a-fA-F]{1,16}$/.test(s))throw Error('Use a
 function arg(t:string,value:string){switch(t){case'h':if(value!=='player'&&value!=='vehicle')throw Error('Select a valid entity');return value==='player'?'am_player':'am_vehicle';case'b':if(!['true','false'].includes(value))throw Error('Choose true or false');return value;case'str':return quote(value);case'v3':{const a=value.split(',');if(a.length!==3)throw Error('Enter X, Y, Z separated by commas');return a.map(s=>String(num(s))).join(', ')}case'u64':case'i64':return hash64(value);case'u32':if(value.startsWith('joaat:')&&value.slice(6).trim())return `vise.joaat(${quote(value.slice(6).trim())})`; // fall through
 case'i32':{const n=num(value);if(!Number.isInteger(n)||n<(t==='i32'?-2147483648:0)||n>(t==='i32'?2147483647:4294967295))throw Error('Integer is outside the 32-bit range');return String(n)}case'f32':{const n=num(value);if(Math.abs(n)>3.4028234e38)throw Error('Float is out of range');return String(n)}default:throw Error('Use custom Luau for this argument type')}}
 export function commandCode(c:Command,values:string[]){
+ if(c.name.startsWith('VOID::TRAINER_')){
+   const key=c.name.slice('VOID::TRAINER_'.length),bounds=trainerBounds[key];
+   if(bounds){if(values.length!==bounds.length)throw Error('Incorrect number of trainer parameters');
+     bounds.forEach(([lo,hi,integer],i)=>{const n=num(values[i]);if(n<lo||n>hi||(integer&&!Number.isInteger(n)))throw Error('Parameter '+(i+1)+' must be '+(integer?'an integer ':'')+'between '+lo+' and '+hi)});
+   }else{
+     const types=fields(c);if(values.length!==types.length)throw Error('Incorrect number of parameters');
+     const bits=key.startsWith('SPAWN_')?64:32,h=values[0]?.trim();
+     if(!h||!new RegExp('^0[xX][0-9a-fA-F]{1,'+(bits/4)+'}$').test(h)||BigInt(h)===0n)throw Error('Enter a nonzero '+bits+'-bit hexadecimal hash');
+     if(types[1]==='f32'){const n=num(values[1]);if(n<2||n>30)throw Error('Spawn distance must be 2–30 metres')}
+     if(types[1]==='u32'){const n=num(values[1]);if(!Number.isInteger(n)||n<1||n>999)throw Error('Quantity must be 1–999')}
+     if(types[2]==='b'&&!['true','false'].includes(values[2]))throw Error('Choose true or false');
+   }
+ }
  if(c.name.startsWith('VOID::'))return '-- VOID built-in command; executed by VOID validated dispatcher (marker above)'
  if(!c.sig)return `-- ${c.name} (${c.hash})\n-- ABI not verified. Supply the correct VISE signature and arguments.\n-- vise.native.call(${quote(c.name)}, "SIGNATURE", ...)\nerror("Configure this command in Custom Luau first")`;
  if(c.custom==='spawnVehicle'||c.custom==='spawnPed'){const model=hash64(values[0]),dist=num(values[1]);if(dist<2||dist>30)throw Error('Spawn distance must be 2–30 metres');return `am_queue_spawn(${quote(c.custom==='spawnVehicle'?'vehicle':'ped')}, ${model}, ${dist}) -- vise-validate: model-hash`}

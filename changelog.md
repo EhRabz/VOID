@@ -1,3 +1,27 @@
+# VOID 1.0.1 — Standalone App Maker trainer, spawning and inventory (2026-12-20)
+ 
+- Expands the App Maker wardrobe actions to support nearby NPC clothing removal, using the native update queue, configurable radius and player exclusion.
+- Reworks waypoint teleportation to resolve primary map waypoints, pause-map markers, GPS route slots, active routed blips and alternate map pins. Rechecks landing elevation while the destination streams in, with bounded recovery and result reporting.
+- Keeps the standard build and native command dispatch; no bundled external trainer or VISE runtime.
+
+
+- Fixes native phone menu surface lifetime across home refresh and command-list close, with a no-copy watchdog and temporary fallback panel; preserves all command catalogs and prior wardrobe actions. Noclip suspends entity physics and maintains a position anchor for hover/flight, restoring physics on exit. Runtime validation pending.
+
+- Adds vehicle spawn (327 named catalog entries), NPC spawn (2,714), prop spawn by model hash, give inventory item (241), give weapon and ammunition (142 named weapons), and give ammo.
+- Adds a dedicated Spawning & inventory command category and name-first searchable selection lists for vehicles, characters, weapons and inventory items. New actions require an explicit selection; the phone row label is generated from the selected name and can be customized. Existing marker hashes remain compatible. Props have no supplied named catalog and retain advanced hash entry. Catalog data and ABI information are from the supplied Menyuke 3.1.0 GPL-3.0-or-later source; title model metadata is checked at runtime.
+- Dedicated streaming state machine: one pending vehicle/NPC request, retained request token, per-tick residency polling, bounded timeout, model-type verification, vehicle completion polling by handle/model; rejects additional asynchronous requests during pending spawn. Vehicle spawning uses the title cheat vehicle factory; exit the current vehicle first. NPC creation includes randomized MetaPed outfit request where supported; props are asynchronous creation requests, not confirmed entity handles.
+- Inventory calls use Story Mode transaction functions, validate quantity and transaction IDs, and conditionally equip only when ownership is visible. No arbitrary user-provided addresses or external mod runtime.
+- This is an experimental source build. Native offsets and ABI were reviewed against Menyuke source, not verified in a running title; compile/gameplay validation pending. No ports yet for bodyguards, mission controls, character replacement, full object management, or all remaining trainer actions. The supplied original engine executable must be rebuilt.
+
+
+- Adds world gravity, player/vehicle opacity, instant vehicle stop, vehicle gravity strength, fuel refill, coordinate waypoint set/clear, and clock rate to the App Maker command picker.
+- Adds ten convenience presets for existing native actions (freeze/unfreeze vehicle, hide/show vehicle, lock/unlock doors, player/vehicle gravity toggles).
+- Direct actions are typed, range checked, bounded, and drained only by VOID's existing in-game update hook; the separate script interpreter cannot consume them. Exact title hash and original main-tick call target are checked. Guarded calls fail closed on unsupported builds or a caught fault.
+- Native actions still use the existing verified native bridge. No Menyuke, VISE, or VISF runtime files added. Menyuke 3.1.0 GPL-3.0-or-later supplied source was consulted for title ABI/RVA evidence; no Menyuke menu or hook bundled.
+- Adds toggle/disable noclip with keyboard flight and adjustable speed, native waypoint teleport with height-map validation and short settlement correction, and bounded player/nearby NPC outerwear removal preserving base clothing (20 ft default radius), plus a separate all-clothing action restricted to the original local adult story protagonist. Existing body masking may require a wardrobe refresh. Motion calls are update-thread guarded and disabled after an access violation. Build VOID.cmd must rebuild the modified engine and launcher before gameplay validation.
+
+---
+
 # VOID changelog
 
 ## [1.0.0] — First public release

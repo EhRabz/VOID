@@ -613,6 +613,11 @@ def verify_app_maker_source(source):
         'apps/larp/src/hooks.rs': 'crate::void_phone::tick_commands();',
         'apps/larp/src/void_phone.rs': 'pub(crate) fn tick_commands()',
         'apps/larp/src/void_phone_native.rs': 'pub(super) fn execute(',
+        'apps/larp/src/void_phone_trainer.rs': 'pub(super) fn execute(',
+        'apps/larp/src/void_phone_motion.rs': 'pub(super) unsafe fn waypoint(',
+        'apps/larp/src/void_phone_waypoint.rs': 'pub(super) fn active(',
+        'apps/larp/src/void_phone_wardrobe.rs': 'pub(super) unsafe fn nearby(',
+        'apps/larp/src/void_phone_spawn.rs': 'pub(super) unsafe fn start(',
         'apps/larp/src/void_phone_icons.rs': 'pub(super) fn install(',
         'crates/larp-core/src/phone_native_catalog.rs': 'pub const NATIVE_SPECS:',
         'apps/larp/src/void_phone_banner.rs': 'pub(super) unsafe fn install(',
@@ -623,7 +628,7 @@ def verify_app_maker_source(source):
     for name, declaration in required.items():
         path = source / name
         if not path.is_file() or declaration not in path.read_text(encoding='utf-8'):
-            raise RuntimeError(f'Incomplete App Maker source: {path} (missing {declaration}). Extract the complete 1.0.0 ZIP into a new folder.')
+            raise RuntimeError(f'Incomplete App Maker source: {path} (missing {declaration}). Extract the complete 1.0.1 ZIP into a new folder.')
     print('App Maker source check OK: core export, runtime, tick and renderer.', flush=True)
 
 

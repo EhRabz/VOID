@@ -1,4 +1,4 @@
-<!-- VOID 1.0.0: first public release series; native updater. -->
+<!-- VOID 1.0.1: public release series; native updater. -->
 <div align="center">
 
 <img src="launcher/public/void.png" alt="VOID" width="340">
@@ -9,7 +9,7 @@
 
 · Developed by [EhRabz](https://github.com/EhRabz)
 
-![Version](https://img.shields.io/badge/version-1.0.0-white?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.0.1-white?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-555555?style=flat-square)
 ![Status](https://img.shields.io/badge/status-experimental-orange?style=flat-square)
 ![License](https://img.shields.io/badge/license-GPL--3.0-555555?style=flat-square)
@@ -82,7 +82,7 @@ Click the version at the bottom left to select a compatible public release. Upda
 
 ### Build from source
 
-1. Download and extract the complete source archive.
+1. Download and extract the complete source archive. The public repository tracks the launcher, build scripts and changed engine source; the full source archive includes the required upstream engine tree and original runtime.
 2. Install the developer prerequisites above. If pnpm is missing, run `npm install -g pnpm`.
 3. Close VOID and the game, then run **Build VOID.cmd** from the project root.
 4. Open the generated **VOID.exe**.
@@ -152,9 +152,16 @@ The scheduling subsystem investigates how CPU-recorded work reaches the GPU, inc
 | Scheduling GPU trace (light) | Captures GPU timing and submission-gap information |
 | Scheduling Reflex sleep off | Tests disabling the pre-tick Reflex sleep while retaining its initialization and markers |
 
-## Current version: 1.0.0
+## Current version: 1.0.1
 
-The first public version brings together the private development work through 8.5.9:
+1.0.1 expands App Maker and improves native runtime actions:
+
+- Searchable vehicle, NPC, weapon and inventory catalogs, with native spawn and inventory commands.
+- Updated native waypoint and marker teleportation with terrain-height and streaming recovery.
+- Expanded player and nearby NPC wardrobe actions, and improved noclip flight and phone-menu rendering.
+- Preserves the 1.0.0 release foundation and existing features.
+
+The first public version brought together the private development work through 8.5.9:
 
 - Unified App Maker, phone icons, native display, supported commands and standard launch integration.
 - Improved command navigation and automatic draft parameter editing.
@@ -189,7 +196,7 @@ When opening an [issue](https://github.com/EhRabz/VOID/issues), include your VOI
 
 ## Project status
 
-VOID 1.0.0 starts public versioning while the translation layer remains an experimental development project. Rendering issues, instability and hardware-specific incompatibilities are possible. Performance gains are not guaranteed.
+VOID 1.0.1 continues public versioning while the translation layer remains an experimental development project. Rendering issues, instability and hardware-specific incompatibilities are possible. Performance gains are not guaranteed.
 
 The source package has passed local source, version, cache, packaging and App Maker checks. A final Windows build and gameplay regression test are still required before distributing the compiled public executable.
 
