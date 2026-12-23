@@ -72,6 +72,7 @@ pub mod copyback;
 mod copyslab;
 #[cfg(feature = "diagnostics")]
 mod constcheck;
+mod speclog;
 #[cfg(feature = "diagnostics")]
 pub mod passrec;
 #[cfg(feature = "diagnostics")]

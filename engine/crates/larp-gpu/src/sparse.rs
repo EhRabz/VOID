@@ -57,6 +57,16 @@
 //! tier 2, where "writes to NULL mappings are discarded" and reads of them give zeros (a read
 //! rounded up past a piece's end may reach a chunk with no memory).
 //!
+//! With `LARP_TILE_QUEUE=1` (native Windows, NVIDIA) the operations go to a queue of their own.
+//! On the graphics queue each `UpdateTileMappings` left the card idle between two lists: 0.2 ms
+//! for one call, 2.4 to 2.8 for 32, in a test on an RTX 3080 Ti; on another queue, with the
+//! graphics queue waiting for its fence, 0.01. The new mappings go first, and the graphics
+//! queue waits for those alone (`Host::tiles_mapped_ahead`); no chunk is in both, as one is
+//! taken anew only after a send has taken it out. The mappings to NULL follow, behind all the
+//! graphics queue was sent (`Host::tiles_unmapped_behind`), and nothing waits for them: so the
+//! submission's end does not say they have run, and their pieces are kept in [`GOING`] until
+//! the tile queue's fence does.
+//!
 //! Lock order: [`SPARSE`] is taken under any of `crate::rt`'s locks (a span dropped with a
 //! structure's record, a range of the positions' pool, what a top level holds or what a heap
 //! slot shows, under the lock of what held it) and under `crate::pieces`' state (a piece's
@@ -504,6 +514,8 @@ pub(crate) fn send(host: &crate::host::Host) {
 /// The callback runs only before actual GPU tile operations, after releasing
 /// the registry lock, to preserve the preceding graphics readback ordering.
 pub(crate) fn send_before(host: &crate::host::Host, before: impl FnOnce()) {
+    let_go(host);
+    report();
     if !PENDING.load(Ordering::Acquire) {
         return;
     }
@@ -571,6 +583,18 @@ pub(crate) fn send_before(host: &crate::host::Host, before: impl FnOnce()) {
         PENDING.store(!to_map.is_empty() || !idle.is_empty() || !dead.is_empty(), Ordering::Release);
     }
     if !maps.is_empty() || !unmaps.is_empty() { before(); }
+    if host.tiles_apart() {
+        if !maps.is_empty() {
+            host.tiles_mapped_ahead(geometry_mapped, |queue| update(queue, &mut maps));
+        }
+        if !unmaps.is_empty() {
+            let value = host.tiles_unmapped_behind(|queue| update(queue, &mut unmaps));
+            going().push_back(Going { value, ended, back });
+        } else if !ended.is_empty() {
+            crate::host::retire((ended, back));
+        }
+        return;
+    }
     if geometry_mapped || geometry_unmapped {
         host.geometry_tiles_behind_copies();
     }
@@ -589,10 +613,76 @@ pub(crate) fn send_before(host: &crate::host::Host, before: impl FnOnce()) {
     }
 }
 
+/// What a send on the tile queue took out: the pieces, and the buffers that ended, kept until
+/// the tile queue's fence reaches `value`.
+struct Going {
+    value: u64,
+    ended: Vec<ID3D12Resource>,
+    back: Vec<crate::heaps::Tiles>,
+}
+
+// SAFETY: D3D12 objects are free-threaded.
+unsafe impl Send for Going {}
+
+static GOING: Mutex<VecDeque<Going>> = Mutex::new(VecDeque::new());
+
+fn going() -> std::sync::MutexGuard<'static, VecDeque<Going>> {
+    GOING.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// How many of `values` (in the order sent) a fence at `done` has reached.
+fn reached(values: impl Iterator<Item = u64>, done: u64) -> usize {
+    values.take_while(|&v| v <= done).count()
+}
+
+/// Lets go of what the tile queue has taken out ([`GOING`]). Under the submission lock.
+fn let_go(host: &crate::host::Host) {
+    if !host.tiles_apart() {
+        return;
+    }
+    let out: Vec<Going> = {
+        let mut going = going();
+        if going.is_empty() {
+            return;
+        }
+        let n = reached(going.iter().map(|g| g.value), host.tiles_done());
+        going.drain(..n).collect()
+    };
+    for g in out {
+        crate::host::retire((g.ended, g.back));
+    }
+}
+
+/// `UpdateTileMappings` calls, chunks mapped and chunks unmapped, and the sends that made them.
+static CALLS: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
+
+/// Every ten seconds: what the tile mappings came to since the last line, whichever queue took them.
+/// Under the submission lock.
+fn report() {
+    static LAST: Mutex<Option<(u64, u64)>> = Mutex::new(None);
+    let (now, frame) = (crate::host::now_us(), crate::frame::current());
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    let Some((at, from)) = *last else {
+        *last = Some((now, frame));
+        return;
+    };
+    if now.saturating_sub(at) < 10_000_000 {
+        return;
+    }
+    *last = Some((now, frame));
+    let frames = frame.saturating_sub(from);
+    let [calls, mapped, unmapped, sends] = CALLS.each_ref().map(|c| c.swap(0, Ordering::Relaxed));
+    tracing::info!("VOID80_TILES frames={frames} calls={calls} mapped={mapped} unmapped={unmapped} sends={sends}");
+}
+
 /// `ops` on `queue`: one `UpdateTileMappings` a buffer and heap (to NULL: a buffer).
 fn update(queue: &ID3D12CommandQueue, ops: &mut [Op]) {
     let key = |o: &Op| (o.resource.as_raw() as usize, o.heap.as_ref().map_or(0, |h| h.0.as_raw() as usize));
     ops.sort_by_key(key);
+    let mapped = ops.iter().filter(|o| o.heap.is_some()).count() as u64;
+    CALLS[1].fetch_add(mapped, Ordering::Relaxed);
+    CALLS[2].fetch_add(ops.len() as u64 - mapped, Ordering::Relaxed);
+    CALLS[3].fetch_add(1, Ordering::Relaxed);
     for group in ops.chunk_by(|a, b| key(a) == key(b)) {
         let coords: Vec<D3D12_TILED_RESOURCE_COORDINATE> =
             group.iter().map(|o| D3D12_TILED_RESOURCE_COORDINATE { X: o.tile, Y: 0, Z: 0, Subresource: 0 }).collect();
@@ -605,6 +695,7 @@ fn update(queue: &ID3D12CommandQueue, ops: &mut [Op]) {
         let offsets: Vec<u32> = group.iter().map(|o| o.heap.as_ref().map_or(0, |h| h.1)).collect();
         let counts: Vec<u32> = group.iter().map(|o| o.tiles).collect();
         let n = group.len() as u32;
+        CALLS[0].fetch_add(1, Ordering::Relaxed);
         // SAFETY: our queue, a live reserved buffer and heap; arrays of `n` each; the regions lie
         // in the buffer and the heap ranges in the heap (pieces of it).
         unsafe {
@@ -664,7 +755,19 @@ pub(crate) fn counts(class: Class) -> Counts {
 
 #[cfg(test)]
 mod span_tests {
-    use super::{round_up_to_chunk, span_chunks};
+    use super::{reached, round_up_to_chunk, span_chunks};
+
+    /// Memory taken out on the tile queue is let go only up to the value its fence has
+    /// reached, oldest first: handed out sooner, it would be mapped in two buffers.
+    #[test]
+    fn pieces_go_only_once_the_tile_queue_took_them_out() {
+        let sent = [3, 5, 8];
+        assert_eq!(reached(sent.into_iter(), 2), 0);
+        assert_eq!(reached(sent.into_iter(), 5), 2);
+        assert_eq!(reached(sent.into_iter(), 7), 2);
+        assert_eq!(reached(sent.into_iter(), 8), 3);
+        assert_eq!(reached(std::iter::empty(), 9), 0);
+    }
 
     #[test]
     fn rounds_nonempty_width_without_overflow() {

@@ -177,6 +177,54 @@ pub struct AppDef {
     /// SHA-256 hex of the normalized icon, "" for the default icon.
     pub icon_key: String,
     pub pages: Vec<Page>,
+    /// A program of this PC shown on the phone in place of a menu.
+    pub exe: Option<ExeApp>,
+}
+
+/// A Windows program an app stands for (`larp_hle::phone_exe` runs it).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExeApp {
+    /// Full path of the `.exe`, on a drive of this PC.
+    pub path: String,
+    /// Arguments as typed; never given to a shell.
+    pub args: String,
+    /// Size of the program's contents on the phone, in percent.
+    pub zoom: u16,
+    /// Ask the program to close when the phone leaves it.
+    pub close_on_leave: bool,
+}
+
+pub const MAX_EXE_PATH: usize = 1024;
+pub const MAX_EXE_ARGS: usize = 1024;
+
+/// The `exe` object of a draft: `{ path, args, zoom, close_on_leave }`.
+fn parse_exe(value: &Json) -> Result<ExeApp, String> {
+    let text = |key: &str| value.get(key).and_then(Json::as_str).unwrap_or("").trim().to_string();
+    let path = text("path");
+    let b = path.as_bytes();
+    if path.is_empty() {
+        return Err("choose an .exe in App Maker".into());
+    }
+    if b.len() < 7 || !b[0].is_ascii_alphabetic() || b[1] != b':' || !matches!(b[2], b'\\' | b'/') {
+        return Err("the program must be on a drive of this PC".into());
+    }
+    if path.chars().count() > MAX_EXE_PATH
+        || path.chars().any(|c| c.is_control() || matches!(c, '"' | '<' | '>' | '|' | '?' | '*'))
+        || path[2..].contains(':')
+        || path.split(['\\', '/']).any(|part| part == "..")
+    {
+        return Err("the program's path is not valid".into());
+    }
+    if !path.to_ascii_lowercase().ends_with(".exe") {
+        return Err("only .exe programs can be opened".into());
+    }
+    let args = text("args");
+    if args.chars().count() > MAX_EXE_ARGS || args.chars().any(char::is_control) {
+        return Err("the program's arguments are not valid".into());
+    }
+    let zoom = value.get("zoom").and_then(Json::as_i64).unwrap_or(125).clamp(75, 250) as u16;
+    let close_on_leave = value.get("close_on_leave").and_then(Json::as_bool).unwrap_or(false);
+    Ok(ExeApp { path, args, zoom, close_on_leave })
 }
 
 impl AppDef {
@@ -747,7 +795,25 @@ pub fn parse_registry(text: &str) -> Result<Registry, String> {
                 None => Vec::new(),
             },
         };
-        let pages = if pages.is_empty() {
+        let (exe, exe_error) = match draft.get("exe") {
+            None | Some(Json::Null) => (None, None),
+            Some(value) => match parse_exe(value) {
+                Ok(exe) => (Some(exe), None),
+                Err(e) => {
+                    registry.warnings.push(format!("{name}: {e}"));
+                    (None, Some(e))
+                }
+            },
+        };
+        // A program has no menu; one that cannot be opened says why.
+        let pages = if exe.is_some() || exe_error.is_some() {
+            let why = exe_error.as_deref().unwrap_or("runs a program");
+            vec![Page {
+                id: "home".into(),
+                title: "PC program".into(),
+                rows: vec![Row::unsupported(clamp_chars(why, 46), why)],
+            }]
+        } else if pages.is_empty() {
             vec![Page {
                 id: "home".into(),
                 title: "Main menu".into(),
@@ -771,6 +837,7 @@ pub fn parse_registry(text: &str) -> Result<Registry, String> {
             name,
             icon_key,
             pages,
+            exe,
         });
     }
     if drafts.len() > MAX_APPS {
@@ -1385,6 +1452,33 @@ mod tests {
     }
 
     #[test]
+    fn programs_are_checked_and_replace_the_menu() {
+        let app = |exe: &str| {
+            let text = format!(r#"[{{"id":"p","name":"Program","menu":"[]","exe":{exe}}}]"#);
+            parse_registry(&text).unwrap().apps.remove(0)
+        };
+        let ok = app(r#"{"path":"C:\\Tools\\My App.exe","args":"--one \"two\"","zoom":400}"#);
+        let exe = ok.exe.expect("a full path to an .exe is taken");
+        assert_eq!(exe.path, r"C:\Tools\My App.exe");
+        assert_eq!((exe.zoom, exe.close_on_leave), (250, false));
+        assert_eq!(app("null").exe, None);
+        for bad in [
+            r#"{"path":""}"#,
+            r#"{"path":"notepad.exe"}"#,
+            r#"{"path":"\\\\server\\share\\a.exe"}"#,
+            r#"{"path":"C:\\a\\..\\b.exe"}"#,
+            r#"{"path":"C:\\a.bat"}"#,
+            r#"{"path":"C:\\a.txt:b.exe"}"#,
+            r#"{"path":"C:\\a\".exe"}"#,
+            r#"{"path":"C:\\a.exe","args":"x\ny"}"#,
+        ] {
+            let app = app(bad);
+            assert_eq!(app.exe, None, "{bad}");
+            assert_eq!(app.pages[0].rows[0].kind, RowKind::Unsupported);
+        }
+    }
+
+    #[test]
     fn json_parser_handles_escapes_and_rejects_garbage() {
         let v = Json::parse(r#"{"a":"x\né😀","b":[1,-2.5e2,true,null]}"#).unwrap();
         assert_eq!(v.get("a").and_then(Json::as_str), Some("x\né😀"));
@@ -1484,6 +1578,18 @@ pub fn open_app(native_id: u32) -> Option<String> {
     state.revision += 1;
     MENU_OPEN.store(true, Ordering::Release);
     Some(app.name)
+}
+
+/// The open app's id, name and program, when it is one of this PC's.
+pub fn open_exe() -> Option<(String, String, ExeApp)> {
+    if !menu_open() {
+        return None;
+    }
+    let mut guard = shared();
+    let state = ensure(&mut guard);
+    let menu = state.menu.as_ref()?;
+    let app = state.registry.apps.iter().find(|a| a.id == menu.app_id)?;
+    Some((app.id.clone(), app.name.clone(), app.exe.clone()?))
 }
 
 pub fn close_app() {

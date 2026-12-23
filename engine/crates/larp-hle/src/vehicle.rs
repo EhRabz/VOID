@@ -178,6 +178,7 @@ pub enum Seat {
     Driver,
     AircraftPilot,
     Passenger,
+    AircraftPassenger,
 }
 
 fn ptr_ok(at: u64) -> bool {
@@ -384,6 +385,7 @@ pub fn seat() -> Seat {
                             Seat::Driver
                         }
                     }
+                    Some(veh) if is_aircraft(veh) => Seat::AircraftPassenger,
                     Some(_) => Seat::Passenger,
                 }
             }

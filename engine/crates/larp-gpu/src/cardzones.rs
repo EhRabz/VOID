@@ -188,6 +188,50 @@ struct Stamps {
 struct Mark {
     scope: Option<&'static str>,
     name: Cow<'static, str>,
+    /// With [`mrt77`]: what was recorded under the mark.
+    held: Held,
+}
+
+/// What was recorded under a mark, or under every mark of one name: its
+/// draws and dispatches, the waits ([`waits`]) ahead of them, and the
+/// thread groups of its direct dispatches (indirect ones are not known).
+#[derive(Default, Clone, Copy)]
+struct Held {
+    calls: u64,
+    waits: u64,
+    groups: u64,
+}
+
+impl Held {
+    fn add(&mut self, more: Held) {
+        self.calls += more.calls;
+        self.waits += more.waits;
+        self.groups += more.groups;
+    }
+}
+
+thread_local! {
+    /// Barrier calls that hold work back, recorded on this thread since the
+    /// last mark's draw or dispatch.
+    static WAITED: Cell<u64> = const { Cell::new(0) };
+}
+
+/// A `Barrier` call is recorded; `holds`: one of its barriers makes later
+/// work wait for earlier work. Counted for V77 only.
+#[inline(always)]
+pub(crate) fn waits(holds: impl FnOnce() -> bool) {
+    if mrt77() && holds() {
+        WAITED.set(WAITED.get() + 1);
+    }
+}
+
+/// A direct dispatch of `groups` thread groups goes into `list`, under its
+/// last mark. Counted for V77 only.
+#[inline(always)]
+pub(crate) fn groups(list: &HostList, groups: u64) {
+    if mrt77() {
+        list.zones.holds(Held { groups, ..Held::default() });
+    }
 }
 
 #[derive(Default)]
@@ -225,6 +269,13 @@ impl OnList {
     }
     fn marks(&self) -> std::sync::MutexGuard<'_, Marks> {
         self.marks.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Adds to what the last mark holds.
+    fn holds(&self, more: Held) {
+        if let Some(mark) = self.marks().marks.last_mut() {
+            mark.held.add(more);
+        }
     }
 
     /// For a list taken into use again.
@@ -292,6 +343,9 @@ pub(crate) fn mark(list: &HostList, what: u64, name: impl FnOnce() -> Cow<'stati
     let key = (what ^ scope.map_or(0, |s| (s.as_ptr() as u64).rotate_left(32))) | 1;
     if list.zones.key.load(Ordering::Relaxed) != key {
         marked(&list.list, &list.zones, key, scope, name());
+    }
+    if mrt77() {
+        list.zones.holds(Held { calls: 1, waits: WAITED.take(), groups: 0 });
     }
 }
 
@@ -405,7 +459,7 @@ fn marked(
         // SAFETY: an open list and its own heap.
         unsafe { list.EndQuery(&stamps.heap, D3D12_QUERY_TYPE_TIMESTAMP, at) };
     }
-    m.marks.push(Mark { scope, name });
+    m.marks.push(Mark { scope, name, held: Held::default() });
 }
 
 /// At the close of `list`, behind everything recorded into it: the last
@@ -419,6 +473,8 @@ pub(crate) fn close(list: &HostList) {
 
 /// [`close`] of `list`, whose marks are `zones`.
 fn close_on(list: &ID3D12GraphicsCommandList, zones: &OnList) {
+    // Waits behind the list's last work are not the next list's.
+    WAITED.set(0);
     let mut m = zones.marks();
     let count = m.marks.len() as u32;
     if !m.on || count == 0 {
@@ -459,7 +515,7 @@ fn probe_every() -> u64 {
 static PROBES: AtomicU64 = AtomicU64::new(0);
 
 /// What the measured read-backs took since the last report, per host queue.
-static READ_BACKS: [Mutex<Sum>; 2] = [const { Mutex::new(Sum { stretches: 0, ticks: 0, longest: 0 }) }; 2];
+static READ_BACKS: [Mutex<Sum>; 2] = [const { Mutex::new(Sum { stretches: 0, ticks: 0, longest: 0, held: Held { calls: 0, waits: 0, groups: 0 } }) }; 2];
 
 /// A list of the layer's own ([`layer`]), one recording of it: its one
 /// mark, the host queue that runs it, and where among its submission's
@@ -549,6 +605,10 @@ pub(crate) const WAIT_COPY: u8 = 1;
 pub(crate) const WAIT_OTHER: u8 = 2;
 /// The compute queue's, for the relay's fetch of card copies.
 pub(crate) const WAIT_FETCH: u8 = 4;
+/// A wait for the tile queue's mappings (`crate::host::Host::tiles_mapped_ahead`).
+pub(crate) const WAIT_TILES: u8 = 8;
+/// The sets of waits there are: what a table by `WAIT_` bits holds.
+const WAIT_SETS: usize = (WAIT_COPY | WAIT_OTHER | WAIT_FETCH | WAIT_TILES) as usize + 1;
 
 /// The waits (`WAIT_`) put on each host queue since a submission's first
 /// lists were last sent to it.
@@ -570,6 +630,7 @@ fn behind_name(behind: u8) -> &'static str {
         WAIT_COPY => "behind a wait for the copy queue",
         WAIT_OTHER => "behind a wait for the other queue",
         WAIT_FETCH => "behind a wait for the relay's fetch",
+        WAIT_TILES => "behind a wait for the tile mappings",
         _ => "behind waits of several kinds",
     }
 }
@@ -738,6 +799,9 @@ fn landed_on(queue: usize, zones: &OnList, sent: Sending) {
     let t = unsafe { std::slice::from_raw_parts(stamps.at, m.closed + usize::from(m.probed)) };
     if times() {
         sum(queue, &m.marks, t);
+        if queue == crate::queues::GRAPHICS && mrt77() {
+            in_order(&m.marks, t);
+        }
         // The list's end: its close, or behind the read-back a close that
         // measured it took first, so that the time to the next list holds
         // one read-back as any list's does.
@@ -785,6 +849,8 @@ struct Sum {
     stretches: u64,
     ticks: u64,
     longest: u64,
+    /// With [`mrt77`] ([`Held`]).
+    held: Held,
 }
 
 /// [`Sum`]s by mark name, per host queue.
@@ -803,6 +869,168 @@ fn sum(queue: usize, marks: &[Mark], t: &[u64]) {
         s.stretches += 1;
         s.ticks += ticks;
         s.longest = s.longest.max(ticks);
+        s.held.add(mark.held);
+    }
+}
+
+// ----- Every pass (V77) -----
+
+/// The title's own names of its programs, by the hash the marks carry.
+static TITLES: Mutex<Option<std::collections::HashMap<String, String>>> = Mutex::new(None);
+
+/// The program of `hash` is in `container`: its name is kept for
+/// [`every_pass`], where the container has one. V77 only.
+pub(crate) fn title_program(hash: &str, container: &[u8]) {
+    if mrt77()
+        && let Some(name) = crate::cullfirst::program_name(container)
+    {
+        TITLES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get_or_insert_default()
+            .insert(hash.to_owned(), name.to_owned());
+    }
+}
+
+/// `name` with the title's names behind the hashes in it.
+fn titled(name: &str) -> String {
+    let titles = TITLES.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(titles) = titles.as_ref() else {
+        return name.to_owned();
+    };
+    let words: Vec<String> = name
+        .split(' ')
+        .map(|word| match titles.get(word) {
+            Some(title) => format!("{word}({title})"),
+            None => word.to_owned(),
+        })
+        .collect();
+    words.join(" ")
+}
+
+/// A short number for a mark's name, the same for the whole run.
+fn number(name: &str) -> u32 {
+    static NUMBERS: Mutex<Option<std::collections::HashMap<String, u32>>> = Mutex::new(None);
+    let mut numbers = NUMBERS.lock().unwrap_or_else(|e| e.into_inner());
+    let numbers = numbers.get_or_insert_default();
+    if let Some(&n) = numbers.get(name) {
+        return n;
+    }
+    let n = numbers.len() as u32 + 1;
+    numbers.insert(name.to_owned(), n);
+    n
+}
+
+/// One frame of the graphics queue, in the order it ran ([`every_pass`]).
+#[derive(Default)]
+struct Order {
+    /// 0: nothing asked for, 1: from the next present on, 2: being taken,
+    /// 3: whole.
+    state: u8,
+    words: Vec<String>,
+}
+
+static ORDER: Mutex<Order> = Mutex::new(Order { state: 0, words: Vec::new() });
+
+/// A landed list's marks for [`ORDER`]: `L@start`, then per mark
+/// `number:ticks:calls:waits`.
+fn in_order(marks: &[Mark], t: &[u64]) {
+    let mut order = ORDER.lock().unwrap_or_else(|e| e.into_inner());
+    let present = marks[0].name == "layer: the present's copy";
+    match order.state {
+        1 if present => order.state = 2,
+        2 => {
+            order.words.push(format!("L@{}", t[0]));
+            for (k, mark) in marks.iter().enumerate() {
+                let ticks = t[k + 1].saturating_sub(t[k]);
+                order.words.push(format!("{}:{ticks}:{}:{}", number(&mark.name), mark.held.calls, mark.held.waits));
+            }
+            if present {
+                order.state = 3;
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The reports summed up in [`every_pass`] before it says them.
+const REPORTS: u32 = 3;
+
+/// The graphics queue's sums of one report, for V77: every third report
+/// all of them since the last are logged, none cut off, and one frame's
+/// passes in their order.
+fn every_pass(sums: &std::collections::HashMap<String, Sum>, gaps: Sum, hz: u64, frames: f64) {
+    #[derive(Default)]
+    struct Kept {
+        reports: u32,
+        frames: f64,
+        gaps: u64,
+        sums: std::collections::HashMap<String, Sum>,
+    }
+    static KEPT: Mutex<Option<Kept>> = Mutex::new(None);
+    let mut held = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+    let kept = held.get_or_insert_default();
+    kept.reports += 1;
+    kept.frames += frames;
+    kept.gaps += gaps.ticks;
+    for (name, more) in sums {
+        let s = kept.sums.entry(name.clone()).or_default();
+        s.stretches += more.stretches;
+        s.ticks += more.ticks;
+        s.longest = s.longest.max(more.longest);
+        s.held.add(more.held);
+    }
+    if kept.reports < REPORTS {
+        return;
+    }
+    let Some(kept) = held.take() else {
+        return;
+    };
+    drop(held);
+    let per = |n: u64| n as f64 / kept.frames;
+    let ms = |ticks: u64| ticks as f64 * 1e3 / hz as f64;
+    let mut all: Vec<(&String, &Sum)> = kept.sums.iter().collect();
+    all.sort_by(|a, b| b.1.ticks.cmp(&a.1.ticks));
+    let total: u64 = all.iter().map(|(_, s)| s.ticks).sum();
+    tracing::info!(
+        "VOID81_TOTAL frames={:.0} kinds={} passes_ms={:.3} between_lists_ms={:.3} hz={hz}",
+        kept.frames,
+        all.len(),
+        ms(total) / kept.frames,
+        ms(kept.gaps) / kept.frames
+    );
+    // Per frame: milliseconds, stretches, calls, waits, thread groups.
+    for part in all.chunks(20) {
+        let part: Vec<String> = part
+            .iter()
+            .map(|(name, s)| {
+                format!(
+                    "#{} ms={:.4} n={:.2} calls={:.2} waits={:.2} groups={:.0} longest={:.3} {}",
+                    number(name),
+                    ms(s.ticks) / kept.frames,
+                    per(s.stretches),
+                    per(s.held.calls),
+                    per(s.held.waits),
+                    per(s.held.groups),
+                    ms(s.longest),
+                    titled(name)
+                )
+            })
+            .collect();
+        tracing::info!("VOID81_PASSES {}", part.join(" | "));
+    }
+    crate::speclog::report();
+    let words = {
+        let mut order = ORDER.lock().unwrap_or_else(|e| e.into_inner());
+        if order.state == 2 {
+            // Being taken: said with the next.
+            return;
+        }
+        order.state = 1;
+        std::mem::take(&mut order.words)
+    };
+    for part in words.chunks(300) {
+        tracing::info!("VOID81_ORDER {}", part.join(" "));
     }
 }
 
@@ -845,14 +1073,14 @@ struct Gaps {
     /// Before a submission's first list, from when it was sent; and by the
     /// waits put on the queue ahead of the submission (`WAIT_` bits).
     sent: Sum,
-    sent_behind: [Sum; 8],
+    sent_behind: [Sum; WAIT_SETS],
     /// Of `sent_behind`, the stretches before a submission sent less than
     /// [`SENT_LATE_MS`] before the list ahead of it ended, or after: what
     /// the queue was told to wait for may still have been running.
-    sent_late: [Sum; 8],
+    sent_late: [Sum; WAIT_SETS],
     /// By the same waits: how long a submission had been sent when the
     /// list ahead of it ended, of those sent before that.
-    sent_lead: [Sum; 8],
+    sent_lead: [Sum; WAIT_SETS],
     /// Before a submission's first list, when it was sent not read.
     unknown: Sum,
     /// `inside` and `sent`, by the last kind of work before the stretch.
@@ -900,7 +1128,7 @@ fn between(queue: usize, late: u64) -> Gaps {
                 let cut = s.sent.clock.clamp(spans.reach, s.start);
                 gaps.unsent.add(cut - spans.reach);
                 gaps.sent.add(s.start - cut);
-                let behind = usize::from(s.sent.behind & 7);
+                let behind = usize::from(s.sent.behind) % WAIT_SETS;
                 gaps.sent_behind[behind].add(s.start - cut);
                 let lead = spans.reach.saturating_sub(s.sent.clock);
                 gaps.sent_lead[behind].add(lead);
@@ -939,6 +1167,9 @@ pub(crate) fn report() {
         return;
     }
     let frames = FRAMES.swap(0, Ordering::Relaxed).max(1) as f64;
+    if crate::host::v78::mode() != 0 && v78_timing(frames).is_none() {
+        tracing::warn!("VOID78 GPU timestamps unavailable for this window");
+    }
     let mut all: Vec<(f64, f64, f64, String)> = Vec::new();
     let mut queues = [(0.0, 0); 2];
     // The draws again by the program of their last stage: one pixel
@@ -955,6 +1186,9 @@ pub(crate) fn report() {
         let Some(hz) = hz else {
             continue;
         };
+        if queue == crate::queues::GRAPHICS && mrt77() {
+            every_pass(&sums, gaps.all, hz, frames);
+        }
         let ms = |ticks: u64| ticks as f64 * 1e3 / hz as f64;
         queues[queue] = (sums.values().map(|s| ms(s.ticks)).sum::<f64>() / frames, sums.len());
         let tag = ["", " (compute queue)"][queue];
@@ -1104,6 +1338,23 @@ pub(crate) fn program(stage: &str, hash: &str) -> Cow<'static, str> {
 }
 
 #[cfg(test)]
+mod wait_tests {
+    use super::{Gaps, WAIT_COPY, WAIT_FETCH, WAIT_OTHER, WAIT_TILES, behind_name};
+
+    /// The gaps are summed in tables by the waits' bits: a wait added with
+    /// no room for it would be counted as none.
+    #[test]
+    fn every_set_of_waits_has_a_place() {
+        let every = WAIT_COPY | WAIT_OTHER | WAIT_FETCH | WAIT_TILES;
+        let gaps = Gaps::default();
+        for table in [gaps.sent_behind.len(), gaps.sent_late.len(), gaps.sent_lead.len()] {
+            assert!(table > usize::from(every));
+        }
+        assert_eq!(behind_name(WAIT_TILES), "behind a wait for the tile mappings");
+    }
+}
+
+#[cfg(test)]
 mod name_tests {
     use super::{AFTER_UPSCALER, START};
     use crate::ffx::Library;
@@ -1133,4 +1384,64 @@ mod name_tests {
         ];
         assert_eq!(names, wanted);
     }
+}
+
+// V78P/Q only. Convert each queue's own ticks to the common QPC timeline.
+// Count each interval once even where timestamped command lists overlap.
+type V78Span = (f64, f64);
+
+fn v78_union(mut spans: Vec<V78Span>) -> Vec<V78Span> {
+    spans.sort_unstable_by(|a,b| a.0.total_cmp(&b.0));
+    let mut merged: Vec<V78Span> = Vec::new();
+    for (start,end) in spans {
+        if let Some(last) = merged.last_mut() && start <= last.1 {
+            last.1 = last.1.max(end);
+        } else {
+            merged.push((start,end));
+        }
+    }
+    merged
+}
+
+fn v78_overlap(g: &[V78Span], c: &[V78Span]) -> f64 {
+    let (mut i,mut j,mut total) = (0,0,0.0);
+    while i < g.len() && j < c.len() {
+        let (a,b) = g[i];
+        let (x,y) = c[j];
+        total += (b.min(y) - a.max(x)).max(0.0);
+        if b <= y { i += 1; } else { j += 1; }
+    }
+    total
+}
+
+fn v78_timing(frames:f64) -> Option<()> {
+    let host = crate::host::host()?;
+    let mut hz = 0i64;
+    // SAFETY: QPC writes one signed 64-bit frequency.
+    if unsafe { windows_sys::Win32::System::Performance::QueryPerformanceFrequency(&mut hz) } == 0 || hz <= 0 {
+        return None;
+    }
+    let ranges = |q:usize| -> Option<Vec<V78Span>> {
+        let (gpu,cpu,freq) = host.v78_clock(q)?;
+        if freq == 0 { return None; }
+        let ms = |tick:u64| (cpu as f64 / hz as f64 + (tick as i128 - gpu as i128) as f64 / freq as f64)*1000.0;
+        let raw = SPANS[q].lock().unwrap_or_else(|e| e.into_inner()).spans.iter()
+            .filter(|span| span.start > 0 && span.end > span.start)
+            .map(|span| (ms(span.start),ms(span.end))).collect();
+        Some(v78_union(raw))
+    };
+    let g = ranges(crate::queues::GRAPHICS)?;
+    let c = ranges(crate::queues::COMPUTE)?;
+    let duration = |v:&[V78Span]| v.iter().map(|&(a,b)| b-a).sum::<f64>() / frames;
+    if g.is_empty() { return None; }
+    tracing::info!("VOID78_GPU frames={frames:.0} graphics_ms={:.5} compute_ms={:.5} overlap_ms={:.5}",
+        duration(&g),duration(&c),v78_overlap(&g,&c)/frames);
+    Some(())
+}
+
+#[test]
+fn v78_no_double_count() {
+    let g = v78_union(vec![(3.0,5.0),(1.0,4.0),(6.0,7.0)]);
+    assert_eq!(v78_overlap(&g,&[(2.0,6.5)]),3.5);
+    assert_eq!(v78_overlap(&g,&[]),0.0);
 }

@@ -150,6 +150,27 @@ pub fn set(mode: Mode) {
     WANTED.store(mode as u8, Relaxed);
 }
 
+/// Saved selection, including a request temporarily constrained by frame generation.
+pub fn requested_mode() -> &'static str {
+    match WANTED.load(Relaxed) { 0 => "off", 2 => "boost", _ => "on" }
+}
+
+pub fn session_note() -> String {
+    let effective = wanted_now();
+    let state = status();
+    if !state.is_empty() { return state; }
+    if effective == 0 && WANTED.load(Relaxed) != 0 {
+        return "Reflex paused while XeSS frame generation controls pacing.".into();
+    }
+    if effective != 0 && WANTED.load(Relaxed) == 0 {
+        return "Frame generation requires Reflex to stay on.".into();
+    }
+    if effective != 0 && !sleep_enabled() {
+        return "Pre-tick sleep is disabled for this session.".into();
+    }
+    if effective == 2 { "Driver accepted Low Latency + Boost.".into() } else { String::new() }
+}
+
 /// For the settings menu: how the mode stands now.
 pub fn status() -> String {
     let wanted = wanted_now();
@@ -249,8 +270,8 @@ fn give(wanted: u8) {
                 false
             } else if on {
                 tracing::info!(
-                    boost,
-                    "Reflex: low latency mode on; the update thread sleeps before each game tick for as long as the driver says"
+                    boost, pre_tick_sleep = sleep_for_mode(wanted),
+                    "Reflex: driver accepted low latency mode"
                 );
                 true
             } else {
@@ -394,16 +415,28 @@ fn parse_sleep_enabled(value: Option<&str>) -> bool {
 /// allowing one queued frame ahead so copy-queue work can overlap with graphics
 /// work instead of waiting behind the pre-tick sleep.
 fn sleep_enabled() -> bool {
-    static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| {
-        let on = parse_sleep_enabled(std::env::var("LARP_REFLEX_SLEEP").ok().as_deref());
-        if !on {
-            tracing::info!(
-                "Reflex: pre-tick CPU sleep disabled (LARP_REFLEX_SLEEP=0); Streamline Reflex & PCL markers remain active for frame generation"
-            );
-        }
-        on
-    })
+    sleep_for_mode(GIVEN.load(Relaxed))
+}
+
+fn sleep_policy(mode: u8, sleep: bool, locked: bool) -> bool {
+    sleep || (mode == Mode::Boost as u8 && !locked)
+}
+
+fn sleep_for_mode(mode: u8) -> bool {
+    static POLICY: OnceLock<(bool,bool)> = OnceLock::new();
+    let &(sleep,locked) = POLICY.get_or_init(|| (
+        parse_sleep_enabled(std::env::var("LARP_REFLEX_SLEEP").ok().as_deref()),
+        std::env::var("VOID_SETTINGS_LOCKED").as_deref() == Ok("1"),
+    ));
+    sleep_policy(mode,sleep,locked)
+}
+
+#[test]
+fn boost_sleep_keeps_benchmark_override() {
+    assert!(sleep_policy(2,false,false));
+    assert!(!sleep_policy(2,false,true));
+    assert!(!sleep_policy(1,false,false));
+    assert!(sleep_policy(1,true,false));
 }
 
 /// The title's update thread is about to run a game tick: the driver's

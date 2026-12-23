@@ -45,6 +45,7 @@ mod flm3;
 mod guarded_facts;
 mod vodka_passes;
 mod pressure72;
+mod schedule79;
 
 use super::{
     Attr, Bin, Cast, Const, Func, Inst, MdDef, Module, Op, Term, Ty, TypeDef, V,
@@ -629,6 +630,10 @@ impl Module {
         }
         if passes & (DEAD | FOLD) == (DEAD | FOLD) { self.void5_compile(passes); }
         if passes & (DEAD | FOLD) == (DEAD | FOLD) && crate::void72_enabled() { self.run_pressure72(); }
+        let mode79 = crate::void79_mode();
+        if mode79 & 3 != 0 && crate::emit::host_nvidia() && passes & (DEAD | FOLD) == (DEAD | FOLD) {
+            crate::add79(self.schedule79(mode79));
+        }
     }
 
     fn quad_float_read(&self, v: V, reads: &std::collections::HashSet<V>) -> Option<(V, u64)> {
@@ -8352,6 +8357,40 @@ mod tests {
 
     fn body(m: &Module, b: usize) -> usize {
         m.blocks[b].body.len()
+    }
+
+    #[test]
+    fn v79_register_move_keeps_operands_and_dependencies() {
+        let Kit {mut m,b,reads,writes,..}=kit();
+        let one=m.i32(1);
+        let src=m.call(b,reads,vec![one,one]);
+        let v=m.bin(b,Bin::Xor,src,one);
+        for _ in 0..12 {m.call(b,reads,vec![one,one]);}
+        m.call(b,writes,vec![v,src]);
+        m.terminate(b,Term::Ret);
+        let before=m.blocks[b].body.clone();
+        assert_eq!(m.schedule79(4),[0,0,0]);
+        assert_eq!(m.blocks[b].body,before);
+        assert_eq!(m.schedule79(2),[0,1,10]);
+        assert_eq!(m.blocks[b].body[11],before[1]);
+    }
+
+    #[test]
+    fn v79_only_advances_past_independent_math() {
+        let Kit {mut m,b,reads,writes,..}=kit();
+        let one=m.i32(1);
+        let src=m.call(b,reads,vec![one,one]);
+        let t=m.int(32);
+        let ty=m.func_ty(t,vec![t,t,t]);
+        let cb=m.function("dx.op.cbufferLoadLegacy.i32",ty,Some(Attr::ReadOnly),false);
+        let key=m.bin(b,Bin::Add,src,one);
+        for _ in 0..8 {m.bin(b,Bin::Xor,src,one);}
+        let data=m.call(b,cb,vec![one,src,key]);
+        m.call(b,writes,vec![data,src]);
+        m.terminate(b,Term::Ret);
+        assert_eq!(m.schedule79(1),[1,0,0]);
+        assert_eq!(V::Inst(m.blocks[b].body[2]),data);
+        assert_eq!(V::Inst(m.blocks[b].body[1]),key);
     }
 
     #[test]

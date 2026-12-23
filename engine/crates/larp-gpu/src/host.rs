@@ -116,6 +116,10 @@ pub(crate) struct Host {
     /// value signalled, and the value the copy queue was told to wait for
     /// last ([`Host::copies_behind_tiles`]). Both under the submission lock.
     tiles_fence: ID3D12Fence,
+    /// With `LARP_TILE_QUEUE=1`: the queue that takes the tile mappings in
+    /// place of the graphics queue ([`Host::tiles_mapped_ahead`]). Then
+    /// `tiles_fence` is signalled on it alone.
+    tile_queue: Option<TileQueue>,
     tiles_sent: std::sync::atomic::AtomicU64,
     tiles_waited: std::sync::atomic::AtomicU64,
     /// Waited on under the submission lock, for `fences[GRAPHICS]`.
@@ -1805,6 +1809,9 @@ fn card_clock_line(frames: f64, ms: f64) -> Option<f64> {
     if !CARD_CLOCK_WATCHED.iter().all(|w| w.load(Ordering::Relaxed)) {
         return None;
     }
+    if v78::mode() != 0 {
+        v78::report(frames, ms, both, graphics, compute);
+    }
     let busy = if ms > 0.0 { (100.0 * (1.0 - idle / ms)).clamp(0.0, 100.0) } else { 0.0 };
     tracing::debug!(
         "the card's clock per frame: nothing of ours queued {idle:.1} ms (the card about {:.0}% busy by this count), \
@@ -2362,6 +2369,19 @@ fn create() -> windows::core::Result<Host> {
         tracing::info!(high=void_copy_queue_high, "VOID VIII queue priority: copy_queue");
         let copy_fence: ID3D12Fence = device.CreateFence(0, D3D12_FENCE_FLAG_NONE)?;
         let tiles_fence: ID3D12Fence = device.CreateFence(0, D3D12_FENCE_FLAG_NONE)?;
+        let tile_queue = if tile_queue_wanted(std::env::var("LARP_TILE_QUEUE").ok().as_deref(), native, vendor_id_of(&device)) {
+            Some(TileQueue {
+                queue: device.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC {
+                    Type: D3D12_COMMAND_LIST_TYPE_COPY,
+                    ..Default::default()
+                })?,
+                drained: device.CreateFence(0, D3D12_FENCE_FLAG_NONE)?,
+                sent: std::sync::atomic::AtomicU64::new(0),
+            })
+        } else {
+            None
+        };
+        tracing::info!("VOID80_QUEUE own_queue={}", u8::from(tile_queue.is_some()));
         let event = CreateEventW(None, false, false, None)?;
         let rtv_size = device.GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
         let adapter = CreateDXGIFactory2::<IDXGIFactory4>(DXGI_CREATE_FACTORY_FLAGS(0))
@@ -2411,6 +2431,7 @@ fn create() -> windows::core::Result<Host> {
             copy_sent: std::sync::atomic::AtomicU64::new(0),
             copy_waited: Mutex::new([0; 2]),
             tiles_fence,
+            tile_queue,
             tiles_sent: std::sync::atomic::AtomicU64::new(0),
             tiles_waited: std::sync::atomic::AtomicU64::new(0),
             event,
@@ -4888,6 +4909,49 @@ fn inflight_tickets_landed(plans: &[&CardPlan]) {
     // way brought up to them concerns none of them.
     if let Some(last) = plans.iter().map(|p| p.sent_as).max() {
         inflight.brought.retain(|b| b.3 > last);
+    }
+}
+
+/// The queue tile mappings go to with `LARP_TILE_QUEUE=1`, and the fence the
+/// graphics queue signals for it ([`Host::tiles_unmapped_behind`]) with the
+/// last value sent.
+struct TileQueue {
+    queue: ID3D12CommandQueue,
+    drained: ID3D12Fence,
+    sent: std::sync::atomic::AtomicU64,
+}
+
+/// The last value of `Host::tiles_fence` signalled on the tile queue.
+static TILE_SIGNALS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Whether tile mappings get a queue of their own: asked for, on native
+/// Windows with an NVIDIA card (measured there alone).
+fn tile_queue_wanted(asked: Option<&str>, native: bool, vendor: Option<u32>) -> bool {
+    native && vendor == Some(0x10de) && matches!(asked.map(str::trim), Some("1" | "on" | "true"))
+}
+
+/// The vendor of the adapter `device` is on.
+fn vendor_id_of(device: &ID3D12Device) -> Option<u32> {
+    // SAFETY: plain queries.
+    unsafe {
+        let factory = CreateDXGIFactory2::<IDXGIFactory4>(DXGI_CREATE_FACTORY_FLAGS(0)).ok()?;
+        let adapter = factory.EnumAdapterByLuid::<IDXGIAdapter3>(device.GetAdapterLuid()).ok()?;
+        adapter.GetDesc1().ok().map(|d| d.VendorId)
+    }
+}
+
+#[cfg(test)]
+mod tile_queue_tests {
+    use super::tile_queue_wanted;
+
+    #[test]
+    fn only_asked_for_on_native_nvidia() {
+        assert!(tile_queue_wanted(Some("1"), true, Some(0x10de)));
+        assert!(!tile_queue_wanted(None, true, Some(0x10de)));
+        assert!(!tile_queue_wanted(Some("0"), true, Some(0x10de)));
+        assert!(!tile_queue_wanted(Some("1"), false, Some(0x10de)));
+        assert!(!tile_queue_wanted(Some("1"), true, Some(0x1002)));
+        assert!(!tile_queue_wanted(Some("1"), true, None));
     }
 }
 
@@ -8277,11 +8341,11 @@ impl Host {
     /// (`crate::texevents::hold`); then the held slots whose texture's
     /// copy now runs before every list that may read them, or whose texture
     /// left the registry.
-    fn texture_send(&self, number: u64, gfx_batch: &mut Vec<Option<ID3D12CommandList>>) {
+    fn texture_send(&self, number: u64, gfx_batch: &mut Vec<Option<ID3D12CommandList>>, pending_mips: &mut Vec<u64>) {
         let _zone = larp_tracy::zone!("texture_send");
         // The mip handles' first: a handle's slots are made again after its
         // texture's copies, under the same holds.
-        self.mips_send(number, gfx_batch);
+        self.mips_send(number, gfx_batch, pending_mips);
         if let Some(drained) = crate::texevents::take() {
             self.texture_drain(number, drained, gfx_batch);
         }
@@ -8443,7 +8507,7 @@ impl Host {
     /// showing the handle are made again ([`crate::texevents::hold`] keeps
     /// each on its old texture until the new one's copies run before every
     /// list that can read it).
-    fn mips_send(&self, number: u64, gfx_batch: &mut Vec<Option<ID3D12CommandList>>) {
+    fn mips_send(&self, number: u64, gfx_batch: &mut Vec<Option<ID3D12CommandList>>, pending_mips: &mut Vec<u64>) {
         use crate::mips::Op;
         use crate::texevents::Hosted;
         // The kept textures' look at the card's memory, once a submission.
@@ -8703,7 +8767,13 @@ impl Host {
             crate::texevents::handle_sent(*handle, hosted);
             // A loaded handle's upload is on the queue ahead of anything
             // sent from here on (`crate::mips::level_image`).
-            crate::mips::sent(*handle);
+            // The upload may still be a CPU-side command list. Retain
+            // its CPU image until the list actually enters the queue.
+            if v78::mode() != 0 && crate::perf_flags::wddm_batch() {
+                pending_mips.push(*handle);
+            } else {
+                crate::mips::sent(*handle);
+            }
         }
         keep_small(number, (lease, list), Vec::new());
         if !crate::perf_flags::wddm_batch() {
@@ -10224,6 +10294,9 @@ impl Host {
         }
         waited[queue] = value;
         void_schedule::note(mode,queue,void_schedule::WAIT,why);
+        if queue == crate::queues::COMPUTE && why == crate::queues::WHY_SEND && v78::mode()!=0 {
+            v78::WAITS.fetch_add(1, Ordering::Relaxed);
+        }
         if crate::frame61::enabled(){crate::frame61::waited();}
         crate::queues::waited(queue, why);
         crate::cardzones::behind(queue, crate::cardzones::WAIT_OTHER);
@@ -10241,6 +10314,15 @@ impl Host {
 
     /// What host queue `queue`'s clock reads now, the clock its lists'
     /// timestamps are taken from, and its ticks a second.
+    pub(crate) fn v78_clock(&self, queue: usize) -> Option<(u64, u64, u64)> {
+        let (mut gpu,mut cpu) = (0,0);
+        // SAFETY: queue is a valid host queue, outputs live for the call.
+        unsafe {
+            self.queues[queue].GetClockCalibration(&mut gpu, &mut cpu).ok()?;
+            Some((gpu,cpu,self.queues[queue].GetTimestampFrequency().ok()?))
+        }
+    }
+
     pub(crate) fn queue_clock(&self, queue: usize) -> Option<(u64, u64)> {
         let (mut card, mut ours) = (0, 0);
         // SAFETY: plain queries of our queue.
@@ -10279,6 +10361,7 @@ impl Host {
             // SAFETY: closed lists and our queue.
             self.with_queue(queue, |q| unsafe { q.ExecuteCommandLists(lists) });
             void_schedule::sent(queue,lists.len());
+            if queue == crate::queues::COMPUTE { v78::compute(); }
         }
         #[cfg(feature = "diagnostics")]
         {
@@ -10326,6 +10409,7 @@ impl Host {
                 // SAFETY: closed lists and our queue.
                 self.with_queue(queue, |q| unsafe { q.ExecuteCommandLists(&lists[start..end]) });
                 void_schedule::sent(queue,end-start);
+                if queue == crate::queues::COMPUTE { v78::compute(); }
             }
             marks.push(self.signal(submitted, queue)?);
             crate::queues::marked(queue);
@@ -10430,6 +10514,86 @@ impl Host {
             self.sends_made.store(true, Ordering::Relaxed);
         }
         crate::submitzones::host(|| send(&self.queues[crate::queues::GRAPHICS]));
+    }
+
+    /// Whether tile mappings go to a queue of their own (`LARP_TILE_QUEUE`).
+    pub(crate) fn tiles_apart(&self) -> bool {
+        self.tile_queue.is_some()
+    }
+
+    /// The last value of the tile queue's fence that has been reached.
+    pub(crate) fn tiles_done(&self) -> u64 {
+        // SAFETY: a plain query.
+        unsafe { self.tiles_fence.GetCompletedValue() }
+    }
+
+    /// New mappings on the tile queue, ahead of the submission's lists: the
+    /// graphics queue waits for them where the lists go, so the driver's
+    /// work for each `UpdateTileMappings` runs beside the earlier lists and
+    /// not between two of them, with the card idle. The send is marked for
+    /// the compute queue, whose lists go behind the graphics queue's signal
+    /// that follows ([`Host::sends_signal`]). `geometry`: the copy queue
+    /// goes behind them too ([`Host::copies_behind_tiles`]). Under the
+    /// submission lock.
+    pub(crate) fn tiles_mapped_ahead(&self, geometry: bool, send: impl FnOnce(&ID3D12CommandQueue)) {
+        let Some(tiles) = &self.tile_queue else { return };
+        self.sends_made.store(true, Ordering::Relaxed);
+        if geometry {
+            // Behind the uploads sent so far, as on the graphics queue
+            // ([`Host::geometry_tiles_behind_copies`]).
+            self.behind_copies(crate::queues::GRAPHICS);
+            let copied = self.copy_sent.load(Ordering::Acquire);
+            // SAFETY: our queue and the copy queue's fence, at a value whose
+            // signal is on the copy queue.
+            if let Err(e) = unsafe { tiles.queue.Wait(&self.copy_fence, copied) } {
+                fail(format_args!("the tile queue could not be told to wait for the copy queue ({e})"));
+            }
+        }
+        crate::submitzones::host(|| send(&tiles.queue));
+        let value = self.tiles_signal(tiles);
+        if geometry {
+            self.tiles_sent.store(value, Ordering::Relaxed);
+        }
+        // SAFETY: our queue and a fence of ours, at a value whose signal is
+        // on the tile queue.
+        if let Err(e) = self.with_queue(crate::queues::GRAPHICS, |q| unsafe { q.Wait(&self.tiles_fence, value) }) {
+            fail(format_args!("the graphics queue could not be told to wait for the tile mappings ({e})"));
+        }
+        crate::cardzones::behind(crate::queues::GRAPHICS, crate::cardzones::WAIT_TILES);
+    }
+
+    /// Mappings taken out on the tile queue, behind everything sent to any
+    /// queue so far: the graphics queue goes behind the copies and compute
+    /// flights as in [`Host::tiles_send`], and the tile queue behind the
+    /// graphics queue. No queue waits for these: nothing sent later uses
+    /// the chunks until they are mapped anew, on the same tile queue. The
+    /// value that says they have run: their memory must not be handed out
+    /// before it. Under the submission lock.
+    pub(crate) fn tiles_unmapped_behind(&self, send: impl FnOnce(&ID3D12CommandQueue)) -> u64 {
+        let Some(tiles) = &self.tile_queue else { return 0 };
+        self.behind_copies(crate::queues::GRAPHICS);
+        self.graphics_send(crate::queues::SEND_TILES, |_| false);
+        let drained = tiles.sent.fetch_add(1, Ordering::Relaxed) + 1;
+        // SAFETY: our queues and a fence of ours; its signal is on the
+        // graphics queue before the wait is on the tile queue.
+        let ordered = self
+            .with_queue(crate::queues::GRAPHICS, |q| unsafe { q.Signal(&tiles.drained, drained) })
+            .and_then(|()| unsafe { tiles.queue.Wait(&tiles.drained, drained) });
+        if let Err(e) = ordered {
+            fail(format_args!("the tile queue could not be put behind the graphics queue ({e})"));
+        }
+        crate::submitzones::host(|| send(&tiles.queue));
+        self.tiles_signal(tiles)
+    }
+
+    /// Signals `tiles_fence` behind what the tile queue was sent so far.
+    fn tiles_signal(&self, tiles: &TileQueue) -> u64 {
+        let value = TILE_SIGNALS.fetch_add(1, Ordering::Relaxed) + 1;
+        // SAFETY: our queue and a fence of ours.
+        if let Err(e) = unsafe { tiles.queue.Signal(&self.tiles_fence, value) } {
+            fail(format_args!("the tile mappings' fence could not be signalled on the tile queue ({e})"));
+        }
+        value
     }
 
     /// Geometry tile updates must follow earlier uploads to the same
@@ -11163,7 +11327,8 @@ impl Host {
         // Textures of the title's events (`crate::texevents`): their copies
         // ahead of this submission's lists, then the slots the events wrote.
         crate::submitzones::to(crate::submitzones::Place::TextureSend);
-        self.texture_send(this_submission, &mut gfx_batch);
+        let mut pending_mips = Vec::new();
+        self.texture_send(this_submission, &mut gfx_batch, &mut pending_mips);
         // Loom C63: if we cannot prepend `gfx_batch` onto the title's graphics
         // submission (compute queue or non-late timing run), flush all
         // collected prelude lists in a single `ExecuteCommandLists` now.
@@ -11180,6 +11345,7 @@ impl Host {
                 WDDM_BATCH_SAVED.fetch_add(n - 1, Ordering::Relaxed);
             }
             gfx_batch.clear();
+            v78::publish(&mut pending_mips);
         }
         // Buffer objects (`crate::bufobj`, diagnostics): the lists that used
         // one while a write lock on it was open, against the lock now; and
@@ -11249,6 +11415,9 @@ impl Host {
         // If readbacks survived the ordering boundaries, prepend them BEFORE
         // the existing graphics helpers (their previous order). The send fence
         // must not be published before the actual combined submission.
+        let experiment = v78::mode();
+        let upload_batch = experiment != 0 && late && queue == crate::queues::GRAPHICS
+            && !gfx_batch.is_empty();
         let void_deferred_send = !void_readbacks.is_empty();
         if void_deferred_send {
             if crate::frame63::batch(){crate::frame63::prefix(void_readbacks.len());}
@@ -11256,7 +11425,7 @@ impl Host {
             VOID_SUBMIT_FIRST.call_once(|| tracing::info!("VOID ports 456: readback prefix merged into graphics submission"));
             void_readbacks.append(&mut gfx_batch);
             std::mem::swap(&mut gfx_batch, &mut void_readbacks);
-        } else {
+        } else if !upload_batch {
             self.sends_signal(&mut submitted, late);
         }
         let prepared = std::time::Instant::now();
@@ -11303,6 +11472,7 @@ impl Host {
         };
         if late {
             crate::submitzones::to(crate::submitzones::Place::Execute);
+            let mut prefix_fence = None;
             let signalled = crate::submitzones::host(|| {
                 // The compute queue's lists and the relay's fetch go to the
                 // queues one at a time ([`Host::behind_fetch`]).
@@ -11322,6 +11492,13 @@ impl Host {
                 // (`object_send`, `mips_send`, `texture_drain`) directly onto
                 // the title's graphics submission to eliminate separate WDDM
                 // `ExecuteCommandLists` kernel transitions.
+                if upload_batch && !lists.is_empty() && v78::split(experiment) {
+                    // Issue the upload batch through the normal submission
+                    // helper. Its fence never enters the title write marks.
+                    prefix_fence = Some(self.send_lists(&mut submitted, queue, &gfx_batch)?);
+                    gfx_batch.clear();
+                    v78::SPLITS.fetch_add(1, Ordering::Relaxed);
+                }
                 if !gfx_batch.is_empty() {
                     let prefix = gfx_batch.len();
                     WDDM_BATCH_SAVED.fetch_add(prefix as u64, Ordering::Relaxed);
@@ -11343,7 +11520,15 @@ impl Host {
             if crate::frame61::enabled(){
                 self.frame61.lock().unwrap_or_else(|e|e.into_inner()).commit(logical61,queue,fence);
             }
-            if void_deferred_send {
+            if upload_batch {
+                // All prefix lists have now been submitted. With no split,
+                // the first title mark (or the final fence) covers them.
+                let ready = prefix_fence.unwrap_or_else(|| marks.first().copied().unwrap_or(fence));
+                self.sends_made.store(false, Ordering::Relaxed);
+                self.sends_at.store(ready, Ordering::Release);
+                v78::BATCHES.fetch_add(1, Ordering::Relaxed);
+                v78::publish(&mut pending_mips);
+            } else if void_deferred_send {
                 // Under the submission lock; the final graphics fence covers
                 // all the helpers and title lists, including the readbacks.
                 self.sends_made.store(false, Ordering::Relaxed);
@@ -18547,4 +18732,53 @@ fn void_vii_relay() -> bool {
 fn void_vii_sync() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var("VOID_OPT_SYNC_COPY").as_deref() == Ok("1"))
+}
+
+
+// Private AFK experiment. No queue changes without an explicit launcher mode.
+pub(crate) mod v78 {
+    use std::sync::{OnceLock, atomic::{AtomicU64, Ordering::Relaxed}};
+    static LAST: AtomicU64 = AtomicU64::new(u64::MAX);
+    pub(super) static BATCHES: AtomicU64 = AtomicU64::new(0);
+    pub(super) static SPLITS: AtomicU64 = AtomicU64::new(0);
+    pub(super) static WAITS: AtomicU64 = AtomicU64::new(0);
+    static MIPS: AtomicU64 = AtomicU64::new(0);
+    static COMPUTE: AtomicU64 = AtomicU64::new(0);
+    pub(crate) fn mode() -> u8 {
+        static MODE: OnceLock<u8> = OnceLock::new();
+        *MODE.get_or_init(|| match std::env::var("VOID_V78").as_deref() {
+            Ok("combined") => 1, Ok("adaptive") => 2, Ok("forced") => 3, _ => 0,
+        })
+    }
+    pub(super) fn compute() {
+        if mode() != 0 {
+            LAST.store(crate::frame::current(), Relaxed);
+            COMPUTE.fetch_add(1, Relaxed);
+        }
+    }
+    fn decide(mode:u8, now:u64, last:u64) -> bool {
+        mode == 3 || (mode == 2 && last != u64::MAX && now.checked_sub(last).is_some_and(|age| age <= 4))
+    }
+    pub(super) fn split(mode:u8) -> bool {
+        decide(mode, crate::frame::current(), LAST.load(Relaxed))
+    }
+    pub(super) fn publish(handles:&mut Vec<u64>) {
+        if handles.is_empty() { return; }
+        MIPS.fetch_add(handles.len() as u64,Relaxed);
+        for handle in handles.drain(..) { crate::mips::sent(handle); }
+    }
+    pub(super) fn report(frames:f64, ms:f64, both:f64, gfx:f64, compute:f64) {
+        tracing::info!("VOID78_QUEUE mode={} frames={frames:.0} frame_ms={ms:.4} eligible_ms={both:.4} graphics_wait_ms={gfx:.4} compute_wait_ms={compute:.4} uploads={} splits={} compute_batches={} upload_waits={} mip_updates={}",
+            mode(), BATCHES.swap(0,Relaxed), SPLITS.swap(0,Relaxed),
+            COMPUTE.swap(0,Relaxed), WAITS.swap(0,Relaxed), MIPS.swap(0,Relaxed));
+    }
+    #[test]
+    fn adaptive_boundaries() {
+        assert!(!decide(2,0,u64::MAX));
+        assert!(!decide(2,1,2));
+        assert!(decide(2,8,4));
+        assert!(!decide(2,9,4));
+        assert!(decide(3,1,u64::MAX));
+        assert!(!decide(1,8,8));
+    }
 }

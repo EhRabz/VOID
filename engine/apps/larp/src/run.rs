@@ -43,7 +43,7 @@ pub fn run(
         keep.as_deref(),
     ));
     let images = cfg.cache_subdir("images")?;
-    larp_hle::modules::d3d12x::use_shader_cache(cfg.cache_subdir("shaders")?, pipelines_dir(&cfg, &settings)?);
+    larp_hle::modules::d3d12x::use_shader_cache(cfg.cache_subdir(v79_shader_dir())?, pipelines_dir(&cfg, &settings)?);
     // Our replacement shaders, before the title starts.
     larp_hle::modules::d3d12x::shader_replace::open().map_err(anyhow::Error::msg)?;
     // DirectStorage's decoded results, beside the translations.
@@ -369,10 +369,21 @@ pub fn run(
 /// the title starts), else the cache's `pipelines`. A folder asked for that
 /// is inside the source tree or cannot be made is said once, and the
 /// cache's is used.
+fn v79_shader_dir() -> &'static str {
+    match larp_shader::void79_mode() {
+        1=>"shaders-v79-load",2=>"shaders-v79-reg",3=>"shaders-v79-both",4=>"shaders-v79-base",_=>"shaders",
+    }
+}
+
 fn pipelines_dir(cfg: &larp_core::Config, settings: &Path) -> Result<std::path::PathBuf> {
     use larp_core::config::{PipelinesFrom, cache_dir_at, pipelines_override};
     let setting = larp_hle::settings::layer_value(settings, "pipeline_cache_dir");
     let env = std::env::var_os("LARP_PIPELINE_CACHE_DIR");
+    if larp_shader::void79_mode()!=0 {
+        let (dir, _) = pipelines_override(env.as_deref(), None)
+            .context("V79 requires an isolated pipeline cache")?;
+        return cache_dir_at(&dir).context("Cannot open V79 pipeline cache");
+    }
     // A failed V77 override must never redirect benchmark writes to Play.
     if std::env::var("VOID_MRT77").as_deref() == Ok("1") {
         let (dir, _) = pipelines_override(env.as_deref(), None)
@@ -928,7 +939,7 @@ pub fn void_warm(exe: &Path, console: Option<Console>) -> Result<()> {
         Console::SeriesS => larp_hle::console::Console::SeriesS,
     });
     larp_hle::modules::d3d12x::configure_graphics_pipeline_residency(false);
-    larp_hle::modules::d3d12x::use_shader_cache(cfg.cache_subdir("shaders")?, pipelines_dir(&cfg, &settings)?);
+    larp_hle::modules::d3d12x::use_shader_cache(cfg.cache_subdir(v79_shader_dir())?, pipelines_dir(&cfg, &settings)?);
     larp_hle::modules::d3d12x::shader_replace::open().map_err(anyhow::Error::msg)?;
     larp_hle::void_warm_init().map_err(anyhow::Error::msg)?;
     println!("VOID_WARM scanning readable shader containers; no game execution");

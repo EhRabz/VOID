@@ -28,7 +28,7 @@ class ExperimentRoutes(unittest.TestCase):
         report = (RS / 'autobench.rs').read_text()
         self.assertIn('VOID72_74 ', report)
         self.assertIn('async_pairs', report)
-        self.assertIn("autoCodes='A,B,B,A'",(ROOT/'launcher/src/main.ts').read_text())
+        self.assertIn("autoCodes='V79C,V79'",(ROOT/'launcher/src/main.ts').read_text())
 
 if __name__ == '__main__':
     unittest.main()
@@ -40,7 +40,7 @@ class V77CacheTests(unittest.TestCase):
         self.assertIn('cmd.env("VOID_MRT77",if mrt77 {"1"} else {"0"})', main)
         self.assertIn('join("forge/pipelines/void77").join(if modern {"sm610"} else {"sm66"})', main)
         self.assertIn('else if modern {let pipelines=cache.join("sm610-pipelines")', main)
-        self.assertIn('let diagnostic=matches!(canonical.as_str(),"V77"', (RS / 'autobench.rs').read_text())
+        self.assertIn('let diagnostic=gpu_timing || matches!(canonical.as_str(),"V77"', (RS / 'autobench.rs').read_text())
 
     def test_v77_no_play_fallback(self):
         code = (ROOT / 'engine/apps/larp/src/run.rs').read_text()

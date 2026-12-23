@@ -522,6 +522,9 @@ pub(crate) fn record_buffers_and_textures(
     if buffers.is_empty() && textures.is_empty() {
         return;
     }
+    crate::cardzones::waits(|| {
+        buffers.iter().any(|b| holds_back(b.sync)) || textures.iter().any(|b| holds_back(b.sync))
+    });
     let mut groups = [D3D12_BARRIER_GROUP::default(), D3D12_BARRIER_GROUP::default()];
     let mut count = 0;
     if !buffers.is_empty() {
@@ -1966,6 +1969,7 @@ pub(crate) fn clamp_after(list: &HostList, dst: &ID3D12Resource) {
     };
     // SAFETY: an open list; `Buffer` has `D3D12_BUFFER_BARRIER`'s layout,
     // `barrier` outlives the call, and `dst` is borrowed from the caller.
+    crate::cardzones::waits(|| true);
     unsafe { list.list7.Barrier(&[group]) };
 }
 
@@ -2050,9 +2054,18 @@ pub(crate) fn wait(list: &HostList, wait: Wait) {
     record(&list.list7, &[wait.global()], &[]);
 }
 
+/// Whether a barrier with these sync scopes makes later work wait for
+/// earlier work (a layout change alone does not).
+fn holds_back(sync: [u32; 2]) -> bool {
+    sync[0] != SYNC_NONE && sync[1] != SYNC_NONE
+}
+
 /// One `Barrier` call of the global barriers `globals` and the texture
 /// barriers `textures` (not both empty), a group of each kind there is.
 fn record(list7: &ID3D12GraphicsCommandList7, globals: &[Global], textures: &[Texture]) {
+    crate::cardzones::waits(|| {
+        globals.iter().any(|b| holds_back(b.sync)) || textures.iter().any(|b| holds_back(b.sync))
+    });
     let mut groups = [D3D12_BARRIER_GROUP::default(), D3D12_BARRIER_GROUP::default()];
     let mut count = 0;
     if !globals.is_empty() {

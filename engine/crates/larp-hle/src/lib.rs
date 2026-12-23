@@ -39,6 +39,7 @@ pub mod rainrange;
 pub mod recguard;
 pub mod runtime;
 pub mod mapmouse;
+pub mod phone_exe;
 pub mod settings;
 pub mod vehicle;
 

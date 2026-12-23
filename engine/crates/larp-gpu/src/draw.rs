@@ -4185,8 +4185,15 @@ impl State {
                 let layout = p.state.split_once(" MRT77=").map_or("layout unknown", |(_, layout)| layout);
                 format!("MRT6 {} {} {}", self.targets_name(), layout, crate::cardzones::pipeline(p)).into()
             });
+        } else if crate::cardzones::mrt77() {
+            // The other targets' draws by their pipelines too.
+            let key = (self.targets_key ^ (p.pso.as_raw() as u64).rotate_left(19)) | 2;
+            crate::cardzones::mark(list, key, || format!("{} {}", self.targets_name(), crate::cardzones::pipeline(p)).into());
         } else {
             crate::cardzones::mark(list, self.targets_key | 2, || self.targets_name());
+        }
+        if crate::speclog::sampling() {
+            self.note_constants(p, compute);
         }
         let ci = usize::from(compute);
         #[cfg(not(feature = "diagnostics"))]
@@ -4647,6 +4654,67 @@ impl State {
             self.record_parity_bind(p, compute);
         }
         true
+    }
+
+    /// In a sampled frame of the GPU pass run: the constants the stages of
+    /// `p` that `crate::speclog` follows can read, as bound now.
+    #[cold]
+    #[inline(never)]
+    fn note_constants(&self, p: &HostPipeline, compute: bool) {
+        let roots = self.roots_ref(compute);
+        for stage in &p.stages {
+            let Some(program) = crate::speclog::picked(&stage.shader.hash) else {
+                continue;
+            };
+            let place = |kind: char, slot: u8, entry: u32| crate::speclog::Place {
+                program,
+                stage: stage.shader.stage,
+                kind,
+                slot,
+                entry,
+            };
+            for table_plan in &stage.plan.tables {
+                let Some(&Root::Table(table)) = roots.get(usize::from(table_plan.slot)) else {
+                    continue;
+                };
+                if table == 0 {
+                    continue;
+                }
+                let mut entries: Vec<u32> = table_plan
+                    .named
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, n)| n.is_some())
+                    .map(|(k, _)| k as u32)
+                    .collect();
+                for index in &table_plan.indexed {
+                    let constant = self.user_value(compute, index.constant_slot, RootType::Constants, index.constant_dword);
+                    entries.push(index.byte_offset.wrapping_add(constant << index.shift) / 32);
+                }
+                entries.sort_unstable();
+                entries.dedup();
+                for k in entries.into_iter().filter(|&k| k < LIST_MOST) {
+                    if let Some(View::Constant(address, size)) = crate::descriptor::view(table + u64::from(k) * 32) {
+                        crate::speclog::view(place('t', table_plan.slot, k), address, size);
+                    }
+                }
+            }
+            for &(slot, _) in &stage.root_cbvs {
+                if let Some(&Root::View(address, size)) = roots.get(usize::from(slot)) {
+                    // Without a size of the title's: the first 256 bytes.
+                    let size = if size == 0 { 256 } else { u32::try_from(size).unwrap_or(u32::MAX) };
+                    crate::speclog::view(place('v', slot, 0), address, size);
+                }
+            }
+            let mut slots: Vec<u8> = stage.const_user_data.iter().map(|&(_, slot, _)| slot).collect();
+            slots.sort_unstable();
+            slots.dedup();
+            for slot in slots {
+                if let Some(Root::Constants(values)) = roots.get(usize::from(slot)) {
+                    crate::speclog::constants(place('c', slot, 0), values);
+                }
+            }
+        }
     }
 
     #[cold]
@@ -5636,6 +5704,7 @@ impl State {
             crate::barriers::compute_uav(list);
         }
         list.mark_op(crate::frame61::Op::Dispatch);
+        crate::cardzones::groups(list, u64::from(x) * u64::from(y) * u64::from(z));
         if x > crate::indirect::PART && let Some((param, dword)) = p.group_base {
             // More than the host runs in one dimension: in parts.
             // SAFETY: an open list with everything set; the parameter

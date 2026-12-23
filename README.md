@@ -1,4 +1,4 @@
-<!-- VOID 1.0.2: public release series; native updater. -->
+<!-- VOID 1.0.3: public release series; native updater. -->
 <div align="center">
 
 <img src="launcher/public/void.png" alt="VOID" width="340">
@@ -9,7 +9,7 @@
 
 · Developed by [EhRabz](https://github.com/EhRabz)
 
-![Version](https://img.shields.io/badge/version-1.0.2-white?style=flat-square)
+![Version](https://img.shields.io/badge/version-1.0.3-white?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-555555?style=flat-square)
 ![Status](https://img.shields.io/badge/status-experimental-orange?style=flat-square)
 ![License](https://img.shields.io/badge/license-GPL--3.0-555555?style=flat-square)
@@ -109,6 +109,7 @@ App Maker integrates user-created apps into the native in-game phone without mod
 - **Native phone integration:** custom home-screen tiles, phone display and supported command execution.
 - **Command browser:** supported commands appear directly in their categories. Unavailable commands are grouped at the bottom under **Not implemented yet**.
 - **Parameters:** changes apply to the draft automatically; no separate Apply Parameters button.
+- **PC programs:** **+ Add .exe…** puts a program of your PC on the phone. Its window is drawn on the phone and hidden everywhere else, and mouse, keyboard or controller go to it. Esc, F12 or B goes back. Programs that run as administrator and most PC games can't be used this way. Only add programs you trust: they run with your normal Windows rights.
 - **Live Push:** publish changes to the running runtime, or save the app locally.
 
 Apps are stored in `%LOCALAPPDATA%\VOID\apps`. Some commands remain unavailable until the relevant native runtime implementation is added. Only supported commands are expected to execute.
@@ -152,9 +153,11 @@ The scheduling subsystem investigates how CPU-recorded work reaches the GPU, inc
 | Scheduling GPU trace (light) | Captures GPU timing and submission-gap information |
 | Scheduling Reflex sleep off | Tests disabling the pre-tick Reflex sleep while retaining its initialization and markers |
 
-## Current version: 1.0.2
+## Current version: 1.0.3
 
-1.0.2 changes how App Maker shares phone text with VISF, adds per-context mouse sensitivity in F10 and introduces paired async tests in the AFK queue. See the [public changelog](changelog.md) for details and compatibility notes.
+1.0.3 puts programs from your PC on the in-game phone, adds NVIDIA Reflex modes to the launcher and F10, and extends the AFK benchmark queue. See the [public changelog](changelog.md) for details.
+
+1.0.2 changes how App Maker shares phone text with VISF, adds per-context mouse sensitivity in F10 and introduces paired async tests in the AFK queue.
 
 1.0.1 expands App Maker and improves native runtime actions:
 
@@ -198,7 +201,7 @@ When opening an [issue](https://github.com/EhRabz/VOID/issues), include your VOI
 
 ## Project status
 
-VOID 1.0.2 continues public versioning while the translation layer remains an experimental development project. Rendering issues, instability and hardware-specific incompatibilities are possible. Performance gains are not guaranteed.
+VOID 1.0.3 continues public versioning while the translation layer remains an experimental development project. Rendering issues, instability and hardware-specific incompatibilities are possible. Performance gains are not guaranteed.
 
 The source package has passed local source, version, cache, packaging and App Maker checks. A final Windows build and gameplay regression test are still required before distributing the compiled public executable.
 

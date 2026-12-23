@@ -439,6 +439,11 @@ fn phone_input(pads: &[Option<PadState>; PADS], keys: &[KeyState]) -> Option<boo
         return None;
     }
     let on = |vk| keys.iter().any(|k| k.virtual_key == vk);
+    if open && let Some((id, name, exe)) = larp_core::phone_apps::open_exe() {
+        phone_program(&id, &name, &exe, pads, keys);
+        return Some(true);
+    }
+    crate::phone_exe::idle();
     let mut buttons = if mouse::mnk_enabled() { mouse::phone_menu_buttons(keys) }
         else { fallback(keys).buttons };
     let map = void_pad_map();
@@ -483,6 +488,53 @@ fn phone_input(pads: &[Option<PadState>; PADS], keys: &[KeyState]) -> Option<boo
         phone_menu_render();
     }
     Some(true)
+}
+
+/// A program of this PC open on the phone (`crate::phone_exe`): the pads
+/// drive its pointer; Escape, F12 or B leaves it. The mouse and the typed
+/// keys come from the window's messages (`mouse::handle_window_message`).
+fn phone_program(id: &str, name: &str, exe: &larp_core::phone_apps::ExeApp, pads: &[Option<PadState>; PADS], keys: &[KeyState]) {
+    use crate::phone_exe::Pad;
+    use std::sync::atomic::Ordering::Relaxed;
+    let map = void_pad_map();
+    let mut pad = Pad::default();
+    let mut buttons = 0u32;
+    let stronger = |a: f32, b: f32| if b.abs() > a.abs() { b } else { a };
+    for p in pads.iter().flatten() {
+        for (i, &to) in map.iter().enumerate() {
+            let on = if i < 14 { p.buttons & (1 << i) != 0 }
+                else if i == 14 { p.left_trigger > 0.5 }
+                else { p.right_trigger > 0.5 };
+            if on && to < 14 { buttons |= 1 << to; }
+        }
+        pad.move_x = stronger(pad.move_x, p.left_x);
+        pad.move_y = stronger(pad.move_y, p.left_y);
+        pad.scroll = stronger(pad.scroll, p.right_y);
+    }
+    pad.click = buttons & A != 0;
+    pad.right_click = buttons & X != 0;
+    pad.enter = buttons & Y != 0;
+    pad.arrows = [UP, DOWN, LEFT, RIGHT].map(|bit| buttons & bit != 0);
+    pad.leave = buttons & B != 0 || keys.iter().any(|k| matches!(k.virtual_key, 0x1B | 0x7B));
+    if crate::phone_exe::drive(id, name, exe, &pad) {
+        larp_core::phone_apps::close_app();
+        crate::phone_exe::idle();
+        PHONE_EXIT_RELEASE.store(true, Relaxed);
+        phone_menu_hide();
+        tracing::info!("VOID phone: program left; native input restored after release");
+        return;
+    }
+    // The program's picture is put on the phone by its own thread. Only when
+    // the phone takes no copies is it shown on the screen instead.
+    let native = larp_gpu::overlay::native_phone_enabled();
+    let (fallback, changed) = if native { phone_render_watch(larp_gpu::overlay::native_phone_copy_count()) } else { (true, false) };
+    let frame = crate::phone_exe::frame();
+    let new = PHONE_MENU_DRAWN.swap(frame, Relaxed) != frame;
+    if fallback && (new || changed) {
+        larp_gpu::overlay::show_painted(std::sync::Arc::new(crate::phone_exe::paint));
+    } else if changed {
+        larp_gpu::overlay::hide();
+    }
 }
 
 fn menu_input(pads: &[Option<PadState>; PADS], keys: &[KeyState]) -> bool {

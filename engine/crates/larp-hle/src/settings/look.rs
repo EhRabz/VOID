@@ -64,7 +64,8 @@ struct BatchField {
     description: &'static str,
 }
 use crate::modules::gameinput::mouse as void_controls;
-const CONTROL_FIRST: usize = 23;
+const REFLEX_FIELD: usize = 23;
+const CONTROL_FIRST: usize = 24;
 const BATCH: &[BatchField] = &[
     BatchField { key: "profile", label: "Console profile", choices: &["series-s", "series-x"], default: 1, switch: false, optional: false, description: "Selects the console hardware profile." },
     BatchField { key: "LARP_RESOLUTION", label: "Resolution", choices: &["1280x720", "1920x1080", "2560x1440", "3840x2160"], default: 2, switch: false, optional: false, description: "Final displayed resolution." },
@@ -89,6 +90,7 @@ const BATCH: &[BatchField] = &[
     BatchField { key: "LARP_MFG_UNLOCKER", label: "Use MFG Unlocker", choices: &["0", "1"], default: 0, switch: true, optional: false, description: "Experimental external frame generation. Restart required." },
     BatchField { key: "LARP_FRAME_GENERATOR", label: "Frame generator", choices: &["off", "dlss", "fsr", "mvfg", "ditto"], default: 3, switch: false, optional: false, description: "Off disables frame generation; choose a technology to enable a multiplier." },
     BatchField { key: "LARP_FRAME_GENERATION", label: "Frame generation multiplier", choices: &["off", "2x", "3x", "4x", "5x", "6x"], default: 1, switch: false, optional: false, description: "Requested total frames per native frame; hardware may limit this." },
+    BatchField { key: "LARP_REFLEX", label: "NVIDIA Reflex", choices: &["off", "on", "boost"], default: 1, switch: false, optional: false, description: "Reduce input latency. Boost requests higher GPU clocks and enables pre-tick sleep during Play. Power use may increase." },
     BatchField { key: "move_up", label: "Move forward / Gas", choices: &["rebind", "default"], default: 0, switch: false, optional: false, description: "Move forward on foot, or accelerate in a vehicle." },
     BatchField { key: "move_down", label: "Move backward / Brake", choices: &["rebind", "default"], default: 0, switch: false, optional: false, description: "Move backward on foot, or brake/reverse in a vehicle." },
     BatchField { key: "move_left", label: "Move left / Steer left", choices: &["rebind", "default"], default: 0, switch: false, optional: false, description: "Strafe left on foot, or steer left in a vehicle." },
@@ -139,15 +141,21 @@ fn batch_path() -> Option<std::path::PathBuf> {
 }
 fn batch_scale(v:&str)->Option<f64> { Some(match v {"quality"=>2.0/3.0,"balanced"=>0.58,"performance"=>0.5,"ultra performance"=>1.0/3.0,"native"=>1.0,"ultra quality"=>0.77,_=>return None}) }
 fn batch_scale_name(v:f32)->Option<&'static str> { ["quality","balanced","performance","ultra performance","native","ultra quality"].into_iter().find(|n|batch_scale(n).is_some_and(|r|(v-r as f32).abs()<0.001)) }
-fn batch_live(i:usize)->bool { if i>=CONTROL_FIRST{return true;} match i {5=>larp_gpu::dlss::void_can_live(),6=>larp_gpu::dlss::void_can_live()&&larp_gpu::dlss::void_upscaler()!=Some("off"),7=>larp_gpu::dlss::void_can_preset(),21|22=>true,_=>false} }
+fn batch_live(i:usize)->bool { if i>=CONTROL_FIRST{return true;} match i {5=>larp_gpu::dlss::void_can_live(),6=>larp_gpu::dlss::void_can_live()&&larp_gpu::dlss::void_upscaler()!=Some("off"),7=>larp_gpu::dlss::void_can_preset(),21|22|REFLEX_FIELD=>true,_=>false} }
 fn batch_apply(i:usize,v:&str)->bool {
     match i { 5=>larp_gpu::dlss::void_live_upscaler(v),6=>batch_scale(v).is_some_and(larp_gpu::dlss::void_live_scale),7=>larp_gpu::dlss::void_live_preset(match v {"J"=>10,"K"=>11,"L"=>12,"M"=>13,_=>0}),
+        REFLEX_FIELD=>{
+            use larp_gpu::reflex::{self,Mode};
+            reflex::set(match v {"off"=>Mode::Off,"on"=>Mode::On,"boost"=>Mode::Boost,_=>return false});
+            true
+        },
         21=>{if v=="off"{let _=larp_gpu::dlssfg::ask(0);return true;}let n=match v {"dlss"=>1,"fsr"=>2,"mvfg"=>3,"ditto"=>4,_=>return false};larp_gpu::dlssfg::ask_generator(Some(n));true},
         22=>{let n=match v {"off"=>0,"2x"=>1,"3x"=>2,"4x"=>3,"5x"=>4,"6x"=>5,_=>return false};let _=larp_gpu::dlssfg::ask(n);true},_=>false }
 }
 fn batch_running(i: usize) -> String {
     if i>=CONTROL_FIRST{return void_controls::format_binding(BATCH[i].key);}
     let live=match i {5=>larp_gpu::dlss::void_upscaler().map(str::to_owned),6=>larp_gpu::dlss::void_scale().and_then(batch_scale_name).map(str::to_owned),7=>larp_gpu::dlss::void_active_preset(),
+        REFLEX_FIELD=>Some(larp_gpu::reflex::requested_mode().to_owned()),
         21=>larp_gpu::dlssfg::running().map(|g|match g {larp_gpu::dlssfg::Generator::Dlss=>"dlss",larp_gpu::dlssfg::Generator::Fsr=>"fsr",larp_gpu::dlssfg::Generator::Mvfg=>"mvfg",larp_gpu::dlssfg::Generator::Ditto=>"ditto"}.to_owned()),
         22=>Some(match larp_gpu::dlssfg::generated_each(){0=>"off".to_owned(),n=>format!("{}x",n+1)}),_=>None};
     if let Some(v)=live{return v;}
@@ -178,6 +186,7 @@ fn batch_value(i:usize,map:&std::collections::BTreeMap<String,String>)->String {
     let f=&BATCH[i];map.get(f.key).cloned().unwrap_or_else(||f.choices[f.default].to_owned())
 }
 fn batch_name(i:usize,v:&str)->String {
+    if i==REFLEX_FIELD {return match v {"boost"=>"Low Latency + Boost","on"=>"Low Latency",_=>"Off"}.to_owned();}
     if BATCH[i].switch {return if v=="1" {"On"}else{"Off"}.to_owned();}
     match v {"series-s"=>"Series S".into(),"series-x"=>"Series X".into(),"dlss"=>"DLSS".into(),"fsr"=>"FSR".into(),"streamline"=>"Streamline".into(),"mvfg"=>"MVFG".into(),"ditto"|"dittosr"=>"DittoSR".into(),"off"=>"Off".into(),_=>v.to_owned()}
 }
@@ -253,7 +262,7 @@ fn control_in_context(k:&str,context:usize)->bool {
 fn tabs(_s:&State)->Vec<Tab> {
     let section=|title, ids:&[usize]| Section{title,items:ids.iter().map(|&i|Item::Batch(i)).collect()};
     vec![Tab{name:"Display",sections:vec![section("Output",&[0,1,2,3]),section("Startup",&[4])]},
-         Tab{name:"Performance",sections:vec![section("Upscaling",&[5,6,7]),section("Frames",&[21,22,8,9,20]),section("Memory & CPU",&[10,11,12,13,14,15,16,17,18,19])]},
+         Tab{name:"Performance",sections:vec![section("Upscaling",&[5,6,7]),section("Frames",&[REFLEX_FIELD,21,22,8,9,20]),section("Memory & CPU",&[10,11,12,13,14,15,16,17,18,19])]},
          Tab{name:"Controls",sections:vec![section("Keyboard & mouse",&(CONTROL_FIRST..BATCH.len()).filter(|&i|control_in_context(BATCH[i].key,control_context())).collect::<Vec<_>>())]}]
 }
 
@@ -385,6 +394,11 @@ fn view(s:&State)->View {
     let options=if i>=CONTROL_FIRST {vec![("Rebind".into(),false),("Restore default".into(),false)]}else{choices.iter().map(|v|(batch_label(i,v,&map,true),v==&value)).collect()};
     let mut notes=vec![format!("{}\tCurrent session: {}",if batch_live(i){"LIVE WHEN SUPPORTED"}else{"RESTART REQUIRED"},if i==21 && larp_gpu::dlssfg::running().is_none(){"None active".to_owned()}else{batch_name(i,&batch_running(i))})];
     if i>=CONTROL_FIRST {notes.push("Select or press Enter to bind a key. Release the initiating input, then press a key or Mouse3/4/5. Esc cancels; Delete clears. Reset restores the default. Some controls share keys in different gameplay contexts.".into());}
+    if i==REFLEX_FIELD {
+        let state=larp_gpu::reflex::session_note();
+        notes[0]=format!("LIVE WHEN SUPPORTED\tRequested mode: {}",batch_name(i,&batch_running(i)));
+        if !state.is_empty(){notes.push(state);}
+    }
     if i==6 {notes.push("Sizes use the selected output resolution and 16-pixel alignment.".to_owned());}
     if f.optional {notes.push("Off removes the batch override; runtime default applies.".to_owned());}
     if i==21||i==22 {

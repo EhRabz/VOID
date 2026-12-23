@@ -19,6 +19,11 @@ impl Drop for Guard {
     }
 }
 pub(super) struct Run {
+    pub shader79: u8,
+    pub tile_queue: bool,
+    pub tiles80: bool,
+    pub fence_mode: &'static str,
+    pub gpu_timing: bool,
     pub async_mode: &'static str,
     pub data: PathBuf,
     pub control: PathBuf,
@@ -32,6 +37,12 @@ fn defaults() -> Reply<std::collections::BTreeMap<String, String>> {
 }
 fn paired(code: &str) -> Option<(&'static str, &'static str)> {
     match code {
+        "V80C" | "V80" => Some(("T","8-off")),
+        // As its runs before the paired queue: five workers, async off.
+        "V77" => Some(("V77","5-off")),
+        "V79C" | "V79L" | "V79R" | "V79" => Some(("T","8-off")),
+        "V78" | "V78C" | "V78P" | "V78Q" => Some(("T","5-on")),
+        "V78B" | "V78D" => Some(("T","8-off")),
         "A" => Some(("T","5-on")),
         "B" => Some(("T","5-off")),
         "C" => Some(("V72","5-on")),
@@ -293,12 +304,18 @@ fn capture(
     let mut phase = "boot";
     let mut bad_scene = 0;
     let mut gpu_reports: Vec<Value> = Vec::new();
+    let mut passes81 = 0u32;
     let mut shader_seen = false;
     let mut v70_active=false;
     let mut native71_count=0u64;
     let mut v70_metrics=Value::Null;
     let mut v72_metrics=Value::Null;
     let mut async_seen = false;
+    let mut startup_ok = false;
+    let mut stats79 = Value::Null;
+    let mut own_queue80 = None;
+    let mut tiles80 = [0u64; 5];
+    let mut probe = [V78Stats::default();3];
     let mut v5_seen = false;
     let mut renderer = "";
     let mut compiler6=false;
@@ -469,6 +486,23 @@ fn capture(
             if line.contains("VOID AutoBench input active") {
                 hook = true;
             }
+            if let Some((_,fields))=line.split_once("VOID80_QUEUE ") {
+                own_queue80=super::render51::fields(&strip_ansi(fields))["own_queue"].as_u64();
+            }
+            if let Some((_,fields))=line.split_once("VOID80_TILES ") {
+                let v=super::render51::fields(&strip_ansi(fields));
+                for (sum,key) in tiles80.iter_mut().zip(["frames","calls","mapped","unmapped","sends"]) {
+                    *sum+=v[key].as_u64().unwrap_or(0);
+                }
+            }
+            if run.shader79 != 0 && let Some((_,fields))=line.split_once("VOID79_STATS ") {
+                stats79=super::render51::fields(&strip_ansi(fields));
+            }
+            if line.contains("VOID async lab: verified title startup instructions") {
+                let clean = strip_ansi(&line);
+                let workers = if run.async_mode=="8-off" { "workers=8" } else { "workers=5" };
+                startup_ok = clean.contains(workers) && clean.contains(if expect_async {"async_compute=true"} else {"async_compute=false"});
+            }
             if expect_async
                 && line.contains("VOID async lab: verified title startup instructions")
                 && strip_ansi(&line).contains("async_compute=true")
@@ -484,7 +518,11 @@ fn capture(
                 start.map(|t| (0, t))
             };
             if let Some((i, t)) = w {
-                if t.elapsed() >= Duration::from_secs(8) && t.elapsed() < Duration::from_secs(running_seconds) {
+                let limit = [running_seconds,camera_seconds,seconds][i];
+                if t.elapsed() >= Duration::from_secs(8) && t.elapsed() < Duration::from_secs(limit) {
+                    if run.fence_mode != "off" && line.contains("VOID78_") {
+                        probe[i].observe(&strip_ansi(&line),run.fence_mode)?;
+                    }
                     if let Some((_, raw)) = strip_ansi(&line).split_once("VOID_FRAME_US ") {
                         if let Ok(v) = serde_json::from_str::<Vec<u32>>(raw.trim()) {
                             frame_us[i].extend(v.into_iter().filter(|&x| x > 0));
@@ -511,6 +549,9 @@ fn capture(
             }
             // First-chance exceptions and recoverable driver warnings are not terminal.
             // Process exit and telemetry/startup watchdogs determine failure instead.
+            if line.contains("VOID81_TOTAL ") {
+                passes81 += 1;
+            }
             if diagnostic && line.contains("(LARP_CARD_TIMES)") {
                 let window = if let Some(t) = still {
                     Some(("stationary", t))
@@ -654,6 +695,9 @@ fn capture(
     control(&run.control, "idle")?;
     live(app,label,"Validating and saving measured results",true);
     if canonical=="V77" {
+        if passes81==0 {
+            return Err("V77 logged no VOID81_TOTAL line. The engine was not rebuilt from this source.".into());
+        }
         for phase in ["running", "camera", "stationary"] {
             if !gpu_reports.iter().any(|row| row["phase"] == phase &&
                 row["line"].as_str().is_some_and(|s| s.contains("VOID77 MRT6 (LARP_CARD_TIMES)") && s.contains(" missing_layouts=0 pixel_groups_ms=ps=") && s.contains(" rt["))) {
@@ -734,6 +778,41 @@ fn capture(
     if canonical=="V71" && (!v70_active || v70_metrics["active"]!=1 || renderer!="stock") {
         return Err("Missing VOID 7 startup or runtime counters".into());
     }
+    if run.tiles80 && (!startup_ok || own_queue80!=Some(u64::from(run.tile_queue)) || tiles80[0]==0) {
+        return Err(format!("V80 needs a native NVIDIA adapter, 8 workers, async off and the requested tile queue. Got own_queue={own_queue80:?} tiles={tiles80:?}"));
+    }
+    let stats80=json!({"own_queue":own_queue80,"frames":tiles80[0],"calls":tiles80[1],"mapped":tiles80[2],
+        "unmapped":tiles80[3],"sends":tiles80[4],"calls_per_frame":tiles80[1] as f64/tiles80[0].max(1) as f64});
+    if run.shader79!=0 {
+        if !startup_ok || stats79["mode"].as_u64()!=Some(u64::from(run.shader79))
+            || stats79["nvidia"].as_u64()!=Some(1) || stats79["reads"].as_u64().unwrap_or(0)==0 {
+            return Err(format!("V79 needs an NVIDIA adapter, 8 workers, async off and matching cached shader evidence. Got {stats79}"));
+        }
+        let loads=stats79["loads"].as_u64().unwrap_or(0);
+        let values=stats79["values"].as_u64().unwrap_or(0);
+        if (loads>0)!=(run.shader79 & 1 != 0) || (values>0)!=(run.shader79 & 2 != 0) {
+            return Err(format!("V79 requested shader changes were not observed. Got {stats79}"));
+        }
+        stats79["workers"]=json!(8);
+        stats79["async_compute"]=json!(false);
+    }
+    let mut evidence = Value::Null;
+    if run.fence_mode != "off" {
+        if !startup_ok { return Err("V78 worker or async setting unverified".into()); }
+        let mut active = true;
+        for (name, stats) in ["running","camera","stationary"].into_iter().zip(probe) {
+            if stats.frames == 0.0 || (run.gpu_timing && stats.gpu_frames == 0.0) {
+                return Err(format!("V78 missing timing evidence during {name}. Check the build and engine log."));
+            }
+            let valid = stats.uploads > 0 && (!expect_async || stats.compute > 0)
+                && if run.fence_mode=="combined" { stats.splits==0 } else { stats.splits>0 };
+            active &= valid;
+            evidence[name] = stats.summary(valid);
+        }
+        evidence["active"] = json!(active);
+        evidence["mode"] = json!(run.fence_mode);
+        evidence["workers"] = json!(if run.async_mode=="8-off"{8}else{5});
+    }
     if expect_async && !async_seen {
         return Err("Requested native async startup was not observed; refusing FPS ranking".into());
     }
@@ -765,7 +844,7 @@ fn capture(
     };
     let all_frames: Vec<u32> = frame_us.iter().flatten().copied().collect();
     Ok(
-        json!({"environment":{"time_requested":"12:00:00","weather_requested":"CLEAR","frozen_and_dry":null,"direct_weather_hash_readback":false,"movement_verified":moving_verified,"verified_through_capture":false},"renderer":renderer,"void70":v70_metrics,"void75":{"loaded":canonical=="V75" && cascade75_loaded,"bound":canonical=="V75" && hot67_bound,"fallback":canonical=="V75" && cascade75_fallback},"void76":{"loaded":canonical=="V76" && cascade75_loaded,"bound":canonical=="V76" && hot67_bound,"fallback":canonical=="V76" && cascade75_fallback},"void72_74":v72_metrics,"native71_selected":native71_count,"graph":graph,"frame_graph":frame_graph,"shaders66_loaded":rays66_loaded&&light66_loaded&&!shader66_other_path,"dlss_quality68":quality68,"regions68_loaded":regions68_loaded&&hot67_bound&&!hot67_fallback,"hot67_loaded":hot67_loaded&&hot67_bound&&hot67_foliage_loaded&&hot67_foliage_bound&&!hot67_fallback,"hot67_foliage_bound":hot67_foliage_bound,"hot67_bound":hot67_bound,"hot67_fallback":hot67_fallback,"lighting65_loaded":lighting65_loaded&&!lighting65_other_path,"plan63":plan63,"activity63":super::render63::delta(&first63,&plan63),"plan62":plan62,"activity62":super::render62::delta(&first_plan,&plan62),"routing62":super::render62::delta(&first_graph,&frame_graph),"shadow62":shadow62&&!shadow_fallback,"present_intervals":{"running":per_frame(&frame_us[0]),"camera":per_frame(&frame_us[1]),"stationary":per_frame(&frame_us[2]),"combined":per_frame(&all_frames),"note":"title present-return intervals, not display scan-out; phase edges excluded"},"gpu_samples":gpu_samples,"running":stats(&running),"stationary":stats(&stationary),"camera":stats(&rotating),"combined":stats(&combined),"readiness":"heuristic, not verified save or scene identity","gpu_timing":if diagnostic{json!({"diagnostic_only":true,"queues_by_phase":queue_times,"draws_by_last_stage_ms_lower_bound":super::render62::last_stage68(&gpu_reports),"hotspots":super::render62::hotspots(&gpu_reports),"reports":gpu_reports,"phase_attribution":"log receipt time; excludes first 10 seconds of each phase; GPU completion lag possible"})}else{Value::Null}}),
+        json!({"v80":stats80,"v79":stats79,"v78":evidence,"environment":{"time_requested":"12:00:00","weather_requested":"CLEAR","frozen_and_dry":null,"direct_weather_hash_readback":false,"movement_verified":moving_verified,"verified_through_capture":false},"renderer":renderer,"void70":v70_metrics,"void75":{"loaded":canonical=="V75" && cascade75_loaded,"bound":canonical=="V75" && hot67_bound,"fallback":canonical=="V75" && cascade75_fallback},"void76":{"loaded":canonical=="V76" && cascade75_loaded,"bound":canonical=="V76" && hot67_bound,"fallback":canonical=="V76" && cascade75_fallback},"void72_74":v72_metrics,"native71_selected":native71_count,"graph":graph,"frame_graph":frame_graph,"shaders66_loaded":rays66_loaded&&light66_loaded&&!shader66_other_path,"dlss_quality68":quality68,"regions68_loaded":regions68_loaded&&hot67_bound&&!hot67_fallback,"hot67_loaded":hot67_loaded&&hot67_bound&&hot67_foliage_loaded&&hot67_foliage_bound&&!hot67_fallback,"hot67_foliage_bound":hot67_foliage_bound,"hot67_bound":hot67_bound,"hot67_fallback":hot67_fallback,"lighting65_loaded":lighting65_loaded&&!lighting65_other_path,"plan63":plan63,"activity63":super::render63::delta(&first63,&plan63),"plan62":plan62,"activity62":super::render62::delta(&first_plan,&plan62),"routing62":super::render62::delta(&first_graph,&frame_graph),"shadow62":shadow62&&!shadow_fallback,"present_intervals":{"running":per_frame(&frame_us[0]),"camera":per_frame(&frame_us[1]),"stationary":per_frame(&frame_us[2]),"combined":per_frame(&all_frames),"note":"title present-return intervals, not display scan-out; phase edges excluded"},"gpu_samples":gpu_samples,"running":stats(&running),"stationary":stats(&stationary),"camera":stats(&rotating),"combined":stats(&combined),"readiness":"heuristic, not verified save or scene identity","gpu_timing":if diagnostic{json!({"diagnostic_only":true,"queues_by_phase":queue_times,"draws_by_last_stage_ms_lower_bound":super::render62::last_stage68(&gpu_reports),"hotspots":super::render62::hotspots(&gpu_reports),"reports":gpu_reports,"phase_attribution":"log receipt time; excludes first 10 seconds of each phase; GPU completion lag possible"})}else{Value::Null}}),
     )
 }
 #[tauri::command]
@@ -795,18 +874,27 @@ pub(super) async fn autobench_start(
   let id=SystemTime::now().duration_since(UNIX_EPOCH).map_err(err)?.as_millis();let out=state.root.join("forge").join("autobench").join(format!("{id}-{}",std::process::id()));fs::create_dir_all(&out).map_err(err)?;
   let temp=tempfile::Builder::new().prefix("void-autobench-").tempdir_in(&state.root).map_err(err)?;let snapshot=temp.path().join("snapshot");copy_tree(&state.data,&snapshot)?;
   let path=out.join("report.json");let mut results=Vec::new();
-  let mut summary=json!({"schema":2,"environment_target":{"time":"12:00:00","weather":"CLEAR","persistence":true},"workload":"isolated auto-continue; run-circle, camera-circle, stationary","running_seconds":running_seconds,"suite":"paired-async","settings":config,"requested":codes,"stationary_seconds":seconds,"camera_seconds":camera_seconds,"runs":[],"complete":false});report(&path,&summary)?;
+  let mut summary=json!({"schema":2,"environment_target":{"time":"12:00:00","weather":"CLEAR","persistence":true},"workload":"isolated auto-continue; run-circle, camera-circle, stationary","running_seconds":running_seconds,"suite":if codes.iter().any(|k|k.starts_with("V79")) {"shader-schedule-79"} else {"paired-async"},"settings":config,"requested":codes,"stationary_seconds":seconds,"camera_seconds":camera_seconds,"runs":[],"complete":false});report(&path,&summary)?;
   for(i,code)in codes.iter().enumerate(){if CANCEL.load(Ordering::Acquire){break}check_space(&state.root,snapshot_bytes.saturating_add(HEADROOM))?;let label=format!("Test {}/{}: {code}",i+1,codes.len());live(&app,&label,"Copying isolated save and launching engine",true);let leg=temp.path().join(format!("run-{i}"));let log=out.join(format!("{:02}-{code}.log",i+1));fs::create_dir_all(&leg).map_err(err)?;let (source,async_mode)=paired(code).ok_or("Unknown paired profile")?;
    let canonical=source.to_owned();
    let selected=profiles.get(source).ok_or_else(||format!("Missing Forge profile {source}"))?.clone();
-   let run=Run{async_mode,data:leg.join("data"),control:leg.join("input.txt"),log:log.clone(),launch_ini:leg.join("launch.ini"),controls_ini:leg.join("controls.ini")};copy_tree(&snapshot,&run.data)?;control(&run.control,"idle")?;if state.root.join("controls.ini").is_file(){fs::copy(state.root.join("controls.ini"),&run.controls_ini).map_err(err)?;}
-   let diagnostic=matches!(canonical.as_str(),"V77"|"AI"|"AJ"|"AW"|"V6P"|"TP"|"V6SP"|"V61P"|"V61AP"|"V62P"|"V62AP"|"V62HP"|"V63D"|"V63AD"|"V65LP"|"V66P"|"V67P"|"V68P"|"V69P");
-   let outcome=launch_inner(app.clone(),&state,config.clone(),Some(true),Some(selected),Some("stock".into()),Some(false),Some(&run)).and_then(|_|capture(&app,&state,&run,seconds,camera_seconds,running_seconds,diagnostic,false,false,false,&canonical,&label));
+   let fence_mode = match code.as_str() {
+       "V78" | "V78Q" => "adaptive",
+       "V78B" => "forced",
+       "V78C" | "V78D" | "V78P" => "combined",
+       _ => "off",
+   };
+   let gpu_timing = matches!(code.as_str(),"V78P"|"V78Q");
+   let shader79=match code.as_str() {"V79L"=>1,"V79R"=>2,"V79"=>3,"V79C"=>4,_=>0};
+   let tiles80=matches!(code.as_str(),"V80"|"V80C");
+   let run=Run{tile_queue:code.as_str()=="V80",tiles80,shader79,fence_mode,gpu_timing,async_mode,data:leg.join("data"),control:leg.join("input.txt"),log:log.clone(),launch_ini:leg.join("launch.ini"),controls_ini:leg.join("controls.ini")};copy_tree(&snapshot,&run.data)?;control(&run.control,"idle")?;if state.root.join("controls.ini").is_file(){fs::copy(state.root.join("controls.ini"),&run.controls_ini).map_err(err)?;}
+   let diagnostic=gpu_timing || matches!(canonical.as_str(),"V77"|"AI"|"AJ"|"AW"|"V6P"|"TP"|"V6SP"|"V61P"|"V61AP"|"V62P"|"V62AP"|"V62HP"|"V63D"|"V63AD"|"V65LP"|"V66P"|"V67P"|"V68P"|"V69P");
+   let outcome=launch_inner(app.clone(),&state,config.clone(),Some(true),Some(selected),Some("stock".into()),Some(false),Some(&run)).and_then(|_|capture(&app,&state,&run,seconds,camera_seconds,running_seconds,diagnostic,false,async_mode=="5-on",false,&canonical,&label));
    // Do not delete the private save copy until the process has actually exited.
    if let Err(e)=stop_child(&state){let retained=temp.keep();return Err(format!("Failed to stop benchmark engine: {e}. Isolated data retained at {}",retained.display()))}
    match &outcome {Ok(_)=>live(&app,&label,"Completed",true),Err(e)=>live(&app,&label,&format!("Failed: {e}"),true)};
    let fatal_setup=outcome.as_ref().err().is_some_and(|e|e.contains("AutoBench movement")||e.contains("AutoBench input mode")||e.contains("hook not detected")||e.contains("Startup timeout")||e.contains("runtime dependencies")||e.contains("Runtime dependencies")||e.contains("disk space exhausted"));
-   let result=match outcome{Ok(v)=>json!({"variant":code,"async_requested":async_mode,"canonical":canonical,"log":log,"status":"completed","diagnostic_only":diagnostic,"measurement":v}),Err(e)=>json!({"variant":code,"async_requested":async_mode,"canonical":canonical,"log":log,"status":"failed","diagnostic_only":diagnostic,"error":e})};results.push(result);summary["runs"]=json!(results);fs::remove_dir_all(&leg).map_err(err)?;report(&path,&summary)?;if fatal_setup{notify(&app,"AutoBench stopped: startup, disk space or native input requires validation");break;}
+   let result=match outcome{Ok(v)=>json!({"rank_exclusion":if v["v78"]["active"]==false { Some("V78 inactive in one or more phases") } else { None },"variant":code,"async_requested":async_mode,"canonical":canonical,"log":log,"status":"completed","diagnostic_only":diagnostic || v["v78"]["active"]==false,"measurement":v}),Err(e)=>json!({"variant":code,"async_requested":async_mode,"canonical":canonical,"log":log,"status":"failed","diagnostic_only":diagnostic,"error":e})};results.push(result);summary["runs"]=json!(results);fs::remove_dir_all(&leg).map_err(err)?;report(&path,&summary)?;if fatal_setup{notify(&app,"AutoBench stopped: startup, disk space or native input requires validation");break;}
   }
   summary["complete"]=json!(results.len()==codes.len()&&results.iter().all(|r|r["status"]=="completed")&&!CANCEL.load(Ordering::Acquire));let mut ranking:Vec<_>=results.iter().filter(|r|super::render62::rankable(r)).filter_map(|r|Some((r["variant"].as_str()?.to_owned(),r["measurement"]["stationary"]["median_fps"].as_f64()?))).collect();ranking.sort_by(|a,b|b.1.total_cmp(&a.1));summary["stationary_ranking_provisional"]=json!(ranking);let mut overall:Vec<_>=results.iter().filter(|r|super::render62::rankable(r)).filter_map(|r|Some((r["variant"].as_str()?.to_owned(),r["measurement"]["combined"]["median_fps"].as_f64()?))).collect();overall.sort_by(|a,b|b.1.total_cmp(&a.1));summary["combined_ranking_provisional"]=json!(overall);
   // Compare medians only after the engine has exited.
@@ -820,6 +908,32 @@ pub(super) async fn autobench_start(
       }
   }
   summary["async_pairs"]=json!(comparisons);
+  let mut fences = Vec::new();
+  for (base,test) in [("V78C","V78"),("V78D","V78B")] {
+      let score = |key:&str| median(overall.iter().filter(|(k,_)| k==key).map(|(_,fps)|*fps).collect());
+      if let (Some(x),Some(y)) = (score(base),score(test)) && x>0.0 {
+          fences.push(json!({"control":base,"test":test,"control_fps":x,"test_fps":y,"gain_pct":100.0*(y/x-1.0)}));
+      }
+  }
+  summary["v78_fence_pairs"]=json!(fences);
+  let mut shader_pairs=Vec::new();
+  let scores=|key:&str|overall.iter().filter(|(k,_)|k==key).map(|(_,fps)|*fps).collect::<Vec<f64>>();
+  let controls=scores("V79C");
+  if let Some(base)=median(controls.clone()) && base>0.0 {
+      for name in ["V79L","V79R","V79"] {
+          let candidate=scores(name);
+          if let Some(fps)=median(candidate.clone()) {
+              shader_pairs.push(json!({"control":"V79C","test":name,"control_fps":base,"test_fps":fps,
+                  "gain_pct":100.0*(fps/base-1.0),"control_runs":controls.len(),"test_runs":candidate.len()}));
+          }
+      }
+  }
+  summary["v79_shader_pairs"]=json!(shader_pairs);
+  let (controls,tests)=(scores("V80C"),scores("V80"));
+  if let (Some(base),Some(fps))=(median(controls.clone()),median(tests.clone())) && base>0.0 {
+      summary["v80_tile_pairs"]=json!([{"control":"V80C","test":"V80","control_fps":base,"test_fps":fps,
+          "gain_pct":100.0*(fps/base-1.0),"control_runs":controls,"test_runs":tests}]);
+  }
   report(&path,&summary)?;
   let passed=results.iter().filter(|r|r["status"]=="completed").count();
   let detail=format!("{} — {passed}/{} tests completed. Report saved.",if CANCEL.load(Ordering::Acquire){"Cancelled"}else if summary["complete"]==true{"Complete"}else{"Incomplete"},codes.len());
@@ -842,5 +956,61 @@ mod tests {
         assert_eq!(mode("T").unwrap(), format!("{BASE}-opt-detile"));
         assert_eq!(paired("A"),Some(("T","5-on")));
         assert_eq!(paired("D"),Some(("V72","5-off")));
+        assert_eq!(paired("V77"),Some(("V77","5-off")));
+        assert_eq!(mode("V77").unwrap(),"void77");
+    }
+}
+
+
+#[derive(Default, Clone, Copy)]
+struct V78Stats {
+    frames:f64, ms:f64, eligible:f64, gfx_wait:f64, compute_wait:f64,
+    uploads:u64, splits:u64, compute:u64, waits:u64, mips:u64,
+    gpu_frames:f64, gfx_ms:f64, compute_ms:f64, overlap:f64,
+}
+impl V78Stats {
+    fn observe(&mut self,line:&str,mode:&str) -> Reply<()> {
+        let gpu = line.contains("VOID78_GPU ");
+        if !gpu && !line.contains("VOID78_QUEUE ") { return Ok(()); }
+        let read = |key:&str| -> Reply<f64> {
+            line.split_whitespace().filter_map(|x| x.split_once('=')).find(|(k,_)| *k==key)
+                .and_then(|(_,v)| v.parse::<f64>().ok()).filter(|x| x.is_finite() && *x>=0.0)
+                .ok_or_else(||format!("Invalid V78 field {key}"))
+        };
+        let f=read("frames")?;
+        if gpu {
+            self.gpu_frames+=f;
+            self.gfx_ms+=f*read("graphics_ms")?;
+            self.compute_ms+=f*read("compute_ms")?;
+            self.overlap+=f*read("overlap_ms")?;
+        } else {
+            let expected = match mode {"combined"=>1,"adaptive"=>2,"forced"=>3,_=>0};
+            if read("mode")? as i32 != expected {return Err("Unexpected V78 engine mode".into());}
+            self.frames+=f;
+            self.ms+=f*read("frame_ms")?;
+            self.eligible+=f*read("eligible_ms")?;
+            self.gfx_wait+=f*read("graphics_wait_ms")?;
+            self.compute_wait+=f*read("compute_wait_ms")?;
+            self.uploads+=read("uploads")? as u64;
+            self.splits+=read("splits")? as u64;
+            self.compute+=read("compute_batches")? as u64;
+            self.waits+=read("upload_waits")? as u64;
+            self.mips+=read("mip_updates")? as u64;
+        }
+        Ok(())
+    }
+    fn summary(&self,active:bool) -> Value {
+        let mut v=json!({"active":active,"frames":self.frames,"upload_batches":self.uploads,
+            "splits":self.splits,"compute_batches":self.compute,"upload_waits":self.waits,
+            "mip_updates":self.mips,"eligible_ms_per_frame":self.eligible/self.frames,
+            "graphics_wait_ms_per_frame":self.gfx_wait/self.frames,
+            "compute_wait_ms_per_frame":self.compute_wait/self.frames});
+        if self.gpu_frames>0.0 && self.ms>0.0 {
+            v["gpu_timestamps"]=json!({"frames":self.gpu_frames,"graphics_ms_per_frame":self.gfx_ms/self.gpu_frames,
+                "compute_ms_per_frame":self.compute_ms/self.gpu_frames,
+                "overlap_ms_per_frame":self.overlap/self.gpu_frames,
+                "compute_queue_busy_pct_estimate":100.0*self.compute_ms*self.frames/(self.gpu_frames*self.ms)});
+        }
+        v
     }
 }

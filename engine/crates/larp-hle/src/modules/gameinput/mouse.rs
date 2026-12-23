@@ -2119,6 +2119,10 @@ fn process_raw_input_lparam(lparam: isize) {
         if raw.header.dwType == RIM_TYPEMOUSE as u32 {
             let m = unsafe { raw.data.mouse };
             if (m.usFlags & 1) == 0 && (m.lLastX != 0 || m.lLastY != 0) {
+                // A program open on the phone has the mouse to itself.
+                if crate::phone_exe::mouse_motion(m.lLastX, m.lLastY) {
+                    return;
+                }
                 RAW_DX.fetch_add(m.lLastX, Ordering::Relaxed);
                 RAW_DY.fetch_add(m.lLastY, Ordering::Relaxed);
                 crate::vehicle::note_mouse_motion();
@@ -2437,6 +2441,16 @@ pub fn handle_window_message(
 ) -> bool {
     use windows_sys::Win32::UI::WindowsAndMessaging as wm;
 
+    if crate::phone_exe::active() && !crate::settings::is_open() {
+        // The first click takes the mouse, as in play; the next ones go to the program.
+        if message == wm::WM_LBUTTONDOWN && mnk_enabled() && !CAPTURED.load(Ordering::Relaxed) {
+            set_capture(hwnd, true);
+            return true;
+        }
+        if crate::phone_exe::window_message(hwnd, message, wparam, lparam) {
+            return true;
+        }
+    }
     if void_menu_mouse(hwnd,message,wparam,lparam) {return true;}
     if !mnk_enabled() {
         if CAPTURED.load(Ordering::Relaxed) {

@@ -1,16 +1,18 @@
 const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm'), assert = require('node:assert/strict'), ts = require('typescript');
 const cache = new Map();
+let invoked=()=>Promise.reject(Error('not in test')), picked=null;
 function load(file) {
   file = path.resolve(file);
   if (cache.has(file)) return cache.get(file);
   const module = {exports:{}};
   cache.set(file,module.exports);
   let code=fs.readFileSync(file,'utf8');
-  if(file.endsWith('/app-maker.ts')||file.endsWith('\\app-maker.ts')) code+='\nexport {allOptions,rowControls,applyParameter,commitCommand,rowPicker,commands,isAvailable,rawOnly,builtins};';
+  if(file.endsWith('/app-maker.ts')||file.endsWith('\\app-maker.ts')) code+='\nexport {allOptions,rowControls,applyParameter,commitCommand,rowPicker,commands,isAvailable,rawOnly,builtins,exeControls,loadProject,appMakerMount};';
   const js=ts.transpileModule(code,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
   vm.runInThisContext('(function(require,module,exports){'+js+'\n})',{filename:file})(name=>{
     if(name.endsWith('.css'))return {};
-    if(name==='@tauri-apps/api/core')return {invoke:()=>Promise.reject(Error('not in test'))};
+    if(name==='@tauri-apps/api/core')return {invoke:(...a)=>invoked(...a)};
+    if(name==='@tauri-apps/plugin-dialog')return {open:async()=>picked};
     if(name.startsWith('.'))return load(path.join(path.dirname(file),name+'.ts'));
     return require(name);
   },module,module.exports);
@@ -52,4 +54,26 @@ m.applyParameter(row,state,0,''); assert.equal(row.code,valid); assert.equal(sta
 m.applyParameter(row,state,0,'20'); assert.notEqual(row.code,valid); assert.equal(state.pending,false);
 const controls=m.rowControls(row,0);
 assert(!controls.includes('Apply Parameters')); assert(!controls.includes('available for testing')); assert(!controls.includes('<textarea')); assert(controls.includes('data-am-arg'));
+// A program of this PC: picked, named and drawn by itself, saved with the
+// app, and read back; menus are saved as they were.
+const el=()=>({onclick:null});
+const root={isConnected:true,innerHTML:'',querySelector:s=>s==='canvas'?null:el(),querySelectorAll:()=>[]};
+const press=(am,extra={})=>root.onclick({target:{closest:()=>({disabled:false,dataset:{am,...extra}})}});
+const esc=s=>s.replace(/&/g,'&amp;').replace(/"/g,'&quot;');
+(async()=>{
+  const saved=[], stored=[{id:'m',native_id:5,name:'Menu',icon:'',menu:JSON.stringify([{id:'home',title:'Main',rows:[{label:'Home',kind:'back'}]}])}];
+  invoked=async(cmd,args)=>{if(cmd==='app_drafts')return stored;if(cmd==='app_exe_info')return {name:'My "Tool"',icon:'data:image/png;base64,AA=='};if(cmd==='app_save'){saved.push(args.drafts);return null}throw Error(cmd)};
+  m.appMakerMount(root); await new Promise(r=>setTimeout(r,5));
+  assert(root.innerHTML.includes('data-am="new-exe"')); assert(root.innerHTML.includes('Page title')); assert(root.innerHTML.includes('+ Folder'));
+  await press('new-exe'); assert(!root.innerHTML.includes('am-exe-file'),'nothing picked, nothing added');
+  picked='C:\\Tools\\my & tool.exe'; await press('new-exe');
+  assert(root.innerHTML.includes('am-exe-file')); assert(root.innerHTML.includes(esc(picked))); assert(root.innerHTML.includes('My &quot;Tool&quot;'));
+  assert(!root.innerHTML.includes('Page title')); assert(!root.innerHTML.includes('+ Folder')); assert(!root.innerHTML.includes('<h3>Pages</h3>'));
+  root.oninput({target:{dataset:{amExe:'args'},value:'--one "two"'}}); root.oninput({target:{dataset:{amExe:'zoom'},value:'150'}}); root.oninput({target:{dataset:{amExe:'close'},checked:true}});
+  await press('publish');
+  assert.equal(saved.length,1); assert.equal(saved[0].length,2); assert(!('exe' in saved[0][0])); assert.equal(saved[0][0].menu,stored[0].menu);
+  assert.deepEqual(saved[0][1].exe,{path:picked,args:'--one "two"',zoom:150,close_on_leave:true});
+  const back=(stored.splice(0,1,saved[0][1]),await m.loadProject()); assert.deepEqual(back.apps[0].exe,saved[0][1].exe);
+  console.log('App Maker program tests passed.');
+})().catch(e=>{console.error(e);process.exit(1)});
 console.log('App Maker tests passed. Supported choices:',supported,'Unavailable choices:',unsupported);

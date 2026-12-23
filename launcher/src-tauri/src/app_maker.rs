@@ -4,7 +4,8 @@
 //! running game: writes are atomic, the engine polls the file, applies
 //! changes without a restart and answers in `<root>/apps/live-ack.json`.
 //! Format v2: `{version, generation, apps:[{id, native_id, name, icon,
-//! icon_key, menu}]}`. Legacy v1 (a bare draft array) still loads.
+//! icon_key, menu, exe?}]}`; `exe` makes the app a program of this PC
+//! instead of a menu. Legacy v1 (a bare draft array) still loads.
 //!
 //! Icons arrive as PNG data URIs (the frontend decodes PNG/JPEG/WebP via
 //! canvas and re-encodes), are normalized here to 128x128 RGBA, and are
@@ -70,6 +71,238 @@ pub struct Draft {
     pub menu: String,
     #[serde(default)]
     pub icon_key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exe: Option<Exe>,
+}
+
+/// A program of this PC the app opens on the phone; as
+/// `larp_core::phone_apps::ExeApp`.
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Exe {
+    pub path: String,
+    #[serde(default)]
+    pub args: String,
+    #[serde(default = "default_zoom")]
+    pub zoom: u16,
+    #[serde(default)]
+    pub close_on_leave: bool,
+}
+
+fn default_zoom() -> u16 {
+    125
+}
+
+/// The engine's own rules, so that what is saved here opens there.
+fn check_exe(exe: &Exe) -> Reply<()> {
+    let path = exe.path.trim();
+    let b = path.as_bytes();
+    if b.len() < 7 || !b[0].is_ascii_alphabetic() || b[1] != b':' || !matches!(b[2], b'\\' | b'/') {
+        return Err("The program must be on a drive of this PC".into());
+    }
+    if !path.to_ascii_lowercase().ends_with(".exe") {
+        return Err("Only .exe programs can be opened on the phone".into());
+    }
+    if path.chars().count() > 1024
+        || path.chars().any(|c| c.is_control() || matches!(c, '"' | '<' | '>' | '|' | '?' | '*'))
+        || path[2..].contains(':')
+        || path.split(['\\', '/']).any(|part| part == "..")
+    {
+        return Err("The program's path is not valid".into());
+    }
+    if exe.args.chars().count() > 1024 || exe.args.chars().any(char::is_control) {
+        return Err("The program's arguments are not valid (at most 1024 characters)".into());
+    }
+    if !(75..=250).contains(&exe.zoom) {
+        return Err("The program's size must be 75% to 250%".into());
+    }
+    Ok(())
+}
+
+#[derive(Serialize)]
+pub struct ExeInfo {
+    name: String,
+    /// PNG data URI; empty where the program has no icon.
+    icon: String,
+}
+
+/// The name and icon a picked program shows in Windows.
+#[tauri::command]
+pub fn app_exe_info(path: String) -> Reply<ExeInfo> {
+    check_exe(&Exe { path: path.clone(), args: String::new(), zoom: default_zoom(), close_on_leave: false })?;
+    let file = Path::new(&path);
+    if !file.is_file() {
+        return Err("That program was not found".into());
+    }
+    let stem = file.file_stem().and_then(|s| s.to_str()).unwrap_or("Program");
+    let name = program::description(&path).unwrap_or_else(|| stem.to_string());
+    let icon = match program::icon(&path) {
+        Some((side, rgba)) => {
+            let mut small = normalize_icon(side, side, &rgba);
+            unmultiply(&mut small);
+            format!("{PREFIX}{}", STANDARD.encode(encode_png(&small)?))
+        }
+        None => String::new(),
+    };
+    Ok(ExeInfo { name: name.trim().chars().take(24).collect::<String>().trim_end().to_string(), icon })
+}
+
+/// Colours that were multiplied by their alpha, back as a PNG has them.
+fn unmultiply(rgba: &mut [u8]) {
+    for p in rgba.chunks_exact_mut(4) {
+        let a = u32::from(p[3]);
+        for c in &mut p[..3] {
+            *c = if a == 0 { 0 } else { ((u32::from(*c) * 255 + a / 2) / a).min(255) as u8 };
+        }
+    }
+}
+
+#[cfg(not(windows))]
+mod program {
+    pub(super) fn description(_: &str) -> Option<String> {
+        None
+    }
+    pub(super) fn icon(_: &str) -> Option<(u32, Vec<u8>)> {
+        None
+    }
+}
+
+#[cfg(windows)]
+mod program {
+    use std::ffi::c_void;
+    use std::ptr::null_mut;
+
+    type Handle = *mut c_void;
+
+    #[repr(C)]
+    struct BitmapInfo {
+        size: u32,
+        width: i32,
+        height: i32,
+        planes: u16,
+        bits: u16,
+        compression: u32,
+        image: u32,
+        x: i32,
+        y: i32,
+        used: u32,
+        important: u32,
+        colors: [u32; 1],
+    }
+
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn PrivateExtractIconsW(file: *const u16, index: i32, width: i32, height: i32, icons: *mut Handle, ids: *mut u32, count: u32, flags: u32) -> u32;
+        fn DrawIconEx(dc: Handle, x: i32, y: i32, icon: Handle, width: i32, height: i32, step: u32, brush: Handle, flags: u32) -> i32;
+        fn DestroyIcon(icon: Handle) -> i32;
+    }
+    #[link(name = "gdi32")]
+    unsafe extern "system" {
+        fn CreateCompatibleDC(dc: Handle) -> Handle;
+        fn CreateDIBSection(dc: Handle, info: *const BitmapInfo, usage: u32, bits: *mut *mut c_void, section: Handle, offset: u32) -> Handle;
+        fn SelectObject(dc: Handle, object: Handle) -> Handle;
+        fn DeleteObject(object: Handle) -> i32;
+        fn DeleteDC(dc: Handle) -> i32;
+        fn GdiFlush() -> i32;
+    }
+    #[link(name = "version")]
+    unsafe extern "system" {
+        fn GetFileVersionInfoSizeW(file: *const u16, zero: *mut u32) -> u32;
+        fn GetFileVersionInfoW(file: *const u16, zero: u32, len: u32, data: *mut c_void) -> i32;
+        fn VerQueryValueW(data: *const c_void, what: *const u16, value: *mut *mut c_void, len: *mut u32) -> i32;
+    }
+
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain([0]).collect()
+    }
+
+    /// "File description" of the program's properties.
+    pub(super) fn description(path: &str) -> Option<String> {
+        let file = wide(path);
+        // SAFETY: the buffer has the length Windows asked for; what is found
+        // lies inside it and is read before it goes.
+        unsafe {
+            let len = GetFileVersionInfoSizeW(file.as_ptr(), null_mut());
+            if len == 0 || len > 4 * 1024 * 1024 {
+                return None;
+            }
+            let mut data = vec![0u64; (len as usize).div_ceil(8)];
+            if GetFileVersionInfoW(file.as_ptr(), 0, len, data.as_mut_ptr().cast()) == 0 {
+                return None;
+            }
+            let find = |what: &str| {
+                let (mut at, mut n) = (null_mut(), 0u32);
+                (VerQueryValueW(data.as_ptr().cast(), wide(what).as_ptr(), &mut at, &mut n) != 0 && !at.is_null() && n > 0).then_some((at.cast::<u16>(), n as usize))
+            };
+            let (langs, bytes) = find("\\VarFileInfo\\Translation")?;
+            for k in 0..(bytes / 4).min(16) {
+                let (lang, page) = (langs.add(k * 2).read_unaligned(), langs.add(k * 2 + 1).read_unaligned());
+                if let Some((text, n)) = find(&format!("\\StringFileInfo\\{lang:04x}{page:04x}\\FileDescription")) {
+                    let text: Vec<u16> = (0..n.min(256)).map(|i| text.add(i).read_unaligned()).take_while(|&c| c != 0).collect();
+                    let text: String = String::from_utf16_lossy(&text).chars().filter(|c| !c.is_control()).collect();
+                    if !text.trim().is_empty() {
+                        return Some(text.trim().to_string());
+                    }
+                }
+            }
+            None
+        }
+    }
+
+    /// The program's first icon: its side, and RGBA with the colours
+    /// multiplied by the alpha.
+    pub(super) fn icon(path: &str) -> Option<(u32, Vec<u8>)> {
+        const SIDE: i32 = 256;
+        let file = wide(path);
+        // SAFETY: handles of ours, given back below; the bitmap's bits are
+        // read while it lives.
+        unsafe {
+            let (mut icon, mut id) = (null_mut(), 0u32);
+            let found = PrivateExtractIconsW(file.as_ptr(), 0, SIDE, SIDE, &mut icon, &mut id, 1, 0);
+            if found == 0 || found == u32::MAX || icon.is_null() {
+                return None;
+            }
+            let info = BitmapInfo {
+                size: 40, width: SIDE, height: -SIDE, planes: 1, bits: 32, compression: 0,
+                image: 0, x: 0, y: 0, used: 0, important: 0, colors: [0],
+            };
+            let dc = CreateCompatibleDC(null_mut());
+            let mut bits = null_mut();
+            let bitmap = CreateDIBSection(dc, &info, 0, &mut bits, null_mut(), 0);
+            let mut out = None;
+            if !dc.is_null() && !bitmap.is_null() && !bits.is_null() {
+                let old = SelectObject(dc, bitmap);
+                let len = (SIDE * SIDE * 4) as usize;
+                // On black and on white: what differs is seen through. So
+                // icons that have a mask and no alpha come out right too.
+                let on = |back: u8| {
+                    std::ptr::write_bytes(bits.cast::<u8>(), back, len);
+                    let drawn = DrawIconEx(dc, 0, 0, icon, SIDE, SIDE, 0, null_mut(), 3);
+                    GdiFlush();
+                    (drawn != 0).then(|| std::slice::from_raw_parts(bits.cast::<u8>(), len).to_vec())
+                };
+                if let (Some(black), Some(white)) = (on(0), on(255)) {
+                    let rgba: Vec<u8> = black
+                        .chunks_exact(4)
+                        .zip(white.chunks_exact(4))
+                        .flat_map(|(b, w)| {
+                            let through = (0..3).map(|c| w[c].saturating_sub(b[c])).max().unwrap_or(0);
+                            [b[2], b[1], b[0], 255 - through]
+                        })
+                        .collect();
+                    out = rgba.chunks_exact(4).any(|p| p[3] != 0).then_some((SIDE as u32, rgba));
+                }
+                SelectObject(dc, old);
+            }
+            if !bitmap.is_null() {
+                DeleteObject(bitmap);
+            }
+            if !dc.is_null() {
+                DeleteDC(dc);
+            }
+            DestroyIcon(icon);
+            out
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -290,6 +523,11 @@ fn save_registry(state: &Launcher, mut drafts: Vec<Draft>) -> Reply<u64> {
     {
         return Err("Invalid app draft".into());
     }
+    for draft in &drafts {
+        if let Some(exe) = &draft.exe {
+            check_exe(exe).map_err(|why| format!("{}: {why}", draft.name))?;
+        }
+    }
     let dir = state.root.join("apps");
     let icons = dir.join("icons");
     fs::create_dir_all(&icons).map_err(err)?;
@@ -391,8 +629,8 @@ mod tests {
     #[test]
     fn native_ids_are_stable_and_unique() {
         let mut drafts = vec![
-            Draft { id: "a".into(), native_id: 0, name: "A".into(), icon: String::new(), menu: "[]".into(), icon_key: String::new() },
-            Draft { id: "b".into(), native_id: 0, name: "B".into(), icon: String::new(), menu: "[]".into(), icon_key: String::new() },
+            Draft { id: "a".into(), native_id: 0, name: "A".into(), icon: String::new(), menu: "[]".into(), icon_key: String::new(), exe: None },
+            Draft { id: "b".into(), native_id: 0, name: "B".into(), icon: String::new(), menu: "[]".into(), icon_key: String::new(), exe: None },
         ];
         assign_ids(&mut drafts);
         assert_ne!(drafts[0].native_id, drafts[1].native_id);
@@ -400,6 +638,36 @@ mod tests {
         let first = drafts[0].native_id;
         assign_ids(&mut drafts);
         assert_eq!(drafts[0].native_id, first);
+    }
+
+    #[test]
+    fn programs_are_kept_and_checked_like_the_engine_does() {
+        let draft = |exe: &str| serde_json::from_str::<Draft>(&format!(r#"{{"name":"P","icon":"","menu":"[]"{exe}}}"#)).unwrap();
+        let menu = draft("");
+        assert!(menu.exe.is_none());
+        assert!(!serde_json::to_string(&menu).unwrap().contains("exe"), "menus are saved as before");
+        let program = draft(r#","exe":{"path":"C:\\My Tools\\a.exe"}"#).exe.unwrap();
+        assert_eq!((program.zoom, program.close_on_leave), (125, false));
+        assert!(check_exe(&program).is_ok());
+        for bad in ["a.exe", r"\\server\share\a.exe", r"C:\a\..\b.exe", r"C:\a.bat", r"C:\a.txt:b.exe", "C:\\a\".exe", ""] {
+            assert!(check_exe(&Exe { path: bad.into(), ..program.clone() }).is_err(), "{bad}");
+        }
+        assert!(check_exe(&Exe { args: "a\nb".into(), ..program.clone() }).is_err());
+        assert!(check_exe(&Exe { zoom: 20, ..program }).is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_programs_name_and_icon_are_read() {
+        let windows = std::env::var("SystemRoot").unwrap();
+        let info = app_exe_info(format!(r"{windows}\explorer.exe")).unwrap();
+        assert!(!info.name.is_empty() && info.name.chars().count() <= 24);
+        let png = STANDARD.decode(info.icon.strip_prefix(PREFIX).unwrap()).unwrap();
+        let (w, h, rgba) = decode_rgba(&png).unwrap();
+        assert_eq!((w, h), (ICON_SIZE, ICON_SIZE));
+        assert_eq!(rgba[3], 0, "the corner is seen through");
+        assert!(rgba.chunks_exact(4).any(|p| p[3] == 255));
+        assert!(app_exe_info(format!(r"{windows}\no such program.exe")).is_err());
     }
 
     #[test]

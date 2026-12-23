@@ -155,9 +155,16 @@ impl<F: Fn(&[u8]) -> Result<HostShader, String> + Send + Sync> Converter for Tra
     }
     fn convert(&self, input: &[u8]) -> anyhow::Result<Vec<u8>> {
         self.ran.store(true, Ordering::Relaxed);
+        let mode = larp_shader::void79_mode();
+        if mode != 0 { let _ = larp_shader::take79(); }
         let shader = (self.translate)(&input[KEYED..]).map_err(anyhow::Error::msg)?;
         let _zone = larp_tracy::zone!("shader cache: encode");
-        Ok(encode(&shader))
+        let mut bytes = encode(&shader);
+        if mode != 0 {
+            for count in larp_shader::take79() { bytes.extend_from_slice(&count.to_le_bytes()); }
+            bytes.extend_from_slice(b"V79A");
+        }
+        Ok(bytes)
     }
 }
 
@@ -194,7 +201,7 @@ fn cached(
             .map_err(|e| format!("{e:#}"))?;
         let read = {
             let _zone = larp_tracy::zone!("shader cache: read");
-            std::fs::read(&path).ok().and_then(|b| decode(&b))
+            std::fs::read(&path).ok().and_then(|b| decode79(&b))
         };
         if let Some(shader) = read {
             let (counter, what) = if converter.ran.load(Ordering::Relaxed) {
@@ -471,4 +478,28 @@ fn page_boundary_shader_cache_replays_dispatch() {
     });
     assert_eq!(counts(), (before.0 + 1, before.1 + 1), "warm dispatch must load from disk");
     std::fs::remove_dir_all(dir).expect("remove test shader cache");
+}
+
+
+// Carry scheduling evidence with the exact translated object, even on a warm hit.
+// Counts describe cache reads, not unique shaders or physical register allocation.
+static V79_COUNTS:[AtomicU64;4]=[const {AtomicU64::new(0)};4];
+fn decode79(bytes:&[u8])->Option<HostShader>{
+    if larp_shader::void79_mode()==0 {return decode(bytes);}
+    let body=bytes.strip_suffix(b"V79A")?;
+    let (payload,counts)=body.split_at(body.len().checked_sub(24)?);
+    let shader=decode(payload)?;
+    for (slot,data) in V79_COUNTS.iter().zip(counts.chunks_exact(8)) {
+        slot.fetch_add(u64::from_le_bytes(data.try_into().ok()?),Ordering::Relaxed);
+    }
+    V79_COUNTS[3].fetch_add(1,Ordering::Relaxed);
+    Some(shader)
+}
+pub(crate) fn report79(){
+    let mode=larp_shader::void79_mode();
+    if mode==0 {return;}
+    let [loads,values,slots,reads]=V79_COUNTS.each_ref().map(|v|v.load(Ordering::Relaxed));
+    let (hits,misses)=counts();
+    tracing::info!("VOID79_STATS mode={} nvidia={} loads={} values={} slots={} reads={} hits={} misses={}",
+        mode,u8::from(larp_shader::emit::host_nvidia()),loads,values,slots,reads,hits,misses);
 }

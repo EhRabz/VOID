@@ -5216,6 +5216,7 @@ unsafe fn rt_global_barrier(
         NumBarriers: 1,
         Anonymous: D3D12_BARRIER_GROUP_0 { pGlobalBarriers: &barrier },
     };
+    crate::cardzones::waits(|| true);
     unsafe { l.list7.Barrier(&[group]) };
 }
 

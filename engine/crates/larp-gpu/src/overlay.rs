@@ -218,8 +218,8 @@ pub fn show_app_panel(panel: Panel, icon: Vec<u8>) {
 
 // Experimental native phone surface. CPU pixels are regenerated only when the
 // app menu revision changes; recording threads share an immutable snapshot.
-pub(crate) const PHONE_W: u32 = 512;
-pub(crate) const PHONE_H: u32 = 1024;
+pub const PHONE_W: u32 = 512;
+pub const PHONE_H: u32 = 1024;
 static PHONE_PICTURE: Mutex<Option<std::sync::Arc<Vec<[u8; 4]>>>> = Mutex::new(None);
 static PHONE_COPY_COUNT: AtomicU64 = AtomicU64::new(0);
 pub fn native_phone_copy_count() -> u64 { PHONE_COPY_COUNT.load(Ordering::Acquire) }
@@ -234,7 +234,14 @@ pub fn hide_native_phone() {
     *PHONE_PICTURE.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
-pub(crate) fn native_phone_picture() -> Option<std::sync::Arc<Vec<[u8; 4]>>> {
+/// Puts a finished picture ([`PHONE_W`] x [`PHONE_H`], RGBA) on the phone.
+pub fn show_native_phone_pixels(pixels: std::sync::Arc<Vec<[u8; 4]>>) {
+    if pixels.len() == (PHONE_W * PHONE_H) as usize {
+        *PHONE_PICTURE.lock().unwrap_or_else(|e| e.into_inner()) = Some(pixels);
+    }
+}
+
+pub fn native_phone_picture() -> Option<std::sync::Arc<Vec<[u8; 4]>>> {
     PHONE_PICTURE.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 

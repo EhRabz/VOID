@@ -691,6 +691,7 @@ static MESH_RECOVERED: AtomicU64=AtomicU64::new(0);
 static MESH_FAILED: AtomicU64=AtomicU64::new(0);
 static MESH_PENDING: AtomicU64=AtomicU64::new(0);
 pub(crate) fn report70() {
+    crate::shader_cache::report79();
     if larp_shader::void72_enabled() || crate::rt::traversal73_enabled() {
         let (top,bottom)=crate::rt::traversal73_counts();
         let (hits,misses)=crate::shader_cache::counts();

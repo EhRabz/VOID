@@ -1,3 +1,12 @@
+# VOID 1.0.3 — PC programs on the phone (2026-12-23)
+
+- **PC programs in App Maker** — Add an `.exe` from your PC as a phone app. Its name and icon are filled in from the program. Opening the app runs the program and draws its window on the in-game phone.
+- **Input** — Mouse, keyboard and controller go to the open program. Esc, F12 or B goes back to the phone. Works with classic Windows programs, WPF, Store apps and Chromium or Electron programs. Most PC games and programs that run as administrator can't be used this way.
+- **Hidden windows** — A program opened on the phone is hidden on your monitors, in the taskbar and in Alt+Tab. Its window can flash briefly as it opens. When the game ends, windows opened for the phone are closed, and windows you already had open go back to where they were.
+- **NVIDIA Reflex** — Choose Off, Low Latency or Low Latency + Boost in Settings → Performance, or live in F10 → Performance. Low Latency stays the default.
+- **Separate tile mapping queue** — An experimental option for NVIDIA cards, off by default. It maps ray tracing and geometry memory beside rendering. The in-game gain has not been measured.
+- **Forge** — New AFK tests for upload fences (V78), NVIDIA shader scheduling (V79) and tile mappings (V80), plus a one-run log of every GPU pass and of which shader constants hold still. These are measurements and experiments. Normal Play keeps its shaders.
+
 # VOID 1.0.2 — App Maker, controls and AFK benchmarks (2026-12-21)
 
 - **App Maker and VISF** — VOID now waits for managed title plugins to initialize before installing its phone text hook. This addresses a conflict that could prevent VISF from adding pause-menu entries. If VOID encounters an unfamiliar hook, it leaves it in place and skips custom banner names for that session. In-game verification is pending.
