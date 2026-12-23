@@ -1,78 +1,28 @@
-## 1.0.4 · New launcher, shader models, Play settings test
+# VOID 1.0.4 — New launcher and shader models (2026-12-23)
 
-- New launcher design on every screen, with a large Play button that turns into Stop while the game runs. Play and Stop are also in the top bar on the other screens.
-- The version number is always in the top bar. Click it to check for updates or install a different release.
-- Settings are grouped by what they change, with a search box. The six most used ones can be changed on the Play screen.
-- Controls: the controller picture is where you change buttons. Click the action beside a button to change it.
-- App Maker has its own Phone tab. Game folder, saves, shader cache and shader heap are together in Files. The shader cache can be moved there at any time.
-- All six themes stay and now recolor the whole launcher.
-- Shader model: Automatic, 6.6, 6.7, 6.8, 6.9 or 6.10. Automatic is the new default and uses the highest model the card and driver run.
-- Automatic uses 6.10 only when the driver passes the same check as choosing 6.10 by hand. On NVIDIA that needs developer driver 635.05. Without it, Automatic uses the next model down and choosing it in Settings offers the driver download.
-- A saved shader model choice is set to Automatic once after updating.
-- 6.7, 6.8 and 6.9 rebuild VOID's own replacement shaders at that model. They run the same code as 6.6. Only 6.10 changes how ray tracing reads triangles.
-- Forge: the Play settings test runs with the same settings, mods and shader model as Play. It is not ranked against the other tests.
-- NVIDIA shader heap: a check mark and the size show when it is set to 2048 MB or more.
+- **New launcher** — A new design on every screen, with a large Play button that turns into Stop while the game runs. The six most used settings can be changed on the Play screen, and all six themes recolor the whole launcher.
+- **Version menu** — The version number is always in the top bar. Click it to check for updates or install a different release.
+- **Settings and controls** — Settings are grouped by what they change, with a search box. On the controller picture, click the action beside a button to change it.
+- **Phone and Files** — App Maker has its own Phone tab. Game folder, saves, shader cache and shader heap are together in Files.
+- **Shader models** — Choose Automatic or 6.6 to 6.10. Automatic is the new default and uses the highest model the card and driver run. A saved choice is set to Automatic once after updating. On NVIDIA, 6.10 needs developer driver 635.05; without it, Automatic uses the next model down. 6.7 to 6.9 run the same shader code as 6.6.
+- **Forge** — The new Play settings test runs with the same settings, mods and shader model as Play. It is not ranked against the other tests.
+- **NVIDIA shader heap** — A check mark and the size show when it is set to 2048 MB or more.
 
-## 1.0.3 · PC programs on the phone
+# VOID 1.0.3 — PC programs on the phone (2026-12-23)
 
-- App Maker: add an `.exe` from this PC as a phone app. Its name and icon are filled in from the program.
-- Opening the app runs the program and draws its window on the phone itself. Mouse, keyboard and controller go to it; Esc, F12 or B goes back.
-- The program is not seen anywhere else: no window on any monitor, no taskbar button, not in Alt+Tab.
-- Clicks and typing work in classic Windows programs, WPF, Store apps and Chromium/Electron programs. Programs that run as administrator and most PC games do not take the input.
-- Chrome and other Chromium browsers that were already open before the game show their pages on the phone too.
-- Keyboard focus comes back to the game when a program takes it.
-- When the game ends or is stopped, windows opened for the phone are closed. A window you already had open goes back to where it was.
-- Forge: log which constants of the 160 heaviest shaders hold still, in the GPU pass run only.
-- Rendering of the game is unchanged.
+- **PC programs in App Maker** — Add an `.exe` from your PC as a phone app. Its name and icon are filled in from the program. Opening the app runs the program and draws its window on the in-game phone.
+- **Input** — Mouse, keyboard and controller go to the open program. Esc, F12 or B goes back to the phone. Works with classic Windows programs, WPF, Store apps and Chromium or Electron programs. Most PC games and programs that run as administrator can't be used this way.
+- **Hidden windows** — A program opened on the phone is hidden on your monitors, in the taskbar and in Alt+Tab. Its window can flash briefly as it opens. When the game ends, windows opened for the phone are closed, and windows you already had open go back to where they were.
+- **NVIDIA Reflex** — Choose Off, Low Latency or Low Latency + Boost in Settings → Performance, or live in F10 → Performance. Low Latency stays the default.
+- **Separate tile mapping queue** — An experimental option for NVIDIA cards, off by default. It maps ray tracing and geometry memory beside rendering. The in-game gain has not been measured.
+- **Forge** — New AFK tests for upload fences (V78), NVIDIA shader scheduling (V79) and tile mappings (V80), plus a one-run log of every GPU pass and of which shader constants hold still. These are measurements and experiments. Normal Play keeps its shaders.
 
-## 1.0.2 V79 · Private NVIDIA shader experiment
+# VOID 1.0.2 — App Maker, controls and AFK benchmarks (2026-12-21)
 
-- Advance read-only buffer loads over independent math and delay selected integer results until closer to use.
-- Compare each pass and the combined compiler against the same eight-worker control in Forge.
-- Keep separate translation and pipeline caches with scheduling evidence for cold and warm runs.
-- Retain V78 as a separate optional queue. Normal Play keeps the existing compiler settings.
-
-## 1.0.2 V78 · Private AFK experiment
-
-- Add matched combined and adaptive upload-fence tests, an eight-worker overhead check and separate GPU timing runs.
-- Keep texture mip data available until submission in V78. Retain the VISF and App Maker coexistence change.
-- Record per-phase upload, split, compute and wait evidence. Exclude inactive tests and timing probes from comparisons.
-
-## [1.0.2] - Private sensitivity controls
-
-- Add context-specific mouse sensitivity to F10 Controls, with automatic switching and support for every keyboard profile.
-- Disable bracket sensitivity shortcuts and default driving camera auto-recenter to On.
-
-## [1.0.2] — Private V77
-
-- Give V77 a dedicated pipeline cache per shader model. Stop V77 if its cache cannot open.
-- Add an AFK diagnostic that links six-target GPU timings to shader IDs, output formats, write masks, blending and depth state. Check for results in all three phases and exclude V77 from FPS rankings.
-
-## [1.0.2] — Private V76
-
-- Test eight middle PCSS blocker taps and their penumbra contributions in loops. Loop the repeated contact-shadow steps in both material paths without moving wave barriers.
-- Use a separate pipeline cache and check that V76 was loaded and bound. Normal Play and V75 keep their shader paths.
-
-## [1.0.2] — Private V75
-
-- Added an isolated shared cascade shader for both heap sizes. Verify the active shader path and compute binding during AFK tests.
-- Compare repeated V75 runs with T. Performance and image equivalence require Windows testing.
-
-## [1.0.2] — Private V72–V74 performance experiment
-
-- V72: bounded basic-block integer live-range shortening and rematerialization; separate translated-shader and PSO cache keys.
-- V73: traversal-oriented TLAS flags; original title BLAS preferences; shared size/build input policy.
-- V74: both experiments, on the same T control settings.
-- Default AFK queue T,V72,T,V73,T,V74,T; telemetry and provisional comparison in reports. No public release.
-
-## [1.0.2] — Private AFK queue and environment fix
-
-- Use the title’s verified SET_CLOCK_TIME / PAUSE_CLOCK handlers, rather than raw clock writes, and verify actual native pause status before and throughout capture.
-
-- Fix premature weather freeze and overstrict weather-index verification; retain noon/frozen/dry checks and explicit lock telemetry.
-- Wait for native movement evidence before measuring running phase, and verify input mode transitions.
-- Live AFK test/phase/elapsed-time output, Open Benchmarks, repeated variants and append-to-end plus button, drag reordering.
-- Retain V64N early native detile experiment as opt-in only; unverified performance. No public release or push.
+- **App Maker and VISF** — VOID now waits for managed title plugins to initialize before installing its phone text hook. This addresses a conflict that could prevent VISF from adding pause-menu entries. If VOID encounters an unfamiliar hook, it leaves it in place and skips custom banner names for that session. In-game verification is pending.
+- **Mouse sensitivity** — Set separate values for on-foot movement, driving, aircraft and puzzles in F10 → Controls. VOID switches settings with the active context. Driving camera recentering defaults to on, and the bracket keys no longer change sensitivity.
+- **AFK queue** — Add the same test more than once, append runs with the plus button and drag them into order. Follow the current test and phase in the launcher, then choose **Open Benchmarks** to view the results. Runs request noon and clear weather for consistent comparisons.
+- **Forge comparisons** — The 13 experimental profiles each have an async-on and async-off option. The default queue runs A, B, B, A. When both sides have results, the report compares their median FPS under `async_pairs`. Results depend on hardware and workload.
 
 # VOID 1.0.1 — Standalone App Maker trainer, spawning and inventory (2026-12-20)
  
