@@ -1,4 +1,4 @@
-//! Optional SDK/compiler installation. No global Windows changes or driver installation.
+//! Shader model choice, and the optional SDK/compiler installation it can need. No global Windows changes or driver installation.
 use super::{err, Reply};
 use std::{fs, io::{Read,Write,Cursor}, path::Path, process::{Command,Stdio},time::Duration};
 use sha2::{Digest,Sha256};
@@ -56,6 +56,18 @@ mod tests{
    assert_eq!(dxc_directory(&paths).unwrap(),dir.to_ascii_lowercase());
   }
  }
+ #[test] fn reads_the_highest_model(){
+  assert_eq!(parse_probe("x\nVOID_SM OK 6.10 NVIDIA GeForce RTX 3080 Ti\r\n"),Some(("6.10".into(),"NVIDIA GeForce RTX 3080 Ti".into())));
+  assert_eq!(parse_probe("VOID_SM OK 6.4 Old card"),None);
+  assert_eq!(parse_probe("Error: none"),None);
+  assert!(rank("6.9")<rank("6.10")&&rank("6.6")<rank("6.7"));
+  assert!(valid("auto")&&valid("6.8")&&!valid("6.11")&&!valid(""));
+ }
+ #[test] fn tells_a_driver_without_6_10(){
+  assert!(needs_developer_driver("NVIDIA GeForce RTX 3080 Ti: SM 6.10 is not exposed (query Ok(()), returned 0x69). RTX hardware is listed for this feature; install a compatible NVIDIA driver (Microsoft links the developer driver), then retry."));
+  assert!(!needs_developer_driver("NVIDIA GeForce GTX 1080: SM 6.10 is not exposed (query Ok(()), returned 0x66). This GeForce GTX is not in the published supported hardware list."));
+  assert!(!needs_developer_driver("error sending request"));
+ }
  #[test] fn refuses_incomplete_or_wrong_architecture(){
   assert!(dxc_directory(&["bin/x64/dxc.exe".into()]).is_err());
   assert!(dxc_directory(&["bin/arm64/dxc.exe".into(),"bin/arm64/dxcompiler.dll".into(),"bin/arm64/dxil.dll".into()]).is_err());
@@ -75,21 +87,72 @@ fn valid_dxc(path:&Path)->Reply<()>{
  if !o.status.success()||!fs::read(&dst).is_ok_and(|v|v.starts_with(b"DXBC")){return Err(format!("DXC cannot compile SM 6.10: {}",String::from_utf8_lossy(&o.stderr)))}
  Ok(())
 }
-pub(super) fn prepare(root:&Path,app:&AppHandle)->Reply<String>{
+/// Microsoft's Agility SDK 1.621, the runtime shader model 6.10 needs. Staged and verified before it is published.
+fn ensure_sdk(root:&Path,app:&AppHandle)->Reply<()>{
  let sdk=super::updater::checked(root,"bin/D3D12-621")?;
- let tools=super::updater::checked(root,"tools/dxc-1.10.2611/bin/x64")?;
  let core=super::updater::checked(root,"bin/D3D12-621/D3D12Core.dll")?;
+ if core.is_file()&&signed_microsoft(&core).is_ok(){return Ok(())}
+ progress(app,"Downloading Microsoft Agility SDK 1.621.0…");
+ let stage=tempfile::tempdir_in(root).map_err(err)?;
+ let mut zip=zip::ZipArchive::new(Cursor::new(download(SDK)?)).map_err(err)?;
+ let staged=stage.path().join("D3D12Core.dll");extract(&mut zip,"build/native/bin/x64/D3D12Core.dll",&staged)?;
+ signed_microsoft(&staged)?;
+ fs::create_dir_all(&sdk).map_err(err)?;fs::copy(&staged,&core).map_err(err)?;Ok(())
+}
+/// The choices, lowest first. `auto` is the highest of them the selected card runs.
+pub(super) const MODELS:[&str;5]=["6.6","6.7","6.8","6.9","6.10"];
+pub(super) fn valid(v:&str)->bool{v=="auto"||MODELS.contains(&v)}
+fn rank(v:&str)->Option<usize>{MODELS.iter().position(|m|*m==v)}
+/// `VOID_SM OK 6.9 NVIDIA GeForce …` as the engine prints it: the model and the adapter.
+fn parse_probe(stdout:&str)->Option<(String,String)>{
+ let line=stdout.lines().find_map(|l|l.trim().strip_prefix("VOID_SM OK "))?;
+ let (model,name)=line.split_once(' ')?;rank(model)?;Some((model.to_owned(),name.trim().to_owned()))
+}
+/// NVIDIA has 6.10 in its developer driver only. The launcher offers the download when it reads this.
+const NEEDS_DRIVER:&str=" SM 6.10 needs NVIDIA developer driver 635.05.";
+/// Whether the 6.10 check failed on an RTX card whose driver does not have 6.10.
+fn needs_developer_driver(why:&str)->bool{why.contains("SM 6.10 is not exposed")&&why.contains("RTX hardware is listed")}
+/// The highest of 6.6 to 6.9 the selected card and driver run, with the runtime VOID ships.
+fn highest(root:&Path)->Reply<(String,String)>{
+ let bin=super::updater::checked(root,"bin")?;let exe=super::updater::checked(root,"bin/larp.exe")?;
+ let mut c=Command::new(exe);
+ quiet(&mut c).current_dir(&bin).arg("sm-probe").env("VOID_REQUIRE_SM610","0").env("LARP_SM_6_10","0").env_remove("LARP_AGILITY").env("LARP_SHADER_REPLACE",bin.join("shader-replace")).env("LARP_NO_MODS","1").env("LARP_LOG","info");
+ let out=c.output().map_err(err)?;let stdout=strip_ansi(&String::from_utf8_lossy(&out.stdout));
+ if out.status.success(){if let Some(found)=parse_probe(&stdout){return Ok(found)}}
+ let stderr=strip_ansi(&String::from_utf8_lossy(&out.stderr));
+ Err(stderr.lines().chain(stdout.lines()).find(|l|l.starts_with("Error:")||l.contains("VOID_SM610 ERROR")).unwrap_or("The shader model check did not answer.").to_owned())
+}
+/// The model to start the game with for the setting `want`, and what to tell the user.
+/// `auto` never stops a launch: without a driver for 6.10 it takes the next one down, and 6.6 at the least.
+pub(super) fn resolve(root:&Path,app:&AppHandle,want:&str)->Reply<(String,String)>{
+ match want{
+  "6.6"=>Ok(("6.6".into(),"SM 6.6 selected".into())),
+  "6.10"=>prepare(root,app).map(|info|("6.10".into(),info)),
+  "auto"=>{
+   progress(app,"Checking the highest shader model this card runs…");
+   // 6.10 only when the driver passes the check that choosing 6.10 makes.
+   let why=match ensure_sdk(root,app).and_then(|()|probe(root)){Ok(name)=>return Ok(("6.10".into(),format!("Automatic: SM 6.10 on {name}"))),Err(why)=>why};
+   let _=app.emit("void-log",format!("[VOID] SM 6.10 check: {why}"));
+   let driver=if needs_developer_driver(&why){NEEDS_DRIVER}else{""};
+   Ok(match highest(root){
+    Ok((model,name))=>{let info=format!("Automatic: SM {model}, the highest {name} runs with this driver.{driver}");(model,info)}
+    Err(why)=>("6.6".into(),format!("Automatic: SM 6.6 ({why}).{driver}"))
+   })
+  }
+  want if valid(want)=>{
+   let (top,name)=highest(root)?;
+   if rank(&top)<rank(want){return Err(format!("{name} runs up to SM {top} with this driver, not SM {want}. Choose Automatic."))}
+   Ok((want.into(),format!("SM {want} on {name}")))
+  }
+  _=>Err("Invalid shader model".into())
+ }
+}
+pub(super) fn prepare(root:&Path,app:&AppHandle)->Reply<String>{
+ let tools=super::updater::checked(root,"tools/dxc-1.10.2611/bin/x64")?;
  let dxc=super::updater::checked(root,"tools/dxc-1.10.2611/bin/x64/dxc.exe")?;
  for name in ["dxcompiler.dll","dxil.dll"]{super::updater::checked(root,&format!("tools/dxc-1.10.2611/bin/x64/{name}"))?;}
  // Stage and validate all required files before publishing them. A failed run is retryable.
- if !core.is_file()||signed_microsoft(&core).is_err(){
-  progress(app,"Downloading Microsoft Agility SDK 1.621.0…");
-  let stage=tempfile::tempdir_in(root).map_err(err)?;
-  let mut zip=zip::ZipArchive::new(Cursor::new(download(SDK)?)).map_err(err)?;
-  let staged=stage.path().join("D3D12Core.dll");extract(&mut zip,"build/native/bin/x64/D3D12Core.dll",&staged)?;
-  signed_microsoft(&staged)?;
-  fs::create_dir_all(&sdk).map_err(err)?;fs::copy(&staged,&core).map_err(err)?;
- }
+ ensure_sdk(root,app)?;
  if !dxc.is_file()||!tools.join("dxcompiler.dll").is_file()||!tools.join("dxil.dll").is_file()||valid_dxc(&dxc).is_err(){
   progress(app,"Downloading Microsoft DXC 1.10.2611…");
   let bytes=download(DXC)?;if bytes.len()!=32522444||format!("{:x}",Sha256::digest(&bytes))!=DXC_SHA{return Err("DXC release size or SHA-256 mismatch".into())}

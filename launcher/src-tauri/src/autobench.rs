@@ -19,6 +19,8 @@ impl Drop for Guard {
     }
 }
 pub(super) struct Run {
+    /// The user's own Play settings, launched as Play launches them.
+    pub play: bool,
     pub shader79: u8,
     pub tile_queue: bool,
     pub tiles80: bool,
@@ -37,6 +39,7 @@ fn defaults() -> Reply<std::collections::BTreeMap<String, String>> {
 }
 fn paired(code: &str) -> Option<(&'static str, &'static str)> {
     match code {
+        "PLAY" => Some(("PLAY","play")),
         "V80C" | "V80" => Some(("T","8-off")),
         // As its runs before the paired queue: five workers, async off.
         "V77" => Some(("V77","5-off")),
@@ -852,6 +855,12 @@ pub(super) fn autobench_cancel() -> Reply<()> {
     CANCEL.store(true, Ordering::Release);
     Ok(())
 }
+/// The result of a PLAY run in one line: the median FPS of each phase.
+fn play_line(v:&Value)->String {
+    let fps=|phase:&str|v[phase]["median_fps"].as_f64().map_or("?".to_owned(),|n|format!("{n:.1}"));
+    format!("Play settings: {} FPS running, {} camera, {} standing, {} overall",fps("running"),fps("camera"),fps("stationary"),fps("combined"))
+}
+
 #[tauri::command]
 pub(super) async fn autobench_start(
     app: AppHandle,
@@ -868,16 +877,19 @@ pub(super) async fn autobench_start(
   if codes.is_empty()||codes.len()>52||codes.iter().any(|c|paired(c).is_none())||!(20..=300).contains(&seconds)||!(20..=300).contains(&camera_seconds)||!(20..=300).contains(&running_seconds){return Err("Invalid variant list or duration".into())}
   updater::no_running()?;if child_running(&state)?{return Err("Stop the game first".into())}
   // All legs use the known Forge J configuration; user Play preferences are not overwritten.
+  // PLAY alone keeps them: it measures what the Play button starts, on a copy of the save.
+  let play_config=config.clone();
   let mut config=config;config.profile="series-x".into();for(k,v)in [("VOID_SHADER_MODEL","6.10"),("LARP_RESOLUTION","2560x1440"),("LARP_UPSCALER","dlss"),("LARP_UPSCALER_SCALE","quality"),("LARP_DLSS_PRESET","L"),("LARP_FRAME_GENERATOR","off"),("LARP_FRAME_GENERATION","off"),("LARP_MFG_UNLOCKER","0"),("LARP_FRAME_RATE","unlimited"),("LARP_DISPLAY_MODE","borderless"),("LARP_SKIP_INTRO","1"),("VOID_PIPELINE_STARTUP","full"),("LARP_GPU_DETILE","0"),("LARP_HEAP_AHEAD","0"),("LARP_INPLACE","0"),("LARP_RAM_PRIORITY","0"),("LARP_RECOMP","0"),("LARP_PRELOAD_THREADS","auto"),("LARP_FG_BACKEND","streamline"),("LARP_SUBRENDER_WORKERS","5"),("LARP_REFLEX_SLEEP","0")]{config.values.insert(k.into(),v.into());}for v in config.optional.values_mut(){*v=false;}
   let saves=state.data.join("7952987A").join("saves");if !saves.is_dir()||fs::read_dir(&saves).map_err(err)?.next().is_none(){return Err("Existing local saves are required for AutoBench".into())}
   let snapshot_bytes=tree_bytes(&state.data)?;const HEADROOM:u64=4*1024*1024*1024;check_space(&state.root,snapshot_bytes.saturating_mul(2).saturating_add(HEADROOM))?;
   let id=SystemTime::now().duration_since(UNIX_EPOCH).map_err(err)?.as_millis();let out=state.root.join("forge").join("autobench").join(format!("{id}-{}",std::process::id()));fs::create_dir_all(&out).map_err(err)?;
   let temp=tempfile::Builder::new().prefix("void-autobench-").tempdir_in(&state.root).map_err(err)?;let snapshot=temp.path().join("snapshot");copy_tree(&state.data,&snapshot)?;
   let path=out.join("report.json");let mut results=Vec::new();
-  let mut summary=json!({"schema":2,"environment_target":{"time":"12:00:00","weather":"CLEAR","persistence":true},"workload":"isolated auto-continue; run-circle, camera-circle, stationary","running_seconds":running_seconds,"suite":if codes.iter().any(|k|k.starts_with("V79")) {"shader-schedule-79"} else {"paired-async"},"settings":config,"requested":codes,"stationary_seconds":seconds,"camera_seconds":camera_seconds,"runs":[],"complete":false});report(&path,&summary)?;
+  let mut summary=json!({"schema":2,"environment_target":{"time":"12:00:00","weather":"CLEAR","persistence":true},"workload":"isolated auto-continue; run-circle, camera-circle, stationary","running_seconds":running_seconds,"suite":if codes.iter().any(|k|k.starts_with("V79")) {"shader-schedule-79"} else {"paired-async"},"settings":config,"play_settings":play_config,"requested":codes,"stationary_seconds":seconds,"camera_seconds":camera_seconds,"runs":[],"complete":false});report(&path,&summary)?;
   for(i,code)in codes.iter().enumerate(){if CANCEL.load(Ordering::Acquire){break}check_space(&state.root,snapshot_bytes.saturating_add(HEADROOM))?;let label=format!("Test {}/{}: {code}",i+1,codes.len());live(&app,&label,"Copying isolated save and launching engine",true);let leg=temp.path().join(format!("run-{i}"));let log=out.join(format!("{:02}-{code}.log",i+1));fs::create_dir_all(&leg).map_err(err)?;let (source,async_mode)=paired(code).ok_or("Unknown paired profile")?;
    let canonical=source.to_owned();
-   let selected=profiles.get(source).ok_or_else(||format!("Missing Forge profile {source}"))?.clone();
+   let play=code=="PLAY";
+   let selected=if play {None} else {Some(profiles.get(source).ok_or_else(||format!("Missing Forge profile {source}"))?.clone())};
    let fence_mode = match code.as_str() {
        "V78" | "V78Q" => "adaptive",
        "V78B" => "forced",
@@ -887,11 +899,13 @@ pub(super) async fn autobench_start(
    let gpu_timing = matches!(code.as_str(),"V78P"|"V78Q");
    let shader79=match code.as_str() {"V79L"=>1,"V79R"=>2,"V79"=>3,"V79C"=>4,_=>0};
    let tiles80=matches!(code.as_str(),"V80"|"V80C");
-   let run=Run{tile_queue:code.as_str()=="V80",tiles80,shader79,fence_mode,gpu_timing,async_mode,data:leg.join("data"),control:leg.join("input.txt"),log:log.clone(),launch_ini:leg.join("launch.ini"),controls_ini:leg.join("controls.ini")};copy_tree(&snapshot,&run.data)?;control(&run.control,"idle")?;if state.root.join("controls.ini").is_file(){fs::copy(state.root.join("controls.ini"),&run.controls_ini).map_err(err)?;}
+   let run=Run{play,tile_queue:code.as_str()=="V80",tiles80,shader79,fence_mode,gpu_timing,async_mode,data:leg.join("data"),control:leg.join("input.txt"),log:log.clone(),launch_ini:leg.join("launch.ini"),controls_ini:leg.join("controls.ini")};copy_tree(&snapshot,&run.data)?;control(&run.control,"idle")?;if state.root.join("controls.ini").is_file(){fs::copy(state.root.join("controls.ini"),&run.controls_ini).map_err(err)?;}
    let diagnostic=gpu_timing || matches!(canonical.as_str(),"V77"|"AI"|"AJ"|"AW"|"V6P"|"TP"|"V6SP"|"V61P"|"V61AP"|"V62P"|"V62AP"|"V62HP"|"V63D"|"V63AD"|"V65LP"|"V66P"|"V67P"|"V68P"|"V69P");
-   let outcome=launch_inner(app.clone(),&state,config.clone(),Some(true),Some(selected),Some("stock".into()),Some(false),Some(&run)).and_then(|_|capture(&app,&state,&run,seconds,camera_seconds,running_seconds,diagnostic,false,async_mode=="5-on",false,&canonical,&label));
+   let mode=if play {play_experimental.then(||"play70".to_owned())} else {selected};
+   let outcome=launch_inner(app.clone(),&state,if play {play_config.clone()} else {config.clone()},Some(!play),mode,Some("stock".into()),Some(false),Some(&run)).and_then(|_|capture(&app,&state,&run,seconds,camera_seconds,running_seconds,diagnostic,false,async_mode=="5-on",false,&canonical,&label));
    // Do not delete the private save copy until the process has actually exited.
    if let Err(e)=stop_child(&state){let retained=temp.keep();return Err(format!("Failed to stop benchmark engine: {e}. Isolated data retained at {}",retained.display()))}
+   if let Ok(v)=&outcome && play {live(&app,&label,&play_line(v),true);}
    match &outcome {Ok(_)=>live(&app,&label,"Completed",true),Err(e)=>live(&app,&label,&format!("Failed: {e}"),true)};
    let fatal_setup=outcome.as_ref().err().is_some_and(|e|e.contains("AutoBench movement")||e.contains("AutoBench input mode")||e.contains("hook not detected")||e.contains("Startup timeout")||e.contains("runtime dependencies")||e.contains("Runtime dependencies")||e.contains("disk space exhausted"));
    let result=match outcome{Ok(v)=>json!({"rank_exclusion":if v["v78"]["active"]==false { Some("V78 inactive in one or more phases") } else { None },"variant":code,"async_requested":async_mode,"canonical":canonical,"log":log,"status":"completed","diagnostic_only":diagnostic || v["v78"]["active"]==false,"measurement":v}),Err(e)=>json!({"variant":code,"async_requested":async_mode,"canonical":canonical,"log":log,"status":"failed","diagnostic_only":diagnostic,"error":e})};results.push(result);summary["runs"]=json!(results);fs::remove_dir_all(&leg).map_err(err)?;report(&path,&summary)?;if fatal_setup{notify(&app,"AutoBench stopped: startup, disk space or native input requires validation");break;}

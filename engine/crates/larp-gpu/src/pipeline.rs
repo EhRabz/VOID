@@ -1195,6 +1195,16 @@ pub fn void_warm_pipelines() -> Result<(), String> { make::void_warm_catalog() }
 
 pub fn void_capture_physical_adapters() { crate::host::void_capture_physical_adapters(); }
 
+/// The adapter's name and the highest shader model (minor version) it runs that the installed
+/// replacement shaders were compiled for.
+pub fn void_model_probe() -> Result<(String, u8), String> {
+    crate::shader_replace::open()?;
+    let (name, highest) = crate::host::void_probe_model()?;
+    if highest < 6 { return Err(format!("{name}: shader model 6.6 is required, 6.{highest} found. Update the GPU driver.")); }
+    let usable = (7..=highest).rev().find(|&m| crate::shader_replace::newer_count(m) > 0).unwrap_or(6);
+    Ok((name, usable))
+}
+
 pub fn void_sm610_probe() -> Result<String, String> {
     crate::shader_replace::open()?;
     let name=crate::host::void_probe_sm610()?;

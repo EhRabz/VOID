@@ -18,7 +18,8 @@ class Passes81(unittest.TestCase):
         self.assertEqual(zones.count('GRAPHICS && mrt77()'),2)
     def test_launcher(self):
         ui=read(root/'launcher/src/main.ts')
-        self.assertIn('data-action="v81-gpu"',ui)
+        self.assertIn("['v81-gpu',",ui)
+        self.assertIn('data-action="${action}"',ui)
         self.assertIn("autoCodes='V77'",ui)
         self.assertIn('"V77" => Some(("V77","5-off"))',read(root/'launcher/src-tauri/src/autobench.rs'))
         self.assertIn('line.contains("VOID81_TOTAL ")',read(root/'launcher/src-tauri/src/autobench.rs'))

@@ -70,6 +70,13 @@ def configure(source,work,env):
     if modern: env['DXC_6_10']=str(modern)
     else: env.pop('DXC_6_10',None)
     env['VOID_SM610_AVAILABLE']='1' if modern else '0'
+    # 6.7 to 6.9: the compiler of the other shaders where it knows the model, else any that does.
+    between={}
+    for minor in (7,8,9):
+        tool=next((p for p in [base,modern,*tools] if p and supports(p,f'cs_6_{minor}')),None)
+        between[minor]=str(tool)
+        if tool: env[f'DXC_6_{minor}']=str(tool)
+        else: env.pop(f'DXC_6_{minor}',None)
     h=hashlib.sha256()
     for p in sorted((source/'shaders').rglob('*')):
         if p.is_file() and p.suffix.lower() in ('.h','.hlsli'):
@@ -87,8 +94,9 @@ def configure(source,work,env):
     env['VOID_DXC_STATS']=str(stats)
     print('DXC 6.6:',base,flush=True)
     print('DXC 6.10:',modern or 'unavailable; retaining supported 6.6 fallback',flush=True)
+    print('DXC 6.7-6.9:',', '.join(f'6.{m} '+('unavailable' if t=='None' else 'ok') for m,t in between.items()),flush=True)
     print('Replacement shader workers:',env.get('LARP_DXC_JOBS','upstream automatic (max 4)'),flush=True)
-    build_key=hashlib.sha256(json.dumps([ids,str(base),str(modern),h.hexdigest()],sort_keys=True).encode())
+    build_key=hashlib.sha256(json.dumps([ids,str(base),str(modern),between,h.hexdigest()],sort_keys=True).encode())
     for p in sorted((source/'shaders'/'replace').rglob('*')):
         if p.is_file() and p.suffix.lower() in ('.hlsl','.views','.interface'):
             build_key.update(str(p.relative_to(source)).replace('\\','/').encode()+b'\0'+bytes.fromhex(digest(p)))

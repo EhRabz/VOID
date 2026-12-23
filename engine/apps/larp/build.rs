@@ -145,9 +145,14 @@ fn compile(
     std::fs::rename(&part, to).map_err(|e| format!("{}: {e}", to.display()))
 }
 
-fn dxc_6_10(_base: &Path) -> Option<PathBuf> {
-    if std::env::var("VOID_SM610_AVAILABLE").as_deref() != Ok("1") { return None; }
-    std::env::var_os("DXC_6_10").map(PathBuf::from)
+/// The shader models a replacement with a part of its own for a newer model is also compiled
+/// at (minor versions; `6_<minor>` in the output folder). The layer uses the one the GPU runs.
+const NEWER_MODELS: [u8; 4] = [7, 8, 9, 10];
+
+/// The compiler for shader model 6.`minor` that `setup/shader_build.py` tried and named.
+fn dxc_newer(minor: u8) -> Option<PathBuf> {
+    if minor == 10 && std::env::var("VOID_SM610_AVAILABLE").as_deref() != Ok("1") { return None; }
+    std::env::var_os(format!("DXC_6_{minor}")).filter(|d| !d.is_empty()).map(PathBuf::from)
 }
 
 fn parallel_jobs() -> usize {
@@ -167,7 +172,9 @@ fn replacements() {
     println!("cargo:rerun-if-changed={}", shaders.display());
     println!("cargo:rerun-if-changed={}", out.display());
     println!("cargo:rerun-if-env-changed=DXC");
-    println!("cargo:rerun-if-env-changed=DXC_6_10");
+    for minor in NEWER_MODELS {
+        println!("cargo:rerun-if-env-changed=DXC_6_{minor}");
+    }
     println!("cargo:rerun-if-env-changed=LARP_DXC_JOBS");
     for key in ["VOID_SHADER_INPUTS","VOID_DXC_IDENTITIES","VOID_DXC_WRAPPER","VOID_SM610_AVAILABLE","VOID_DXC_CACHE"] {
         println!("cargo:rerun-if-env-changed={key}");
@@ -180,8 +187,7 @@ fn replacements() {
     std::fs::create_dir_all(&out).unwrap_or_else(|e| panic!("{}: {e}", out.display()));
     
     let mut failed: Vec<String> = Vec::new();
-    let mut jobs: Vec<(&Path, PathBuf, String, Option<u32>, &'static str, &'static [&'static str], bool, bool)> = Vec::new();
-    let mut need_6_10 = false;
+    let mut jobs: Vec<(&Path, PathBuf, String, Option<u32>, &'static str, &'static [&'static str], u8, bool)> = Vec::new();
     for path in &files {
         let (Some(name), Some(kind)) =
             (path.file_stem().and_then(|s| s.to_str()), path.extension().and_then(|e| e.to_str()))
@@ -209,7 +215,7 @@ fn replacements() {
         let extra = replace_build_flags::extra_flags(&source);
         let uses_layout = source.lines().any(|line| line.trim() == "#include \"view_heap_layout.hlsli\"");
         let needs_nvidia_od = name == "191ecaed66eea3b1.compute";
-        let uses_6_10 = source.contains("CommittedTriangleObjectPositions");
+        let by_model = source.contains("CommittedTriangleObjectPositions");
         let ieee_strict = !source.contains("min16");
         let variants: Vec<(PathBuf, Option<u32>, &str)> = [
             (out.clone(), uses_layout.then_some(1_000_000), "-O3"),
@@ -225,34 +231,36 @@ fn replacements() {
             std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display()));
             let to = dir.join(format!("{name}.dxil"));
             
-            jobs.push((path.as_path(), to, profile.to_owned(), heap_size, opt_flag, extra, false, ieee_strict));
+            jobs.push((path.as_path(), to, profile.to_owned(), heap_size, opt_flag, extra, 6, ieee_strict));
         }
-        if uses_6_10 {
-            let profile_6_10 = profile.replace("_6_6", "_6_10");
-            let variants_6_10: Vec<(PathBuf, Option<u32>)> = [
-                (out.join("6_10"), uses_layout.then_some(1_000_000)),
-            ]
-            .into_iter()
-            .chain(uses_layout.then(|| (out.join("6_10").join("heap-2097152"), Some(2_097_152))))
-            .collect();
-            for (dir, heap_size) in variants_6_10 {
-                let to = dir.join(format!("{name}.dxil"));
-                
-                need_6_10 = true;
-                jobs.push((path.as_path(), to, profile_6_10.clone(), heap_size, "-O3", extra, true, ieee_strict));
+        if by_model {
+            for minor in NEWER_MODELS {
+                let profile = profile.replace("_6_6", &format!("_6_{minor}"));
+                let dir = out.join(format!("6_{minor}"));
+                let variants = [(dir.clone(), uses_layout.then_some(1_000_000))]
+                    .into_iter()
+                    .chain(uses_layout.then(|| (dir.join("heap-2097152"), Some(2_097_152))));
+                for (dir, heap_size) in variants {
+                    let to = dir.join(format!("{name}.dxil"));
+                    jobs.push((path.as_path(), to, profile.clone(), heap_size, "-O3", extra, minor, ieee_strict));
+                }
             }
         }
     }
     if !jobs.is_empty() {
         let compiler = dxc();
-        let compiler_6_10 = if need_6_10 { dxc_6_10(&compiler) } else { None };
-        if need_6_10 && compiler_6_10.is_none() {
-            println!("cargo:warning=SM 6.10 unavailable: using upstream SM 6.6 fallback; set DXC_6_10 to a compatible compiler.");
+        let newer = NEWER_MODELS.map(|minor| (minor, dxc_newer(minor)));
+        for (minor, _) in newer.iter().filter(|(minor, tool)| tool.is_none() && jobs.iter().any(|job| job.6 == *minor)) {
+            println!("cargo:warning=SM 6.{minor} unavailable: its shaders are left out and SM 6.6's used; set DXC_6_{minor} to a compatible compiler.");
         }
+        let tool_for = |minor: u8| -> Option<&Path> {
+            if minor == 6 { return Some(compiler.as_path()); }
+            newer.iter().find(|(m, _)| *m == minor).and_then(|(_, tool)| tool.as_deref())
+        };
         let mut active_jobs = Vec::with_capacity(jobs.len());
         for job in jobs {
-            if job.6 {
-                if compiler_6_10.is_some() {
+            if job.6 != 6 {
+                if tool_for(job.6).is_some() {
                     if let Some(parent) = job.1.parent() {
                         std::fs::create_dir_all(parent).unwrap_or_else(|e| panic!("{}: {e}", parent.display()));
                     }
@@ -271,8 +279,8 @@ fn replacements() {
         let (serial_jobs, parallel_jobs_list): (Vec<_>, Vec<_>) = active_jobs
             .into_iter()
             .partition(|(from, _, _, _, _, _, _, _)| std::fs::metadata(from).is_ok_and(|m| m.len() > HEAVY_SHADER_BYTES));
-        for (from, to, profile, heap_size, opt_flag, extra, is_6_10, ieee_strict) in serial_jobs {
-            let tool = if is_6_10 { compiler_6_10.as_deref().unwrap() } else { &compiler };
+        for (from, to, profile, heap_size, opt_flag, extra, minor, ieee_strict) in serial_jobs {
+            let tool = tool_for(minor).expect("jobs without a compiler are left out");
             if let Err(e) = compile(tool, from, &to, &profile, heap_size, opt_flag, extra, ieee_strict) {
                 failed.push(e);
             }
@@ -286,12 +294,12 @@ fn replacements() {
                     scope.spawn(|| {
                         loop {
                             let index = next.fetch_add(1, Ordering::Relaxed);
-                            let Some(&(from, ref to, ref profile, heap_size, opt_flag, extra, is_6_10, ieee_strict)) =
+                            let Some(&(from, ref to, ref profile, heap_size, opt_flag, extra, minor, ieee_strict)) =
                                 parallel_jobs_list.get(index)
                             else {
                                 break;
                             };
-                            let tool = if is_6_10 { compiler_6_10.as_deref().unwrap() } else { &compiler };
+                            let tool = tool_for(minor).expect("jobs without a compiler are left out");
                             if let Err(e) = compile(tool, from, to, profile, heap_size, opt_flag, extra, ieee_strict) {
                                 compile_failed.lock().unwrap().push((index, e));
                             }

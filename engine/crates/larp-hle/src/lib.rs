@@ -127,4 +127,4 @@ pub use larp_gpu::pipeline::{void_warm_init, void_warm_shader, void_warm_pipelin
 
 pub use larp_gpu::pipeline::void_capture_physical_adapters;
 
-pub use larp_gpu::pipeline::void_sm610_probe;
+pub use larp_gpu::pipeline::{void_model_probe, void_sm610_probe};

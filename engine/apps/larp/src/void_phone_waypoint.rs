@@ -124,23 +124,23 @@ mod tests{
     impl Mock{
         fn put(&mut self,a:usize,raw:&[u8]){for(i,v)in raw.iter().enumerate(){self.0.insert(a+i,*v);}}
         fn coords(&mut self,a:usize,p:[f32;3]){for(i,v)in [p[0],p[1],p[2],0.].into_iter().enumerate(){self.put(a+i*4,&v.to_le_bytes());}}
-        fn ptr(&mut self,a:usize,p:usize){self.put(a,&(p as u64).to_le_bytes());}
-        fn u32(&mut self,a:usize,v:u32){self.put(a,&v.to_le_bytes());}
+        fn put_ptr(&mut self,a:usize,p:usize){self.put(a,&(p as u64).to_le_bytes());}
+        fn put_u32(&mut self,a:usize,v:u32){self.put(a,&v.to_le_bytes());}
     }
     impl Memory for Mock{
         fn bytes<const N:usize>(&self,a:usize)->Option<[u8;N]>{let mut bytes=[0;N];for(i,v)in bytes.iter_mut().enumerate(){*v=*self.0.get(&(a+i))?;}Some(bytes)}
     }
     #[test] fn active_blip_works_without_legacy_flag(){
         let mut m=Mock::default();let blip=0x20000000;
-        m.ptr(BASE+0x9dd7d80,blip);m.put(blip+0xc1,&[4]);m.coords(blip+0x20,PIN);
+        m.put_ptr(BASE+0x9dd7d80,blip);m.put(blip+0xc1,&[4]);m.coords(blip+0x20,PIN);
         assert_eq!(resolve(&m,BASE,[0.;3]),Some(hit(PIN,"active waypoint blip")));
         m.put(blip+0xc1,&[3]);assert_eq!(resolve(&m,BASE,[0.;3]),None);
     }
     #[test] fn pause_map_add_marker_without_waypoint(){
         let mut m=Mock::default();let mgr=0x30000000;let group=0x31000000;let bucket=group+0x10;
-        m.ptr(BASE+0x074fc268,mgr);m.u32(mgr+0x98,1);m.ptr(mgr+0xa0,group);
+        m.put_ptr(BASE+0x074fc268,mgr);m.put_u32(mgr+0x98,1);m.put_ptr(mgr+0xa0,group);
         let mut ctrl=[0x80;16];ctrl[0]=0;m.put(group,&ctrl);
-        m.u32(bucket+0x790,1);m.coords(bucket+0x10,PIN);m.u32(bucket+0x20,12);
+        m.put_u32(bucket+0x790,1);m.coords(bucket+0x10,PIN);m.put_u32(bucket+0x20,12);
         assert_eq!(resolve(&m,BASE,[0.;3]),Some(hit(PIN,"pause map POI")));
         m.put(BASE+0x9dd7d4d,&[1]);m.coords(BASE+0x9dd7d60,[500.,600.,7.]);
         assert_eq!(resolve(&m,BASE,[0.;3]),Some(hit([500.,600.,7.],"primary map waypoint")));
@@ -152,11 +152,11 @@ mod tests{
     }
     #[test] fn routed_blip_prefers_unattached(){
         let mut m=Mock::default();let pool=0x40000000;let data=0x41000000;let flags=0x42000000;
-        m.ptr(BASE+0x9e576c8,pool);m.ptr(pool,data);m.u32(pool+8,0x200);m.u32(pool+12,2);
-        m.ptr(pool+0x28,flags);m.u32(pool+0x30,1);m.u32(flags,1);m.u32(flags+4,1);
+        m.put_ptr(BASE+0x9e576c8,pool);m.put_ptr(pool,data);m.put_u32(pool+8,0x200);m.put_u32(pool+12,2);
+        m.put_ptr(pool+0x28,flags);m.put_u32(pool+0x30,1);m.put_u32(flags,1);m.put_u32(flags+4,1);
         for (i,p) in [[10.,20.,0.],PIN].into_iter().enumerate(){
             let addr=data+i*0x200;m.put(addr+0xc1,&[4]);m.put(addr+0xb0,&0x400u16.to_le_bytes());
-            m.coords(addr+0x20,p);m.ptr(addr+0x110,if i==0{0x50000000}else{0});
+            m.coords(addr+0x20,p);m.put_ptr(addr+0x110,if i==0{0x50000000}else{0});
         }
         assert_eq!(resolve(&m,BASE,[0.;3]),Some(hit(PIN,"routed blip pool")));
     }

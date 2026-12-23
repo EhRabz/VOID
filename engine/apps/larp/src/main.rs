@@ -144,6 +144,8 @@ enum Command {
     Config,
     /// Check selected hardware and SM 6.10 replacement shaders without opening a game.
     Sm610Probe,
+    /// Print the highest shader model the selected GPU, driver and shader files run.
+    SmProbe,
     /// Warm runtime cache without executing the title.
     WarmCache { exe: PathBuf, #[arg(long, value_enum)] console: Option<Console> },
     /// Bundle the latest logs and settings into a `.zip` with the Windows
@@ -273,6 +275,11 @@ fn main() -> Result<()> {
         Command::Sm610Probe => {
             let info=larp_hle::void_sm610_probe().map_err(anyhow::Error::msg)?;
             println!("VOID_SM610 OK {info}");
+            Ok(())
+        }
+        Command::SmProbe => {
+            let (name, minor) = larp_hle::void_model_probe().map_err(anyhow::Error::msg)?;
+            println!("VOID_SM OK 6.{minor} {name}");
             Ok(())
         }
         Command::Config => show_config(),

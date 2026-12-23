@@ -2313,20 +2313,21 @@ fn create() -> windows::core::Result<Host> {
             tracing::info!(min = o1.WaveLaneCountMin, max = o1.WaveLaneCountMax, "host device: wave lanes");
             larp_shader::emit::set_host_max_wave(o1.WaveLaneCountMax);
         }
-        // Shader model 6.10 (0x6A): ray queries give a triangle hit's corners, which the
-        // replacements compiled at that model read in place of the layer's copies. A runtime or
-        // driver without it refuses or answers lower. `LARP_SM_6_10=0` keeps the copies.
-        let mut model = D3D12_FEATURE_DATA_SHADER_MODEL { HighestShaderModel: D3D_SHADER_MODEL(0x6A) };
-        let corners = device
-            .CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, (&raw mut model).cast(), size_of_val(&model) as u32)
-            .is_ok()
-            && model.HighestShaderModel.0 >= 0x6A
-            && !std::env::var("LARP_SM_6_10").is_ok_and(|v| v.trim() == "0");
-        if std::env::var("VOID_REQUIRE_SM610").as_deref() == Ok("1") && !corners {
+        // The shader model in use: the highest this runtime and driver run, or lower where
+        // `VOID_SHADER_MODEL` names one. At 6.10 ray queries give a triangle hit's corners,
+        // which the replacements compiled at that model read in place of the layer's copies.
+        // `LARP_SM_6_10=0` keeps the copies.
+        let highest = highest_shader_model(&device);
+        let model = shader_model_in_use(
+            highest,
+            std::env::var("VOID_SHADER_MODEL").ok().as_deref(),
+            std::env::var("LARP_SM_6_10").is_ok_and(|v| v.trim() == "0"),
+        );
+        if std::env::var("VOID_REQUIRE_SM610").as_deref() == Ok("1") && model < 10 {
             eprintln!("VOID_SM610 ERROR Selected adapter/runtime does not expose Shader Model 6.10. Update the GPU driver or use SM 6.6.");
             std::process::exit(3);
         }
-        crate::shader_replace::set_triangle_positions(corners);
+        crate::shader_replace::set_model(model, highest);
         // Native 16-bit shader ops (SM 6.2 `half` ALU for exact f16 add/sub/mul).
         let mut o4 = D3D12_FEATURE_DATA_D3D12_OPTIONS4::default();
         let native16 = device
@@ -18683,6 +18684,66 @@ pub(crate) fn void_capture_physical_adapters() {
         }
         adapters
     });
+}
+
+/// The minor version of the highest shader model 6.x the runtime and driver run together. A
+/// runtime that does not know the model asked about refuses the question, so lower ones follow.
+fn highest_shader_model(device: &ID3D12Device) -> u8 {
+    for minor in (0..=10u8).rev() {
+        let mut model = D3D12_FEATURE_DATA_SHADER_MODEL { HighestShaderModel: D3D_SHADER_MODEL(0x60 | i32::from(minor)) };
+        // SAFETY: the query writes its own structure of the given size.
+        let asked = unsafe {
+            device.CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, (&raw mut model).cast(), size_of_val(&model) as u32)
+        };
+        if asked.is_ok() {
+            let answer = model.HighestShaderModel.0;
+            return if answer >> 4 == 6 { (answer & 0xF) as u8 } else { 0 };
+        }
+    }
+    0
+}
+
+/// The minor version used: `highest`, or the one `wanted` names (`6.6` to `6.10`) if that is
+/// lower. Anything else in `wanted` (`auto`, nothing) asks for the highest.
+fn shader_model_in_use(highest: u8, wanted: Option<&str>, keep_copies: bool) -> u8 {
+    let wanted = wanted
+        .and_then(|v| v.trim().strip_prefix("6."))
+        .and_then(|minor| minor.parse::<u8>().ok())
+        .filter(|minor| (6..=10).contains(minor))
+        .unwrap_or(10);
+    highest.min(wanted).min(if keep_copies { 9 } else { 10 })
+}
+
+#[cfg(test)]
+mod shader_model_tests {
+    use super::shader_model_in_use as used;
+
+    #[test]
+    fn the_highest_unless_a_lower_one_is_named() {
+        assert_eq!(used(10, Some("auto"), false), 10);
+        assert_eq!(used(9, None, false), 9);
+        assert_eq!(used(10, Some("6.7"), false), 7);
+        assert_eq!(used(8, Some("6.10"), false), 8, "never above the device");
+        assert_eq!(used(10, Some("6.10"), true), 9, "LARP_SM_6_10=0");
+        assert_eq!(used(10, Some("7.0"), false), 10);
+        assert_eq!(used(10, Some("6.1"), false), 10, "older than the baseline: not a choice");
+    }
+}
+
+/// The adapter's name and the highest shader model it runs: same adapter selection as the
+/// game, but no game or window.
+pub(crate) fn void_probe_model() -> Result<(String, u8), String> {
+    let (device, _) = unsafe { create_host_device() }.map_err(|e| format!("D3D12 device initialization failed: {e}. Check Windows and GPU driver."))?;
+    // SAFETY: read-only DXGI queries.
+    let name = unsafe { CreateDXGIFactory2::<IDXGIFactory6>(DXGI_CREATE_FACTORY_FLAGS(0))
+        .and_then(|f| f.EnumAdapterByLuid::<IDXGIAdapter1>(device.GetAdapterLuid()))
+        .and_then(|a| a.GetDesc1()) }
+        .map(|d| {
+            let end = d.Description.iter().position(|&c| c == 0).unwrap_or(d.Description.len());
+            String::from_utf16_lossy(&d.Description[..end])
+        })
+        .unwrap_or_else(|_| "Selected D3D12 adapter".into());
+    Ok((name, highest_shader_model(&device)))
 }
 
 /// Same adapter selection as the game, but no game or window.

@@ -630,7 +630,7 @@ def verify_app_maker_source(source):
     for name, declaration in required.items():
         path = source / name
         if not path.is_file() or declaration not in path.read_text(encoding='utf-8'):
-            raise RuntimeError(f'Incomplete App Maker source: {path} (missing {declaration}). Extract the complete 1.0.3 ZIP into a new folder.')
+            raise RuntimeError(f'Incomplete App Maker source: {path} (missing {declaration}). Extract the complete 1.0.4 ZIP into a new folder.')
     print('App Maker source check OK: core export, runtime, tick and renderer.', flush=True)
 
 

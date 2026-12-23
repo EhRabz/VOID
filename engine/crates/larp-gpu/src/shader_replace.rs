@@ -164,46 +164,60 @@ struct File {
     wide: Option<Box<File>>,
     /// Sidecar `-Od` build for drivers whose compiler OOMs on the `-O3` binary.
     od: Option<Box<File>>,
-    /// Same program compiled at shader model 6.10 (`6_10` in the folder),
-    /// used where the host device runs that model ([`code`]).
-    at_6_10: Option<Box<File>>,
+    /// Same program compiled at shader models 6.7 to 6.10 (`6_7` to `6_10` in the
+    /// folder), one of which is used where the host device runs that model ([`code`]).
+    newer: [Option<Box<File>>; NEWER.len()],
 }
 
 /// The usable files of the folder, or why the folder was not read.
 static FOLDER: OnceLock<Result<HashMap<(ReplacementHash, &'static str), File>, String>> =
     OnceLock::new();
 
-/// The folder of the containers compiled at shader model 6.10.
-const AT_6_10: &str = "6_10";
+/// The folders of the containers compiled at shader models 6.7 to 6.10.
+const NEWER: [&str; 4] = ["6_7", "6_8", "6_9", "6_10"];
 
-/// Whether the host device runs shader model 6.10.
-static TRIANGLE_POSITIONS: OnceLock<bool> = OnceLock::new();
+/// The minor version of the shader model in use (6 for 6.6, 10 for 6.10).
+static MODEL: OnceLock<u8> = OnceLock::new();
 
 /// Whether a replacement in use reads the pool of positions ([`positions_read`]).
 static POSITIONS_READ: OnceLock<bool> = OnceLock::new();
 
 /// Said once by the host when its device is made. Before (and in `translate`) the folder's
 /// own containers are used.
-pub(crate) fn set_triangle_positions(supported: bool) {
-    let set = *TRIANGLE_POSITIONS.get_or_init(|| supported);
-    let at_6_10 = FOLDER
-        .get()
-        .and_then(|f| f.as_ref().ok())
-        .map_or(0, |f| f.values().filter(|f| f.at_6_10.is_some()).count());
+pub(crate) fn set_model(minor: u8, highest: u8) {
+    let minor = *MODEL.get_or_init(|| minor);
     tracing::info!(
-        supported = set,
-        replacements_at_6_10 = at_6_10,
-        "host device: shader model 6.10 (triangle corners from the structure)"
+        in_use = format_args!("6.{minor}"),
+        highest = format_args!("6.{highest}"),
+        replacements_at_model = newer_count(minor),
+        triangle_corners_from_structure = minor >= 10,
+        "host device: shader model"
     );
 }
 
-/// The container used for a usable file: its shader model 6.10 compile where the host device
-/// runs that model, else its own.
+/// The place in [`NEWER`] of shader model 6.`minor`; `None` for 6.6 and models not known here.
+fn newer_index(minor: u8) -> Option<usize> {
+    usize::from(minor).checked_sub(7).filter(|&i| i < NEWER.len())
+}
+
+/// How many usable files were also compiled at shader model 6.`minor`.
+pub(crate) fn newer_count(minor: u8) -> usize {
+    let Some(i) = newer_index(minor) else { return 0 };
+    FOLDER
+        .get()
+        .and_then(|f| f.as_ref().ok())
+        .map_or(0, |files| files.values().filter(|f| f.newer[i].is_some()).count())
+}
+
+/// The container used for a usable file: its compile at the shader model in use where there is
+/// one, else its own (6.6). Never one of a model between the two: a folder that changes a
+/// shader (Forge's) has it at 6.6 alone.
 fn code(file: &File) -> &File {
-    match &file.at_6_10 {
-        Some(at) if TRIANGLE_POSITIONS.get().copied().unwrap_or(false) => at,
-        _ => file,
-    }
+    at_model(file, MODEL.get().copied().unwrap_or(6))
+}
+
+fn at_model(file: &File, minor: u8) -> &File {
+    newer_index(minor).and_then(|i| file.newer[i].as_deref()).unwrap_or(file)
 }
 
 /// Whether a replacement in use reads the pool of the triangles' positions: while none does,
@@ -571,11 +585,17 @@ fn attach_variants(dir: &Path, files: &mut HashMap<(String, &'static str), File>
             .file_name()
             .expect("loaded from the folder")
             .to_owned();
-        file.at_6_10 = load_variant(&dir.join(AT_6_10).join(&fname), file, "sm 6.10", refused).map(Box::new);
+        for (i, model) in NEWER.into_iter().enumerate() {
+            let label = format!("sm {model}");
+            file.newer[i] = load_variant(&dir.join(model).join(&fname), file, &label, refused).map(Box::new);
+        }
         file.wide = load_variant(&dir.join("heap-2097152").join(&fname), file, "wide", refused).map(|mut wide| {
-            wide.at_6_10 =
-                load_variant(&dir.join(AT_6_10).join("heap-2097152").join(&fname), file, "sm 6.10 wide", refused)
-                    .map(Box::new);
+            for (i, model) in NEWER.into_iter().enumerate() {
+                let label = format!("sm {model} wide");
+                wide.newer[i] =
+                    load_variant(&dir.join(model).join("heap-2097152").join(&fname), file, &label, refused)
+                        .map(Box::new);
+            }
             Box::new(wide)
         });
         if let Some(mut od) = load_variant(&dir.join("nvidia-od").join(&fname), file, "-Od", refused) {
@@ -801,7 +821,7 @@ fn load(path: &Path) -> Result<((String, &'static str), File), String> {
         interface: None,
         wide: None,
         od: None,
-        at_6_10: None,
+        newer: Default::default(),
     };
     Ok(((hash, stage), file))
 }
@@ -1456,7 +1476,4 @@ mod env_tests {
     }
 }
 
-pub(crate) fn void_sm610_count() -> usize {
-    FOLDER.get().and_then(|f| f.as_ref().ok())
-        .map_or(0, |files| files.values().filter(|f| f.at_6_10.is_some()).count())
-}
+pub(crate) fn void_sm610_count() -> usize { newer_count(10) }

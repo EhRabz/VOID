@@ -4,12 +4,13 @@ async function load(file){
  file=path.resolve(file);
  if(modules.has(file))return modules.get(file);
  let src=fs.readFileSync(file,'utf8');
- if(file.endsWith('/app-maker.ts'))src+='\nexport {allOptions,rowControls,applyParameter,commitCommand,rowPicker,commands,isAvailable,rawOnly,builtins,modelList,namedModel,selectModel};';
+ if(path.basename(file)==='app-maker.ts')src+='\nexport {allOptions,rowControls,applyParameter,commitCommand,rowPicker,commands,isAvailable,rawOnly,builtins,modelList,namedModel,selectModel};';
  const m=new vm.SourceTextModule(stripTypeScriptTypes(src),{identifier:file});
  modules.set(file,m);
  await m.link(async(name,ref)=>{
    if(name.endsWith('.css'))return new vm.SyntheticModule([],()=>{});
    if(name==='@tauri-apps/api/core')return new vm.SyntheticModule(['invoke'],function(){this.setExport('invoke',()=>Promise.reject(Error('not in test')))});
+   if(name==='@tauri-apps/plugin-dialog')return new vm.SyntheticModule(['open'],function(){this.setExport('open',()=>Promise.reject(Error('not in test')))});
    return load(path.resolve(path.dirname(ref.identifier),name+'.ts'));
  });
  return m;
