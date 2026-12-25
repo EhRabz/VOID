@@ -14,6 +14,11 @@
 //! sound. A program that reads the keyboard or mouse by itself (most games)
 //! sees no input.
 //!
+//! An app may ask for its program sideways ([`Face::SIDEWAYS`]): it is then
+//! as wide as the phone is high, and the character holds the phone sideways
+//! meanwhile. Where the phone can't be held so, it is shown over the title's
+//! picture in a window.
+//!
 //! Leaving the app keeps the program running, unless App Maker says to close
 //! it; opening the app again shows it as it was.
 
@@ -27,8 +32,61 @@ use std::time::{Duration, Instant};
 /// Rows of the phone's picture left to its status bar and rounded corners.
 const TOP: u32 = 44;
 const BOTTOM: u32 = 24;
-const AREA_W: u32 = PHONE_W;
-const AREA_H: u32 = PHONE_H - TOP - BOTTOM;
+
+/// The picture a program goes into, and the part of it that is the program's:
+/// all of its width, `area` rows from `top` on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Face {
+    w: u32,
+    h: u32,
+    top: u32,
+    area: u32,
+}
+
+impl Default for Face {
+    fn default() -> Face {
+        Face::UPRIGHT
+    }
+}
+
+impl Face {
+    /// The phone's own.
+    const UPRIGHT: Face = Face {
+        w: PHONE_W,
+        h: PHONE_H,
+        top: TOP,
+        area: PHONE_H - TOP - BOTTOM,
+    };
+    /// The phone's turned by a quarter: the program has all of it, as it has a
+    /// frame around it and no round corners.
+    const SIDEWAYS: Face = Face {
+        w: PHONE_H,
+        h: PHONE_W,
+        top: 0,
+        area: PHONE_W,
+    };
+
+    const fn of(sideways: bool) -> Face {
+        if sideways { Face::SIDEWAYS } else { Face::UPRIGHT }
+    }
+
+    fn sideways(self) -> bool {
+        self == Face::SIDEWAYS
+    }
+
+    /// Where the pointer is when a program opens.
+    fn middle(self) -> (f32, f32) {
+        ((self.w / 2) as f32, (self.top + self.area / 3) as f32)
+    }
+
+    fn clamp(self, (x, y): (f32, f32)) -> (f32, f32) {
+        (
+            x.clamp(0.0, (self.w - 1) as f32),
+            y.clamp(self.top as f32, (self.top + self.area - 1) as f32),
+        )
+    }
+}
+
 const BACK: [u8; 4] = [8, 8, 8, 255];
 
 type Pixels = Vec<[u8; 4]>;
@@ -102,6 +160,7 @@ enum Cmd {
 /// What the input side keeps; the poll thread and the window's thread share it.
 struct Input {
     app: String,
+    face: Face,
     pointer: (f32, f32),
     /// Bits of [`Pad::held`]; what was held when the app opened counts only
     /// after it was let go.
@@ -120,6 +179,7 @@ static FRAME: AtomicU64 = AtomicU64::new(0);
 static TITLE_WINDOW: AtomicU64 = AtomicU64::new(0);
 static INPUT: Mutex<Input> = Mutex::new(Input {
     app: String::new(),
+    face: Face::UPRIGHT,
     pointer: (0.0, 0.0),
     held: 0,
     ignore: 0,
@@ -151,13 +211,15 @@ pub fn frame() -> u64 {
     FRAME.load(Ordering::Acquire)
 }
 
-/// The phone's picture for the screen, where the phone itself takes none.
+/// The picture for the screen: a sideways program's, or the phone's where the
+/// phone itself takes none.
 pub fn paint(width: u32, height: u32) -> Option<(u32, u32, Pixels)> {
-    let picture = overlay::native_phone_picture()?;
-    if width >= PHONE_W && height >= PHONE_H {
-        return Some((PHONE_W, PHONE_H, picture.to_vec()));
+    let (picture, sideways) = overlay::phone_picture_shown()?;
+    let of = Face::of(sideways);
+    if width >= of.w && height >= of.h {
+        return Some((of.w, of.h, picture.to_vec()));
     }
-    let (w, h) = (PHONE_W / 2, PHONE_H / 2);
+    let (w, h) = (of.w / 2, of.h / 2);
     if width < w || height < h {
         return None;
     }
@@ -168,8 +230,8 @@ pub fn paint(width: u32, height: u32) -> Option<(u32, u32, Pixels)> {
         (0, 0, w, h),
         (0, 0, w, h),
         &bytes_of(&picture),
-        PHONE_W as usize,
-        PHONE_H as usize,
+        of.w as usize,
+        of.h as usize,
         false,
         false,
     );
@@ -196,13 +258,6 @@ fn send(cmd: Cmd) {
     }
 }
 
-fn clamp_pointer((x, y): (f32, f32)) -> (f32, f32) {
-    (
-        x.clamp(0.0, (AREA_W - 1) as f32),
-        y.clamp(TOP as f32, (TOP + AREA_H - 1) as f32),
-    )
-}
-
 /// One poll of the pads while `app` is open. Returns whether to leave it.
 pub fn drive(id: &str, name: &str, app: &ExeApp, pad: &Pad) -> bool {
     let held = pad.held();
@@ -212,7 +267,8 @@ pub fn drive(id: &str, name: &str, app: &ExeApp, pad: &Pad) -> bool {
         let mut i = lock(&INPUT);
         if i.app != id || !ACTIVE.load(Ordering::Acquire) {
             i.app = id.to_owned();
-            i.pointer = ((AREA_W / 2) as f32, (TOP + AREA_H / 3) as f32);
+            i.face = Face::of(app.sideways);
+            i.pointer = i.face.middle();
             i.held = 0;
             i.ignore = held;
             i.last = None;
@@ -226,6 +282,10 @@ pub fn drive(id: &str, name: &str, app: &ExeApp, pad: &Pad) -> bool {
             );
             ACTIVE.store(true, Ordering::Release);
             out.push(Cmd::Wake);
+        } else if i.face != Face::of(app.sideways) {
+            // Turned while it is open (a live push).
+            i.face = Face::of(app.sideways);
+            i.pointer = i.face.middle();
         }
         i.ignore &= held;
         let held = held & !i.ignore;
@@ -240,7 +300,7 @@ pub fn drive(id: &str, name: &str, app: &ExeApp, pad: &Pad) -> bool {
             .min(0.1);
         let (dx, dy) = stick(pad.move_x, pad.move_y);
         if dx != 0.0 || dy != 0.0 {
-            i.pointer = clamp_pointer((i.pointer.0 + dx * dt, i.pointer.1 - dy * dt));
+            i.pointer = i.face.clamp((i.pointer.0 + dx * dt, i.pointer.1 - dy * dt));
         }
         if pad.scroll.abs() > 0.2 {
             // Ten notches a second at full tilt.
@@ -289,7 +349,7 @@ pub fn mouse_motion(dx: i32, dy: i32) -> bool {
         return false;
     }
     let mut i = lock(&INPUT);
-    i.pointer = clamp_pointer((i.pointer.0 + dx as f32 * 0.7, i.pointer.1 + dy as f32 * 0.7));
+    i.pointer = i.face.clamp((i.pointer.0 + dx as f32 * 0.7, i.pointer.1 + dy as f32 * 0.7));
     true
 }
 
@@ -423,31 +483,37 @@ fn file_name(path: &str) -> &str {
 // Pictures
 // ---------------------------------------------------------------------------
 
-/// Where a window of `size` goes on the phone: x, y, width, height. `at` is
+/// Where a window of `size` goes in the picture: x, y, width, height. `at` is
 /// its corner from the main window's, `scale` the main window's. One too
 /// large is made smaller, and one past an edge is moved in: the program
 /// thinks it has a whole screen for its dialogs.
-fn fit(size: (u32, u32), at: (i32, i32), scale: f32, origin: (f32, f32)) -> (u32, u32, u32, u32) {
+fn fit(
+    face: Face,
+    size: (u32, u32),
+    at: (i32, i32),
+    scale: f32,
+    origin: (f32, f32),
+) -> (u32, u32, u32, u32) {
     let scale = scale
-        .min(AREA_W as f32 / size.0 as f32)
-        .min(AREA_H as f32 / size.1 as f32);
-    let w = ((size.0 as f32 * scale).round() as u32).clamp(1, AREA_W);
-    let h = ((size.1 as f32 * scale).round() as u32).clamp(1, AREA_H);
+        .min(face.w as f32 / size.0 as f32)
+        .min(face.area as f32 / size.1 as f32);
+    let w = ((size.0 as f32 * scale).round() as u32).clamp(1, face.w);
+    let h = ((size.1 as f32 * scale).round() as u32).clamp(1, face.area);
     let x = (origin.0 + at.0 as f32 * scale)
         .round()
-        .clamp(0.0, (AREA_W - w) as f32) as u32;
+        .clamp(0.0, (face.w - w) as f32) as u32;
     let y = (origin.1 + at.1 as f32 * scale)
         .round()
-        .clamp(TOP as f32, (TOP + AREA_H - h) as f32) as u32;
+        .clamp(face.top as f32, (face.top + face.area - h) as f32) as u32;
     (x, y, w, h)
 }
 
 /// The main window's scale and corner: as large as fits, in the middle.
-fn fit_main(size: (u32, u32)) -> (f32, (f32, f32)) {
-    let scale = (AREA_W as f32 / size.0 as f32).min(AREA_H as f32 / size.1 as f32);
-    let left = (AREA_W as f32 - size.0 as f32 * scale) / 2.0;
-    let top = TOP as f32 + (AREA_H as f32 - size.1 as f32 * scale) / 2.0;
-    (scale, (left.max(0.0), top.max(TOP as f32)))
+fn fit_main(face: Face, size: (u32, u32)) -> (f32, (f32, f32)) {
+    let scale = (face.w as f32 / size.0 as f32).min(face.area as f32 / size.1 as f32);
+    let left = (face.w as f32 - size.0 as f32 * scale) / 2.0;
+    let top = face.top as f32 + (face.area as f32 - size.1 as f32 * scale) / 2.0;
+    (scale, (left.max(0.0), top.max(face.top as f32)))
 }
 
 /// For each pixel `to` a side has, the source pixels it covers and their
@@ -577,7 +643,7 @@ const POINTER: [&str; 19] = [
     "       ##",
 ];
 
-fn draw_pointer(canvas: &mut [[u8; 4]], (x, y): (f32, f32)) {
+fn draw_pointer(canvas: &mut [[u8; 4]], face: Face, (x, y): (f32, f32)) {
     let (left, top) = (x as usize, y as usize);
     // One and a half times its size: the phone is small on the screen.
     for dy in 0..POINTER.len() * 3 / 2 {
@@ -589,20 +655,20 @@ fn draw_pointer(canvas: &mut [[u8; 4]], (x, y): (f32, f32)) {
                 _ => continue,
             };
             let (px, py) = (left + dx, top + dy);
-            if px < PHONE_W as usize && py < PHONE_H as usize {
-                canvas[py * PHONE_W as usize + px] = colour;
+            if px < face.w as usize && py < face.h as usize {
+                canvas[py * face.w as usize + px] = colour;
             }
         }
     }
 }
 
-fn publish(pixels: Pixels) {
-    overlay::show_native_phone_pixels(Arc::new(pixels));
+fn publish(face: Face, pixels: Pixels) {
+    overlay::show_native_phone_pixels(Arc::new(pixels), face.sideways());
     FRAME.fetch_add(1, Ordering::AcqRel);
 }
 
 /// Text in place of the program's picture.
-fn say(title: &str, lines: &[&str]) {
+fn say(face: Face, title: &str, lines: &[&str]) {
     use overlay::{Band, Panel, Row, Span, Tone};
     let row = |band, text: &str, tone| Row {
         band,
@@ -629,7 +695,7 @@ fn say(title: &str, lines: &[&str]) {
         "Esc, F12 or B: back to the phone",
         Tone::Dim,
     ));
-    overlay::show_native_phone(Panel { columns: 46, rows }, None);
+    overlay::show_native_phone(Panel { columns: 46, rows }, None, face.sideways());
     FRAME.fetch_add(1, Ordering::AcqRel);
 }
 
@@ -800,7 +866,7 @@ mod work {
         }
     }
 
-    /// A window of the program on the phone, the main one first.
+    /// A window of the program in the picture, the main one first.
     struct Layer {
         hwnd: isize,
         at: (u32, u32, u32, u32),
@@ -810,6 +876,7 @@ mod work {
 
     #[derive(Default)]
     struct View {
+        face: Face,
         surfaces: HashMap<isize, Surface>,
         layers: Vec<Layer>,
         /// The picture without the pointer.
@@ -834,7 +901,7 @@ mod work {
                 self.base.clear();
                 self.shown = None;
                 self.layers.clear();
-                say(title, lines);
+                say(self.face, title, lines);
             }
         }
     }
@@ -1401,7 +1468,7 @@ mod work {
                 && wm::GetClientRect(h, &mut inner) != 0
             {
                 let wanted =
-                    wanted_size(program.app.zoom, if dpi != 0 { dpi } else { screen_dpi(h) });
+                    wanted_size(&program.app, if dpi != 0 { dpi } else { screen_dpi(h) });
                 let ((ow, oh), (iw, ih)) = (size(&outer), size(&inner));
                 width = (wanted.0 + ow.saturating_sub(iw)) as i32;
                 height = (wanted.1 + oh.saturating_sub(ih)) as i32;
@@ -1435,13 +1502,14 @@ mod work {
         x.max(96)
     }
 
-    /// The client size a window gets: the phone's area at the app's zoom.
-    fn wanted_size(zoom: u16, dpi: u32) -> (u32, u32) {
+    /// The client size a window gets: the picture's area at the app's zoom.
+    fn wanted_size(app: &ExeApp, dpi: u32) -> (u32, u32) {
+        let (face, zoom) = (Face::of(app.sideways), app.zoom);
         let scale = |v: u32| {
             (f64::from(v) * 100.0 / f64::from(zoom.max(1)) * f64::from(dpi.max(96)) / 96.0).round()
                 as u32
         };
-        (scale(AREA_W), scale(AREA_H))
+        (scale(face.w), scale(face.area))
     }
 
     /// Sends windows of the program that came up over the title behind it.
@@ -1950,14 +2018,15 @@ mod work {
 
     // --- pictures ----------------------------------------------------------
 
-    /// Takes the pictures of the program's windows; makes the phone's anew
+    /// Takes the pictures of the program's windows; makes the one shown anew
     /// where one changed.
     fn take(view: &mut View, main: &Window, all: &[Window]) {
         let main_size = size(&main.client);
         if main_size.0 == 0 || main_size.1 == 0 || main_size.0 > 8192 || main_size.1 > 8192 {
             return;
         }
-        let (scale, origin) = fit_main(main_size);
+        let face = view.face;
+        let (scale, origin) = fit_main(face, main_size);
         // The main window, then those in front of it, the front one last.
         let front = all.iter().position(|w| w.hwnd == main.hwnd).unwrap_or(0);
         let mut order = vec![main];
@@ -1983,7 +2052,7 @@ mod work {
                 };
                 Layer {
                     hwnd: w.hwnd,
-                    at: fit(size(&w.client), at, scale, origin),
+                    at: fit(face, size(&w.client), at, scale, origin),
                     size: own,
                 }
             })
@@ -2018,7 +2087,7 @@ mod work {
         }
         let mut base = std::mem::take(&mut view.base);
         base.clear();
-        base.resize((PHONE_W * PHONE_H) as usize, BACK);
+        base.resize((face.w * face.h) as usize, BACK);
         for (k, l) in view.layers.iter().enumerate() {
             if let Some(s) = view.surfaces.get(&l.hwnd) {
                 // Shadows and round corners of what is in front; a plain
@@ -2026,9 +2095,9 @@ mod work {
                 let over = k > 0 && s.last.iter().skip(3).step_by(4).any(|&a| a != 0);
                 place(
                     &mut base,
-                    PHONE_W,
+                    face.w,
                     l.at,
-                    (0, TOP, AREA_W, AREA_H),
+                    (0, face.top, face.w, face.area),
                     &s.last,
                     l.size.0 as usize,
                     l.size.1 as usize,
@@ -2044,7 +2113,7 @@ mod work {
 
     // --- input -------------------------------------------------------------
 
-    /// The point of the phone in the client area of the window there.
+    /// The point of the picture in the client area of the window there.
     fn at(view: &View, (x, y): (f32, f32)) -> Option<(isize, POINT)> {
         let inside = |l: &&Layer| {
             let (lx, ly, w, h) = l.at;
@@ -2851,8 +2920,8 @@ mod work {
         }
         let moved = view.shown.replace(pointer).is_some();
         let mut picture = view.base.clone();
-        draw_pointer(&mut picture, pointer);
-        publish(picture);
+        draw_pointer(&mut picture, view.face, pointer);
+        publish(view.face, picture);
         if moved {
             mouse(view, pointer, None);
         }
@@ -2874,6 +2943,16 @@ mod work {
             } else {
                 None
             };
+            // The same program, only shown another way (a live push): it stays.
+            if let (Some((id, k)), Some((new, _, exe))) = (&open, &now)
+                && id == new
+                && programs[*k].app != *exe
+                && same_program(&programs[*k].app, exe)
+            {
+                programs[*k].app = exe.clone();
+                programs[*k].placed = 0;
+                view = View::default();
+            }
             // Another app, another program for it, or none: leave this one.
             let same = match (&open, &now) {
                 (Some((id, k)), Some((new, _, exe))) => id == new && programs[*k].app == *exe,
@@ -2900,12 +2979,13 @@ mod work {
                 }
                 continue;
             };
+            view.face = Face::of(exe.sideways);
             if open.is_none()
                 && failed
                     .as_ref()
                     .is_none_or(|(at, app, _)| *at != id || *app != exe)
             {
-                let k = programs.iter().position(|p| p.app == exe).filter(|&k| {
+                let k = programs.iter().position(|p| same_program(&p.app, &exe)).filter(|&k| {
                     let p = &programs[k];
                     // SAFETY: any window value may be asked about.
                     p.main != 0 && unsafe { wm::IsWindow(hwnd(p.main)) } != 0
@@ -2913,9 +2993,12 @@ mod work {
                 });
                 failed = None;
                 match k {
-                    Some(k) => open = Some((id.clone(), k)),
+                    Some(k) => {
+                        programs[k].app = exe.clone();
+                        open = Some((id.clone(), k));
+                    }
                     None => {
-                        programs.retain(|p| p.app != exe);
+                        programs.retain(|p| !same_program(&p.app, &exe));
                         view.say(&name, &["Starting..."]);
                         // While the title is in front, no program may take its place.
                         // SAFETY: undone by `unlock`.
@@ -2974,6 +3057,11 @@ mod work {
         }
     }
 
+    /// Whether both start the same program; how it is shown may differ.
+    fn same_program(a: &ExeApp, b: &ExeApp) -> bool {
+        (&a.path, &a.args) == (&b.path, &b.args)
+    }
+
     fn unlock(locked: &mut Option<Instant>) {
         if locked.take().is_some() {
             // SAFETY: undoes this process's own lock.
@@ -2987,9 +3075,19 @@ mod work {
 
         #[test]
         fn the_window_is_asked_for_at_the_zoom_and_the_screens_scale() {
-            assert_eq!(wanted_size(100, 96), (AREA_W, AREA_H));
-            assert_eq!(wanted_size(200, 96), (AREA_W / 2, AREA_H / 2));
-            assert_eq!(wanted_size(100, 192), (AREA_W * 2, AREA_H * 2));
+            let app = |zoom, sideways| ExeApp {
+                path: r"C:\a\b.exe".into(),
+                args: String::new(),
+                zoom,
+                close_on_leave: false,
+                sideways,
+            };
+            assert_eq!(wanted_size(&app(100, false), 96), (512, 956));
+            assert_eq!(wanted_size(&app(200, false), 96), (256, 478));
+            assert_eq!(wanted_size(&app(100, false), 192), (1024, 1912));
+            assert_eq!(wanted_size(&app(100, true), 96), (1024, 512));
+            assert_eq!(wanted_size(&app(200, true), 144), (768, 384));
+            assert!(same_program(&app(100, false), &app(200, true)));
         }
 
         #[test]
@@ -3130,17 +3228,50 @@ mod tests {
 
     #[test]
     fn windows_fit_the_phone() {
-        let (scale, origin) = fit_main((1024, 512));
+        let face = Face::UPRIGHT;
+        let (scale, origin) = fit_main(face, (1024, 512));
         assert_eq!(scale, 0.5);
         assert_eq!(
-            fit((1024, 512), (0, 0), scale, origin),
-            (0, TOP + (AREA_H - 256) / 2, 512, 256)
+            fit(face, (1024, 512), (0, 0), scale, origin),
+            (0, TOP + (956 - 256) / 2, 512, 256)
         );
         // A dialog past the edge is moved in; a larger one is made smaller.
-        let (x, y, w, h) = fit((400, 200), (900, -900), scale, origin);
+        let (x, y, w, h) = fit(face, (400, 200), (900, -900), scale, origin);
         assert_eq!((x, y, w, h), (512 - 200, TOP, 200, 100));
-        let (x, _, w, h) = fit((4096, 1024), (0, 0), scale, origin);
+        let (x, _, w, h) = fit(face, (4096, 1024), (0, 0), scale, origin);
         assert_eq!((x, w, h), (0, 512, 128));
+    }
+
+    #[test]
+    fn windows_fill_the_sideways_picture() {
+        let face = Face::SIDEWAYS;
+        assert_eq!((face.w, face.h), (PHONE_H, PHONE_W));
+        // All of it is the program's, down to the edges.
+        let (scale, origin) = fit_main(face, (2048, 1024));
+        assert_eq!(
+            fit(face, (2048, 1024), (0, 0), scale, origin),
+            (0, 0, 1024, 512)
+        );
+        // 16:9 leaves a little at the sides; an upright one stays upright.
+        let (scale, origin) = fit_main(face, (1920, 1080));
+        assert_eq!(
+            fit(face, (1920, 1080), (0, 0), scale, origin),
+            (57, 0, 910, 512)
+        );
+        let (scale, origin) = fit_main(face, (500, 1000));
+        assert_eq!(
+            fit(face, (500, 1000), (0, 0), scale, origin),
+            (384, 0, 256, 512)
+        );
+        assert_eq!(face.clamp((-5.0, 5000.0)), (0.0, 511.0));
+        assert_eq!(face.clamp((5000.0, -5.0)), (1023.0, 0.0));
+        // The pointer is drawn where it is, and cut at the edges.
+        let mut canvas = vec![BACK; (face.w * face.h) as usize];
+        draw_pointer(&mut canvas, face, (900.0, 100.0));
+        draw_pointer(&mut canvas, face, (1023.0, 511.0));
+        assert_eq!(canvas[100 * 1024 + 900], [0, 0, 0, 255]);
+        assert_eq!(canvas[511 * 1024 + 1023], [0, 0, 0, 255]);
+        assert_eq!(canvas[101 * 1024], BACK, "nothing wraps to the next row");
     }
 
     #[test]
@@ -3170,8 +3301,8 @@ mod tests {
         assert!((stick(1.0, 0.0).0 - 900.0).abs() < 1.0);
         assert!(stick(0.0, 0.5).1 < 200.0);
         assert_eq!(
-            clamp_pointer((-5.0, 5000.0)),
-            (0.0, (TOP + AREA_H - 1) as f32)
+            Face::UPRIGHT.clamp((-5.0, 5000.0)),
+            (0.0, (PHONE_H - BOTTOM - 1) as f32)
         );
     }
 }

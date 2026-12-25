@@ -513,22 +513,6 @@ fn read(dir: &Path) -> Result<HashMap<(String, &'static str), File>, String> {
         }
     }
     attach_variants(dir, &mut files, &mut refused);
-    let filter76 = std::env::var("VOID_CASCADE76").as_deref() == Ok("1");
-    if filter76 || std::env::var("VOID_CASCADE75").as_deref() == Ok("1") {
-        // Only the two heap widths of this compute program differ from T.
-        let root = dir.parent().ok_or("Missing cascade shader parent")?.join(if filter76 { "void76" } else { "void75" });
-        let name = "191ecaed66eea3b1.compute.dxil";
-        let base = files.get_mut(&(String::from("191ecaed66eea3b1"), "compute"))
-            .ok_or("Stock cascade not available")?;
-        let mut candidate = load_variant(&root.join(name), base, "cascade", &mut refused)
-            .ok_or("Missing or invalid cascade")?;
-        let wide = load_variant(&root.join("heap-2097152").join(name), base, "wide cascade", &mut refused)
-            .ok_or("Missing or invalid wide cascade")?;
-        candidate.wide = Some(Box::new(wide));
-        // Keep the driver-specific safety override. AutoBench rejects its use.
-        candidate.od = base.od.take();
-        *base = candidate;
-    }
     REFUSED.fetch_add(refused, Relaxed);
     tracing::info!(
         folder = %dir.display(),
@@ -1032,30 +1016,6 @@ fn skipped_by_env(hash: &str) -> bool {
     !list.is_empty() && list.iter().any(|h| h == hash)
 }
 
-/// Prefer the native compiler only for compute RT programs whose complete
-/// replacement view mapping is already present in the translated interface.
-/// Never bypass interface-only, heap-selected or position-reading replacements.
-pub(crate) fn void71_native_rt(hash: &str, stage: &str, host: &HostShader) -> bool {
-    static ENABLED: OnceLock<bool> = OnceLock::new();
-    if !*ENABLED.get_or_init(|| std::env::var("VOID_NATIVE_RT71").as_deref() == Ok("1")) || stage != "compute" {
-        return false;
-    }
-    // Native PSO creation failed for these programs in the 7.1.0 capture.
-    if matches!(hash, "32ed072b9f845048" | "f607780aa8e502d0") || skipped_by_env(hash) { return false; }
-    let Some(base) = entry(hash, stage) else { return false; };
-    let Some(file) = pick_heap_variant(base) else { return false; };
-    let selected = code(file);
-    if file.views.is_empty() || selected.views != file.views || file.heap || selected.heap || file.interface.is_some()
-        || selected.interface.is_some() || reads_positions(selected) || file.views.iter().any(|v| v.positions) {
-        return false;
-    }
-    file.views.iter().all(|v| {
-        host.root_srvs.contains(&(SLOT_RTAS + v.k)) && host.user_data.iter().any(|u| {
-            u.root == RootType::Other(USER_RTAS + u32::from(v.k)) && u.slot == v.slot && u.dword == v.dword
-        })
-    })
-}
-
 /// Puts the replacement for program `hash` of `stage`, if the folder has a
 /// usable one, in place of `host`'s code, with the structure views it
 /// declares added to the interface. The file's path when it did.
@@ -1208,7 +1168,6 @@ pub fn apply(hash: &str, stage: &str, host: &mut HostShader) -> Option<&'static 
         interface = %interface(host),
         "shader replaced"
     );
-    if crate::render51::enabled() { crate::render51::loaded(hash, &code.path); }
     Some(&code.path)
 }
 

@@ -189,13 +189,7 @@ impl Shader {
                 // output.
                 match &mut done {
                     Ok(t) => {
-                        let native71 = !without && crate::shader_replace::void71_native_rt(&self.hash, self.stage, &t.host);
-                        let applied = if native71 {
-                            tracing::info!(hash = %self.hash, stage = self.stage, "VOID71 native RT selected");
-                            None
-                        } else {
-                            crate::shader_replace::apply(&self.hash, self.stage, &mut t.host)
-                        };
+                        let applied = crate::shader_replace::apply(&self.hash, self.stage, &mut t.host);
                         t.replaced = applied.is_some();
                         if without && applied.is_none() {
                             done = Err("it does not translate, and its replacement was refused".to_owned());
@@ -275,10 +269,6 @@ impl Shader {
     /// Pure translation of the console container without `shader_replace`,
     /// used only as a fallback if D3D12 refuses a pipeline built with a
     /// replaced shader (e.g. an incompatible/stale replacement pack).
-    pub(crate) fn native71_selected(&self) -> bool {
-        self.translated().is_some_and(|t| !t.replaced && crate::shader_replace::void71_native_rt(&self.hash, self.stage, &t.host))
-    }
-
     pub(crate) fn unreplaced_translated(&self) -> Option<&Translated> {
         timed(&self.unreplaced, || {
             if self.container.is_empty() {
@@ -288,14 +278,7 @@ impl Shader {
             let done = translate(&self.container, false);
             drop(zone);
             match done {
-                Ok(mut t) => {
-                    if self.native71_selected() {
-                        crate::shader_replace::apply(&self.hash, self.stage, &mut t.host)?;
-                        t.replaced = true;
-                        tracing::info!(hash = %self.hash, "VOID71 replacement fallback selected");
-                    }
-                    Some(t)
-                },
+                Ok(t) => Some(t),
                 Err(e) => {
                     tracing::warn!(
                         stage = self.stage,
@@ -634,11 +617,6 @@ pub(crate) fn host_pipeline<'a>(this: This) -> Option<&'a host::HostPipeline> {
         return None;
     }
     make::ready(&pipeline(this).host)
-}
-
-pub(crate) fn late_mesh70<'a>(this: This) -> Option<&'a host::HostPipeline> {
-    if this.is_null() {return None}
-    make::late_mesh70(&pipeline(this).host)
 }
 
 /// The quad mask variant of a title pipeline's host pipeline: its pixel

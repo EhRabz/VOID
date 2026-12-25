@@ -10,14 +10,13 @@ class Integrated69(unittest.TestCase):
     def test_route(self):
         profiles=json.loads((RS/'autobench_profiles.json').read_text())
         main=(RS/'main.rs').read_text()
-        routes=(RS/'render51.rs').read_text()
+        routes=(RS/'graph_checks.rs').read_text()
         for key,timing in [('V69','false'),('V69P','true')]:
             value=profiles[key]
             self.assertEqual(list(profiles.values()).count(value),1)
             self.assertIn(value,main)
             self.assertIn(f'"{value}" => ("{profiles["V6"]}", "adaptive63", {timing})',routes)
             self.assertIn('"'+key+'"',(RS/'autobench.rs').read_text())
-        self.assertIn('forgeMode:play70?',(ROOT/'launcher/src/main.ts').read_text())
         self.assertIn('if play69',main)
         self.assertIn('env("VOID_ASYNC_LAB","5-on")',main)
         self.assertIn('env("LARP_ONE_QUEUE","0")',main)
@@ -61,4 +60,4 @@ class Integrated69(unittest.TestCase):
         self.assertIn("'void69_backend':1",(ROOT/'setup/void_engine.py').read_text())
         self.assertIn('integrated69={} exact_folds69={}',(GPU/'frame63.rs').read_text())
         for f in [ROOT/'launcher/package.json',RS.parent/'tauri.conf.json']:
-            self.assertEqual(json.loads(f.read_text())['version'],'1.0.4')
+            self.assertEqual(json.loads(f.read_text())['version'],'2.0.0')

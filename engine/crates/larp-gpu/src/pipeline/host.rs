@@ -726,7 +726,7 @@ impl HostPipeline {
         let mut can_fallback = false;
         for &(s, _, quad) in &stages {
             let t = translation(s, quad, fallback)?;
-            if !fallback && !quad && (t.replaced || s.native71_selected()) {
+            if !fallback && !quad && t.replaced {
                 can_fallback = true;
             }
         }

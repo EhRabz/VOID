@@ -1700,11 +1700,11 @@ impl PendingBarriers {
     // Keep the old serialization for global dependencies, deferred work,
     // split transitions, discards and ranges we cannot prove independent.
     fn conflicts_texture(&self, incoming: &[Texture], global: bool) -> bool {
-        let by_range = (crate::render51::enabled() || crate::frame61::legacy_batches()) && !global && self.globals.is_empty()
+        let by_range = crate::frame61::legacy_batches() && !global && self.globals.is_empty()
             && !self.deferred_rt && self.deferred_copy_after.is_none() && self.deferred_gfx_access == 0;
         incoming.iter().any(|t| self.textures.iter().any(|p| {
             p.resource == t.resource && !(by_range && Self::ordinary(p) && Self::ordinary(t)
-                && crate::render51::graph::disjoint(p.sub, t.sub))
+                && crate::frame61::graph::disjoint(p.sub, t.sub))
         }))
     }
 
@@ -1721,13 +1721,13 @@ impl PendingBarriers {
         // this pending batch. Keep all deferred and split work separate.
         let fuse61 = crate::frame61::legacy_batches() && !self.deferred_rt
             && self.deferred_copy_after.is_none() && self.deferred_gfx_access == 0;
-        if (crate::render51::enabled() || fuse61) && self.globals.is_empty() {
+        if fuse61 && self.globals.is_empty() {
             let mut merges = 0;
             for t in textures {
                 if let Some(p) = self.textures.last_mut()
                     && p.resource == t.resource && Self::ordinary(p) && Self::ordinary(t)
                     && p.sync == t.sync && p.access == t.access && p.layout == t.layout
-                    && let Some(sub) = crate::render51::graph::union(p.sub, t.sub)
+                    && let Some(sub) = crate::frame61::graph::union(p.sub, t.sub)
                 {
                     p.sub = sub;
                     merges += 1;
@@ -1735,7 +1735,7 @@ impl PendingBarriers {
                     self.textures.push(*t);
                 }
             }
-            if fuse61 {crate::frame61::merged(merges);} else {crate::render51::merged(merges);}
+            crate::frame61::merged(merges);
         } else {
             self.textures.extend_from_slice(textures);
         }

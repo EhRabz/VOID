@@ -172,11 +172,10 @@ static COPIED: AtomicU32 = AtomicU32::new(u32::MAX);
 pub(crate) fn second(busy_percent: Option<f64>, copied_mb: f64) {
     static TICKS: AtomicU64 = AtomicU64::new(0);
     if TICKS.fetch_add(1, Ordering::Relaxed) % 10 == 0 {
-        crate::render51::report();
         crate::render6::report();
         crate::frame61::report();
         crate::frame63::report();
-        crate::pipeline::make::report70();
+        crate::pipeline::make::report72();
         crate::frame61::next::report();
         let (hits, misses) = crate::shader_cache::counts();
         let [made, loaded, making, waiting] = crate::pipeline::host_counts();

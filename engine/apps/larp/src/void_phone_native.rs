@@ -79,10 +79,11 @@ fn context_valid(thread: usize) -> Option<()> {
 }
 unsafe extern "win64" fn script_tick(thread: usize) {
     let original: unsafe extern "win64" fn(usize) = unsafe { core::mem::transmute(ORIGINAL.load(Ordering::Acquire)) };
-    if ((installed() && larp_core::phone_apps::commands_pending()) || super::icons::pending() || benchmark_due()) &&
+    if ((installed() && larp_core::phone_apps::commands_pending()) || super::icons::pending() || benchmark_due() || larp_hle::phone_hold::due()) &&
         context_valid(thread).is_some() && !BUSY.swap(true,Ordering::AcqRel) {
         if benchmark_due() { benchmark_tick(); }
         if super::icons::pending() { super::icons::tick(); }
+        if larp_hle::phone_hold::due() { unsafe { larp_hle::phone_hold::step() }; }
         if installed() && larp_core::phone_apps::commands_pending() { super::tick_commands_on_script(); }
         BUSY.store(false,Ordering::Release);
     }

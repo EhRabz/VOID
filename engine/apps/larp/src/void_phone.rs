@@ -1,4 +1,4 @@
-//! VOID App Maker native phone runtime (1.0.4).
+//! VOID App Maker native phone runtime (1.0.5).
 //!
 //! Registers one home-screen tile per custom app from the launcher
 //! registry (live-pushed, see `watch_registry`), intercepts focus/select
@@ -963,7 +963,7 @@ pub(crate) fn finish_banner(b: usize) {
 }
 
 pub fn install(hash: &str, b: usize) {
-    tracing::info!("VOID phone: App Maker runtime 1.0.4 initializing");
+    tracing::info!("VOID phone: App Maker runtime 1.0.5 initializing");
     // The AFK environment bridge must work even with App Maker disabled.
     if hash == "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
         && native_calls::benchmark_enabled()
@@ -1023,6 +1023,8 @@ pub fn install(hash: &str, b: usize) {
             tracing::warn!("VOID phone: event hook {e}");
             return;
         }
+        larp_hle::phone_hold::verify(b);
+        larp_hle::phone_hold::install();
         native_banner::install(b);
         icons::install(b);
         native_calls::install(b);

@@ -8105,7 +8105,7 @@ impl Host {
         let planned = if crate::frame61::legacy_batches(){
             let mut saved=0;
             let candidate=if (2..=4096).contains(&copies.len()){
-                crate::render51::uploads(copies).filter(|plan|{
+                crate::frame61::graph::uploads(copies).filter(|plan|{
                     let bytes=|v:&[CopyRef<'_>]|v.iter().fold(0u64,|n,c|n.saturating_add(c.len));
                     saved=bytes(copies).saturating_sub(bytes(plan));
                     plan.len()<=copies.len() && (saved!=0 || plan.len()<copies.len())
@@ -8113,8 +8113,6 @@ impl Host {
             }else{None};
             crate::frame61::upload(copies.len(),if candidate.is_some(){saved}else{0});
             candidate
-        }else if crate::render51::enabled() && copies.len() >= 2 {
-            crate::render51::uploads(copies)
         } else { None };
         let copies = planned.as_deref().unwrap_or(copies);
         let opt = planned.is_none() && crate::perf_flags::opt_copy_batch();

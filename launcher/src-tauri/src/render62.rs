@@ -5,11 +5,8 @@ use std::collections::BTreeMap;
 pub(super) fn adaptive(code: &str) -> bool {
     matches!(code, "V62A" | "V62AP")
 }
-pub(super) fn shadow(code: &str) -> bool {
-    matches!(code, "V62H" | "V62HP")
-}
 pub(super) fn profile(code: &str) -> bool {
-    adaptive(code) || shadow(code) || matches!(code, "V62" | "V62P")
+    adaptive(code) || matches!(code, "V62" | "V62P")
 }
 
 /// Capture the difference between the first and last samples received in
@@ -40,14 +37,11 @@ pub(super) fn evidence(code: &str, m: &Value) -> bool {
     {
         return false;
     }
-    if shadow(code) && m["shadow62"] != true {
-        return false;
-    }
     if !active {
         return m["frame_graph"].is_null();
     }
     let a = &m["routing62"];
-    super::render51::valid61(&m["frame_graph"], true)
+    super::graph_checks::valid61(&m["frame_graph"], true)
         && a["frames"].as_u64().unwrap_or(0) > 0
         && a["folded"].as_u64().unwrap_or(0) > 0
         && m["activity62"]["eligible"].as_u64().unwrap_or(0) > 0

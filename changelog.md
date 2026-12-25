@@ -1,3 +1,32 @@
+# VOID 2.0.0 — The native engine (2026-12-24)
+
+- **Native engine** — VOID can now run the game as a Windows program of its own instead of translating the console program while you play. It is made on your PC from your own game files. The engine is [Darner](https://git.gtahub.st/TrustNo1/Darner/) by TrustNo1, which is built on Hustler by CoinTosser.
+- **Engine choice** — Pick **Native** (the default) or **Classic**, the translation layer of 1.x, on the Play screen or in Settings. If your PC can't run Native, VOID says why and offers Classic.
+- **What Native needs** — Resizable BAR turned on, a graphics card with mesh shaders and ray tracing (RTX 20, RX 6000 or newer), a current driver, and the same game version as before. The first start makes a file of about 1 GB from your game and warms the shaders, which needs about 7 GB more free space and takes a while.
+- **Frame generation in Native** — MVFG makes 2x to 6x on any card, FSR 2x on any card, and DLSS up to 4x on RTX 40 and newer, or up to 6x on RTX 20 and newer with the MFG Unlocker from Settings. The launcher's settings apply to both engines, and F10 changes them while you play.
+- **Mods in Native** — DLL, ASI, VISE and title script mods from the Mods tab.
+- **Phone apps in Native** — App Maker's apps and PC programs are drawn on the in-game phone's own screen, with live push.
+- **Project sideways** — A new option for PC programs in App Maker, for both engines. Your character turns the phone sideways and holds it that way while the program fills its screen in widescreen. Leaving the app brings the normal hold back. Where the phone can't be held sideways, the program shows in a window over the game.
+- **Only in Classic** — DittoSR, Forge and the Benchmark tab.
+- **Warming shaders** — One loading bar with the estimated time left, for both engines, in place of the line of numbers. Stop keeps what is ready.
+- **F10 and F9** — Both engines have VOID's own F10 menu, with its quick and fullscreen layouts and control rebinding, and its F9 performance panel in small and medium. An option only Classic has stays in Native's menu, is marked **Classic engine** and is saved for Classic.
+- **One set of settings and keys** — The launcher's Settings and Controls and the F10 menu change the same settings, keys and controller buttons for both engines.
+- **Performance panel at start** — Choose in Settings → Display whether the F9 panel shows from the start, and its size.
+- **Saves** — Both engines use the same saves. Before the native engine starts for the first time, VOID copies them to `Documents\VOID\backup-before-2.0`.
+- **NVIDIA driver 635.05** — This developer driver refuses some of the native engine's shaders, which breaks its picture. Use a regular driver for Native; only shader model 6.10 in Classic needs 635.05.
+- **Building from source** — `Build VOID.cmd` also builds the native engine, so the first build takes longer. Extract the source to a short path such as `C:\VOID`.
+
+# VOID 1.0.5 — VIrage benchmark, faster first install and version switching (2026-12-23)
+
+- **Benchmark tab** — Runs [VIrage](https://github.com/VIrage-bench/VIrage) by The VIrage Team: the game starts by itself and the camera flies the same route every time, so results can be compared between settings, PCs and launchers. Choose a track and repeats, compare up to 3 variants with your own settings, and save or copy a picture of up to 3 runs. Runs use your Play settings without frame generation, mods or phone apps, and never touch your saves. The first run downloads VIrage 0.7.3 from its GitHub release (about 6.4 MB) and checks it. It can't run at 3440 × 1440 or 5120 × 1440 yet.
+- **First install** — Each file is downloaded once, several at a time, with one progress bar instead of a list of every file. Failed downloads are tried again, and a stopped install continues where it was. The setup box has one Install button and says what is downloaded.
+- **Switching versions** — Going back to 1.0.3 no longer ends in "Invalid shader model", and the shader model you chose is kept when you return. A `VOID.exe` in a build folder now says when it can't switch to a version from there.
+- **Smaller install** — Removed every numbered `void` folder in `bin`. They held copies of VOID's shaders that only old tests used. An existing install deletes them the next time VOID starts, together with their leftover shader cache. Normal Play uses the same shaders as before.
+- **VOID 7.1 renderer** — The experimental switch in Settings is gone. It made no measurable difference to the frame rate.
+- **First start after updating** — VOID prepares its shaders again once, so the first start takes longer than usual.
+- **Forge** — Removed the paired tests I to N and S to Z, which needed the removed folders.
+- **Building from source** — Fixed the build stopping with "missing or invalid `CACHEDIR.TAG`" after the build cache was deleted.
+
 # VOID 1.0.4 — New launcher and shader models (2026-12-23)
 
 - **New launcher** — A new design on every screen, with a large Play button that turns into Stop while the game runs. The six most used settings can be changed on the Play screen, and all six themes recolor the whole launcher.

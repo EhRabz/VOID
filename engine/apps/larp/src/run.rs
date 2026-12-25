@@ -234,12 +234,9 @@ pub fn run(
     if std::env::var("VOID_RENDERER").as_deref()==Ok("v6") {
         tracing::info!("VOID6 renderer: v6");
     } else {
-        tracing::info!("VOID51 renderer: {}", if std::env::var("VOID_RENDERER").as_deref()==Ok("ay") {"ay"} else {"stock"});
+        tracing::info!("VOID renderer: stock");
     }
-    if std::env::var("VOID_RENDER70").as_deref()==Ok("1") {
-        tracing::info!("VOID70 startup compiler=paired_integer mesh=local_reuse rt=bounded");
-    }
-    tracing::info!("VOID5 compiler backend: {}", if larp_shader::void70_enabled() {"paired-integer70"} else {match std::env::var("LARP_VOID5_BACKEND").as_deref(){Ok("6")=>"integer-dag6",Ok("1")=>"region-dag",_=>"stock"}});
+    tracing::info!("VOID5 compiler backend: {}", match std::env::var("LARP_VOID5_BACKEND").as_deref(){Ok("6")=>"integer-dag6",Ok("1")=>"region-dag",_=>"stock"});
     tracing::info!(query_pool=std::env::var("VOID_OPT_QUERY_POOL").as_deref()==Ok("1"), counter_shards=std::env::var("VOID_OPT_COUNTER_SHARDS").as_deref()==Ok("1"), texture_cache=std::env::var("VOID_OPT_TEXTURE_CACHE").as_deref()==Ok("1"), "VOID performance ports: startup switches");
     tracing::info!(submit_coalesce=std::env::var("VOID_OPT_SUBMIT_COALESCE").as_deref()==Ok("1"), descriptor_bits=std::env::var("VOID_OPT_DESCRIPTOR_BITS").as_deref()==Ok("1"), upload_coalesce=std::env::var("VOID_OPT_UPLOAD_COALESCE").as_deref()==Ok("1"), "VOID performance ports 456: startup switches");
     tracing::info!(gpu_detile=std::env::var("VOID_OPT_GPU_DETILE").as_deref()==Ok("1"), pipeline_priority=std::env::var("VOID_OPT_PIPELINE_PRIORITY").as_deref()==Ok("1"), storage_batch=std::env::var("VOID_OPT_STORAGE_BATCH").as_deref()==Ok("1"), "VOID performance ports 789: startup switches");
@@ -946,12 +943,17 @@ pub fn void_warm(exe: &Path, console: Option<Console>) -> Result<()> {
     let mut seen = std::collections::HashSet::new();
     let (mut ok, mut failed, mut files, mut skipped) = (0u64, 0u64, 0u64, 0u64);
     let mut last = std::time::Instant::now();
-    for entry in walkdir::WalkDir::new(title_dir).follow_links(false).into_iter().filter_map(std::result::Result::ok) {
-        if !entry.file_type().is_file() { continue; }
-        if entry.metadata().map(|m| m.len()).unwrap_or(u64::MAX) > 128 * 1024 * 1024 {
-            skipped += 1; continue;
-        }
-        let Ok(data) = std::fs::read(entry.path()) else { skipped += 1; continue; };
+    // (Listed first: the launcher's bar needs to know the end.)
+    let listed: Vec<(std::path::PathBuf, u64)> = walkdir::WalkDir::new(title_dir).follow_links(false).into_iter().filter_map(std::result::Result::ok)
+        .filter(|entry| entry.file_type().is_file())
+        .map(|entry| { let bytes = entry.metadata().map(|m| m.len()).unwrap_or(u64::MAX); (entry.into_path(), bytes) }).collect();
+    let small = |bytes: u64| bytes <= 128 * 1024 * 1024;
+    let total: u64 = listed.iter().map(|file| file.1).filter(|bytes| small(*bytes)).sum();
+    let mut done = 0u64;
+    for (path, bytes) in listed {
+        if !small(bytes) { skipped += 1; continue; }
+        done += bytes;
+        let Ok(data) = std::fs::read(&path) else { skipped += 1; continue; };
         files += 1;
         for source in crate::shader::sources(&data) {
             let Some(bytes) = source.bytes() else { failed += 1; continue; };
@@ -962,7 +964,7 @@ pub fn void_warm(exe: &Path, console: Option<Console>) -> Result<()> {
             if larp_hle::void_warm_shader(&bytes) { ok += 1; } else { failed += 1; }
         }
         if last.elapsed() >= std::time::Duration::from_secs(1) {
-            println!("VOID_WARM shaders scanned_files={files} cached_or_translated={ok} failed={failed} skipped_files={skipped}");
+            println!("VOID_WARM shaders step=1 steps=2 done={done} total={total} scanned_files={files} cached_or_translated={ok} failed={failed} skipped_files={skipped}");
             last = std::time::Instant::now();
         }
     }

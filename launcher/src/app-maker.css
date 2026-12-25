@@ -36,4 +36,7 @@
 .am-exe-file small{color:#b9b9c1;font-size:12px;overflow-wrap:anywhere}
 .am-exe-file button{flex:none}
 .am .am-editor .am-check{flex-direction:row;align-items:center;gap:8px}
+.am .am-editor .am-check span{display:grid;gap:3px}
+.am .am-editor .am-check small{color:#b9b9c1;font-size:12px}
+.am-preview canvas.am-wide{border-width:4px;border-radius:10px}
 .am-exe-help{margin:0;padding-left:18px;color:#b9b9c1;font-size:12px;display:grid;gap:4px}

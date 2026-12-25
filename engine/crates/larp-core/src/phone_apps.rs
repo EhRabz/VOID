@@ -192,12 +192,15 @@ pub struct ExeApp {
     pub zoom: u16,
     /// Ask the program to close when the phone leaves it.
     pub close_on_leave: bool,
+    /// Shown in a wide window over the game, not on the phone.
+    pub sideways: bool,
 }
 
 pub const MAX_EXE_PATH: usize = 1024;
 pub const MAX_EXE_ARGS: usize = 1024;
 
-/// The `exe` object of a draft: `{ path, args, zoom, close_on_leave }`.
+/// The `exe` object of a draft: `{ path, args, zoom, close_on_leave,
+/// sideways }`.
 fn parse_exe(value: &Json) -> Result<ExeApp, String> {
     let text = |key: &str| value.get(key).and_then(Json::as_str).unwrap_or("").trim().to_string();
     let path = text("path");
@@ -224,7 +227,8 @@ fn parse_exe(value: &Json) -> Result<ExeApp, String> {
     }
     let zoom = value.get("zoom").and_then(Json::as_i64).unwrap_or(125).clamp(75, 250) as u16;
     let close_on_leave = value.get("close_on_leave").and_then(Json::as_bool).unwrap_or(false);
-    Ok(ExeApp { path, args, zoom, close_on_leave })
+    let sideways = value.get("sideways").and_then(Json::as_bool).unwrap_or(false);
+    Ok(ExeApp { path, args, zoom, close_on_leave, sideways })
 }
 
 impl AppDef {
@@ -1460,7 +1464,9 @@ mod tests {
         let ok = app(r#"{"path":"C:\\Tools\\My App.exe","args":"--one \"two\"","zoom":400}"#);
         let exe = ok.exe.expect("a full path to an .exe is taken");
         assert_eq!(exe.path, r"C:\Tools\My App.exe");
-        assert_eq!((exe.zoom, exe.close_on_leave), (250, false));
+        assert_eq!((exe.zoom, exe.close_on_leave, exe.sideways), (250, false, false));
+        let wide = app(r#"{"path":"C:\\a.exe","sideways":true}"#);
+        assert!(wide.exe.unwrap().sideways);
         assert_eq!(app("null").exe, None);
         for bad in [
             r#"{"path":""}"#,

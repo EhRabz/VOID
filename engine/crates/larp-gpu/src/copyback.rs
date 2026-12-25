@@ -247,19 +247,6 @@ pub(crate) fn behind(
     let mut to = Vec::new();
     let mut from = Vec::new();
     for copy in &sources {
-        // buffers::record reads only flat subresource zero. Do not transition
-        // unrelated slices, mips or planes for the lifetime of that read.
-        if crate::render51::enabled() && let Some(layout) = copy.layout_of(0) {
-            let access = crate::barriers::ACCESS_COPY_SOURCE;
-            if !crate::barriers::holds(layout, access) {
-                let [before, after] = crate::barriers::around(&copy.texture, [0; 6], layout, access);
-                moved.push(Arc::as_ptr(copy) as usize);
-                to.push(before);
-                from.push(after);
-            }
-            crate::render51::narrow();
-            continue;
-        }
         let (there, back) = crate::barriers::bracket(copy, crate::barriers::ACCESS_COPY_SOURCE);
         if !there.is_empty() {
             moved.push(Arc::as_ptr(copy) as usize);

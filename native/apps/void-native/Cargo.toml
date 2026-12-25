@@ -1,0 +1,28 @@
+[package]
+name = "void-native"
+description = "Makes the game's Windows program from the player's own copy, prepares its shaders and starts it. From Darner's `apps/darner/src/native.rs`."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "void-native"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+blake3.workspace = true
+darner-pack.workspace = true
+flate2 = "1.1"
+mimalloc.workspace = true
+windows = { workspace = true, features = ["Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D12", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common"] }
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_JobObjects", "Win32_System_Memory", "Win32_System_Threading"] }
+
+[build-dependencies]
+blake3.workspace = true
+flate2 = "1.1"
+
+[lints]
+workspace = true

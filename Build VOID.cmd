@@ -34,11 +34,14 @@ if /i "%~1"=="shaders" set "VOID_RECHECK_SHADERS=1"
 if /i "%~1"=="launcher" (
     %PYTHON_CMD% "%VOID_BUILD_ROOT%setup\pack_release.py" --check-engine
     if not errorlevel 1 goto launcher
-    echo No matching compiled engine in this folder. Building engine once before launcher.
+    echo No matching compiled engines in this folder. Building them once before launcher.
 )
 echo Building VOID engine (unchanged builds are skipped)...
 if /i "%~1"=="clean" set "VOID_FORCE_ENGINE_BUILD=1"
 %PYTHON_CMD% "%VOID_BUILD_ROOT%setup\void_engine.py"
+if errorlevel 1 goto fail
+echo Building the native engine (unchanged builds are skipped)...
+%PYTHON_CMD% "%VOID_BUILD_ROOT%setup\void_native.py"
 if errorlevel 1 goto fail
 if /i "%~1"=="engine" goto complete
 :launcher

@@ -231,53 +231,7 @@ impl Module {
         }
         n
     }
-    // A pair of masked extracts or scaled addresses from one SSA definition
-    // can often be represented by one instruction. No cross-block motion,
-    // speculative reads, floating-point changes or enlarged shift ranges.
-    fn coalesce70(&mut self) -> usize {
-        let mut edits = Vec::new();
-        for block in &self.blocks {
-            for &id in &block.body {
-                let Op::Bin(join, V::Inst(l), V::Inst(r), 0) = self.insts[id as usize].op else {continue};
-                let Some(w) = self.v5_width(V::Inst(id)) else {continue};
-                let extract = |i: u32| -> Option<(Bin,V,u64)> {
-                    let Op::Bin(op, a, b, 0) = self.insts[i as usize].op else {return None};
-                    let (x, c) = if self.int_k(b).is_some() {(a,b)}
-                        else if matches!(op,Bin::And|Bin::Or|Bin::Xor|Bin::Mul) {(b,a)}
-                        else {return None};
-                    let (width, value) = self.int_k(c)?;
-                    if width != w || !matches!(x,V::Inst(_)) || self.v5_width(x) != Some(w) {return None}
-                    Some((op,x,value & mask(w)))
-                };
-                let (Some((a,x,m)),Some((b,y,n))) = (extract(l),extract(r)) else {continue};
-                if x != y {continue}
-                if let Some((op,k)) = pair70(join,a,m,b,n,w) {
-                    edits.push((id,x,op,k));
-                }
-            }
-        }
-        for &(id, x, op, k) in &edits {
-            let imm = self.int_const(self.insts[id as usize].ty,k as i64);
-            self.insts[id as usize].op = Op::Bin(op,x,imm,0);
-        }
-        edits.len()
-    }
     pub(super) fn void5_compile(&mut self, passes: u32) {
-        if crate::void70_enabled() {
-            use std::sync::atomic::Ordering::Relaxed;
-            // Fixed work bound. Only request another pass if this program changed.
-            for _ in 0..2 {
-                let changes = self.coalesce70() + self.exact69() + self.v64_shift_chains() + self.v6_chains();
-                if changes == 0 {break}
-                crate::VOID70_REDUCED.fetch_add(changes as u64,Relaxed);
-                self.merge(passes);
-                self.drop_dead();
-            }
-            // Measure liveness in this program before accepting a new order.
-            let (blocks, _) = self.v5_schedule();
-            crate::VOID70_SCHEDULED.fetch_add(blocks as u64,Relaxed);
-            return;
-        }
         if std::env::var("LARP_SHIFT64").as_deref()==Ok("1"){
             let n=self.v64_shift_chains();
             if n!=0 {
@@ -382,33 +336,4 @@ fn exact69_edges(){
     assert!(reduce69(Bin::Or,Bin::And,1,1,32).is_none());
     assert_eq!(reduce69(Bin::Shl,Bin::LShr,4,4,32).unwrap().1,0x0fff_ffff);
     assert_eq!(reduce69(Bin::Sub,Bin::Add,255,1,8).unwrap().1,2);
-}
-
-fn pair70(join:Bin,a:Bin,m:u64,b:Bin,n:u64,w:u32)->Option<(Bin,u64)> {
-    if !(1..=64).contains(&w) {return None}
-    let scale = |op:Bin,k:u64| match op {
-        Bin::Mul => Some(k),
-        Bin::Shl if k < u64::from(w) => Some(1u64 << k),
-        _ => None,
-    };
-    let (op,k) = match (a,b,join) {
-        (Bin::And,Bin::And,Bin::Or) => (Bin::And,m | n),
-        (Bin::And,Bin::And,Bin::Xor) => (Bin::And,m ^ n),
-        (Bin::And,Bin::And,Bin::Add) if m & n == 0 => (Bin::And,m | n),
-        (Bin::Or,Bin::Or,Bin::And) => (Bin::Or,m & n),
-        (Bin::Xor,Bin::Xor,Bin::And) if m == n => (Bin::Xor,m),
-        (_,_,Bin::Add) => (Bin::Mul,scale(a,m)?.wrapping_add(scale(b,n)?)),
-        (_,_,Bin::Sub) => (Bin::Mul,scale(a,m)?.wrapping_sub(scale(b,n)?)),
-        _ => return None,
-    };
-    Some((op,k & mask(w)))
-}
-
-#[test]
-fn paired_integer_boundaries70() {
-    use Bin::*;
-    assert_eq!(pair70(Add,Shl,32,Mul,3,32),None);
-    assert_eq!(pair70(Add,And,3,And,1,32),None);
-    assert_eq!(pair70(Sub,Shl,0,Shl,63,64),Some((Mul,0x8000000000000001)));
-    assert_eq!(pair70(Xor,And,23,And,27,8),Some((And,12)));
 }

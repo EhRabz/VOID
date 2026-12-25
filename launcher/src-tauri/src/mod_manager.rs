@@ -408,7 +408,18 @@ fn wardrobe_only_deferred_in_mixed_profiles(){
     assert!(!defer_wardrobe(Path::new("villain-wear.dll"),false));
     assert!(!defer_wardrobe(Path::new("other.dll"),true));
 }
-pub(super) fn configure(root:&Path,cmd:&mut Command,allow:bool)->Reply<()>{
+/// VISE from 0.7 on says it is ready only once its hook is in place; from those before, that is in its log.
+fn hooked_when_ready(version:&str)->bool{
+    let mut parts=version.trim().trim_start_matches('v').split(['.','-']).map(|n|n.parse::<u32>().ok());
+    matches!((parts.next().flatten(),parts.next().flatten()),(Some(major),Some(minor)) if (major,minor)>=(0,7))
+}
+#[test]
+fn vise_from_0_7_on_says_when_it_is_ready(){
+    for v in ["0.7.0","v0.7.2","0.9.10","1.0.0","0.10.0-beta"]{assert!(hooked_when_ready(v),"{v}");}
+    for v in ["0.6.9","0.5.0","","unknown"]{assert!(!hooked_when_ready(v),"{v}");}
+}
+/// Hands the enabled mods to the engine that `cmd` starts, whose folder in the install is `beside`.
+pub(super) fn configure(root:&Path,beside:&str,cmd:&mut Command,allow:bool)->Reply<()>{
     cmd.env_remove("VOID_MOD_LAST").env_remove("VOID_VISE_LEGACY").env_remove("VOID_MOD_LIST").env_remove("VOID_MOD_VISE_ROOT").env_remove("VOID_MOD_TITLE_LIST");
     // Explicit manager owns the load list; no accidental legacy mods in benchmarks.
     cmd.env("LARP_NO_MODS","1");
@@ -418,8 +429,9 @@ pub(super) fn configure(root:&Path,cmd:&mut Command,allow:bool)->Reply<()>{
     let has_mods=!p.native.is_empty()||!p.title.is_empty()||!p.vise.is_empty();
     if !has_mods&&!asset_journal(root).exists(){return Ok(())}
     super::updater::no_running()?;
-    if (!p.title.is_empty()||!p.vise.is_empty()) && root.join("bin/xinput1_4.dll").exists(){
-        return Err(format!("An unmanaged proxy already exists at {}. Rename it to xinput1_4.dll.disabled before using managed title or VISE mods.",root.join("bin/xinput1_4.dll").display()))
+    let proxy=root.join(beside).join("xinput1_4.dll");
+    if (!p.title.is_empty()||!p.vise.is_empty()) && proxy.exists(){
+        return Err(format!("An unmanaged proxy already exists at {}. Rename it to xinput1_4.dll.disabled before using managed title or VISE mods.",proxy.display()))
     }
     reconcile_assets(root,&p.assets)?;
     if !has_mods{return Ok(())}
@@ -439,7 +451,7 @@ pub(super) fn configure(root:&Path,cmd:&mut Command,allow:bool)->Reply<()>{
     if !p.vise.is_empty() {
         let manifest=fs::read(stage.join("vise-bundle.json")).map_err(err)?;
         let modern=serde_json::from_slice::<serde_json::Value>(&manifest).ok()
-            .and_then(|v|v["version"].as_str().map(|v|v.trim_start_matches('v').starts_with("0.7."))).unwrap_or(false);
+            .is_some_and(|v|v["version"].as_str().is_some_and(hooked_when_ready));
         if !modern {cmd.env("VOID_VISE_LEGACY","1");}
     }
     let list=stage.join("native.txt");

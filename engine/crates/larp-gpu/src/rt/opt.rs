@@ -190,21 +190,6 @@ pub(super) fn prebuild_known(
     geometries: &[D3D12_RAYTRACING_GEOMETRY_DESC],
     info: &mut D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO,
 ) -> bool {
-    if larp_shader::void70_enabled() {
-        PENDING.with(|p| p.set(Pending::Nothing));
-        // Large shapes use the driver. Limit cached key storage to 130 words per entry.
-        if !switches().memo || geometries.len() > 32 { return false }
-        return KEY.with(|slot| {
-            let mut key=slot.borrow_mut();
-            if !key_into(&mut key,inputs,geometries) || key.len()>130 {return false}
-            if let Some(words)=super::shape70::get(&key) {
-                *info=words_info(words);
-                return true
-            }
-            PENDING.with(|p| p.set(Pending::Keep));
-            false
-        });
-    }
     if !switches().memo || MEMO_FULL.load(Ordering::Relaxed) {
         return false;
     }
@@ -233,10 +218,6 @@ pub(super) fn prebuild_asked(info: &D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREB
     }
     if !matches!(PENDING.with(|p| p.replace(Pending::Nothing)), Pending::Keep) {
         return;
-    }
-    if larp_shader::void70_enabled() {
-        KEY.with(|slot| super::shape70::store(&slot.borrow(),info_words(info)));
-        return
     }
     let misses = MEMO_COUNTS[1].fetch_add(1, Ordering::Relaxed) + 1;
     let kept = KEY.with(|k| {

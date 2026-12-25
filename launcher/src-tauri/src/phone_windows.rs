@@ -1,5 +1,5 @@
 //! Programs on the in-game phone have their windows hidden everywhere else
-//! (`larp-hle`, `phone_exe.rs`). The game notes them in
+//! (Classic's `larp-hle` `phone_exe.rs`, Native's `darner-pc` `phone/exe.rs`). The game notes them in
 //! `apps/hidden-windows.txt`. Once it is gone, whatever way it went, the
 //! windows opened for the phone are closed, and the user's own are given back.
 

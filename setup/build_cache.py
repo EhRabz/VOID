@@ -40,9 +40,22 @@ def configure_deflate(source, env):
     env['LARP_DEFLATE_SRC'] = str(root)
 
 
+def mark_cargo_cache(cache):
+    # Cargo marks only the target folders it creates itself, and refuses to clean one without the mark.
+    # This script creates the folder first. A folder with other contents is left alone.
+    cache.mkdir(parents=True, exist_ok=True)
+    tag = cache / 'CACHEDIR.TAG'
+    if tag.exists():
+        return
+    ours = (cache / '.rustc_info.json').is_file() or any(cache.glob('.void-*-source-v2.sha256'))
+    if ours or not any(cache.iterdir()):
+        tag.write_text('Signature: 8a477f597d28d172789f06886806bc55\n'
+                       '# This file is a cache directory tag created by the VOID build.\n', encoding='ascii')
+
+
 def refresh_workspace_cache(source, env, profile, packages, revision, scope):
     cache = Path(env['CARGO_TARGET_DIR']).resolve()
-    cache.mkdir(parents=True, exist_ok=True)
+    mark_cargo_cache(cache)
     cargo_profile = 'release' if profile == 'fast' else profile
     stamp = cache / f'.void-{scope}-{cargo_profile}-source-v2.sha256'
     digest = hashlib.sha256()

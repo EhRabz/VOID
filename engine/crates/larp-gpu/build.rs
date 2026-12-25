@@ -3,6 +3,7 @@
 
 fn main() {
     println!("cargo:rerun-if-changed=d3d12ma");
+    println!("cargo:rerun-if-changed=phone_hold");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
@@ -19,4 +20,10 @@ fn main() {
         .file("d3d12ma/seh_guard.c")
         .warnings(false)
         .compile("larp_seh_guard");
+    cc::Build::new()
+        .cpp(true)
+        .std("c++17")
+        .file("phone_hold/hold.cpp")
+        .warnings(false)
+        .compile("void_phone_hold");
 }

@@ -86,6 +86,9 @@ pub struct Exe {
     pub zoom: u16,
     #[serde(default)]
     pub close_on_leave: bool,
+    /// Shown in a wide window over the game, not on the phone.
+    #[serde(default)]
+    pub sideways: bool,
 }
 
 fn default_zoom() -> u16 {
@@ -128,7 +131,7 @@ pub struct ExeInfo {
 /// The name and icon a picked program shows in Windows.
 #[tauri::command]
 pub fn app_exe_info(path: String) -> Reply<ExeInfo> {
-    check_exe(&Exe { path: path.clone(), args: String::new(), zoom: default_zoom(), close_on_leave: false })?;
+    check_exe(&Exe { path: path.clone(), args: String::new(), zoom: default_zoom(), close_on_leave: false, sideways: false })?;
     let file = Path::new(&path);
     if !file.is_file() {
         return Err("That program was not found".into());
@@ -647,7 +650,9 @@ mod tests {
         assert!(menu.exe.is_none());
         assert!(!serde_json::to_string(&menu).unwrap().contains("exe"), "menus are saved as before");
         let program = draft(r#","exe":{"path":"C:\\My Tools\\a.exe"}"#).exe.unwrap();
-        assert_eq!((program.zoom, program.close_on_leave), (125, false));
+        assert_eq!((program.zoom, program.close_on_leave, program.sideways), (125, false, false));
+        let wide = draft(r#","exe":{"path":"C:\\My Tools\\a.exe","sideways":true}"#);
+        assert!(serde_json::to_string(&wide).unwrap().contains(r#""sideways":true"#), "the engines read it");
         assert!(check_exe(&program).is_ok());
         for bad in ["a.exe", r"\\server\share\a.exe", r"C:\a\..\b.exe", r"C:\a.bat", r"C:\a.txt:b.exe", "C:\\a\".exe", ""] {
             assert!(check_exe(&Exe { path: bad.into(), ..program.clone() }).is_err(), "{bad}");

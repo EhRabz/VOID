@@ -110,7 +110,6 @@ use crate::host::{HostList, host, transition};
 use crate::sparse::{Class, Span, Sparse};
 
 mod opt;
-pub(crate) mod shape70;
 mod scratch;
 
 /// The pool's size, `LARP_RT_POSITIONS_MB` (MiB, 1 to 4095: a pool offset is a dword),
@@ -454,22 +453,6 @@ impl Runs {
         Runs(BTreeMap::from([(0, len)]))
     }
 
-    // Keep a large contiguous hole for future builds when a tighter hole
-    // is nearby. Stop after inspecting eight more runs. No allocation or
-    // second index while the slab mutex is held.
-    fn fit70(&mut self, len:u64)->Option<u64> {
-        let mut it=self.0.iter();
-        let (&mut_at,&mut_size)=it.find(|(_,size)| **size>=len)?;
-        let (mut at,mut size)=(mut_at,mut_size);
-        for (&next,&room) in it.take(8) {
-            if size==len {break}
-            if room>=len && room<size {at=next; size=room;}
-        }
-        self.0.remove(&at);
-        if size>len {self.0.insert(at+len,size-len);}
-        Some(at)
-    }
-
     /// The first free run of `len` bytes.
     fn take(&mut self, len: u64) -> Option<u64> {
         let (&at, &free) = self.0.iter().find(|e| *e.1 >= len)?;
@@ -495,21 +478,6 @@ impl Runs {
         }
         self.0.insert(from, n);
     }
-}
-
-#[test]
-fn v70_preserves_contiguous_space() {
-    let mut spans=Runs::new(2048);
-    assert_eq!(spans.take(1024),Some(0));
-    assert_eq!(spans.take(512),Some(1024));
-    spans.give(0,1024);
-    assert_eq!(spans.fit70(512),Some(1536));
-    assert_eq!(spans.fit70(1024),Some(0));
-    assert_eq!(spans.fit70(1),None);
-    spans.give(0,1024);
-    spans.give(1536,512);
-    spans.give(1024,512);
-    assert_eq!(spans.fit70(2048),Some(0));
 }
 
 /// The pool's ranges: free ones by offset, and what is in use (for the report).
@@ -1991,11 +1959,6 @@ impl Lease {
         let mut s = slabs();
         let found = if len > SLAB_OWN {
             None
-        } else if larp_shader::void70_enabled() {
-            s.by_id.iter_mut().find_map(|(&id,b)| {
-                if b.len.saturating_sub(b.used)<len {return None}
-                b.free.fit70(len).map(|at|(id,at))
-            })
         } else {
             s.by_id.iter_mut().find_map(|(&id, b)| b.free.take(len).map(|at| (id, at)))
         };
@@ -2048,11 +2011,6 @@ impl Drop for Lease {
 }
 
 /// The slabs now: (leases, their bytes, slabs, their bytes, slabs of one structure each).
-pub(crate) fn slab_sample70()->Option<(u64,u64)> {
-    let s=SLABS.try_lock().ok()?;
-    Some((s.leased,s.by_id.values().map(|b| b.len).sum()))
-}
-
 #[cfg(feature = "diagnostics")]
 fn slab_counts() -> (u64, u64, usize, u64, usize) {
     let s = slabs();

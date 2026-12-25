@@ -1,26 +1,26 @@
-<!-- VOID 1.0.4: public release series; native updater. -->
+<!-- VOID 2.0.0: public release series; native updater. -->
 <div align="center">
 
 <img src="launcher/public/void.png" alt="VOID" width="340">
 
 # VOID
 
-**Xbox Series X / S translation-layer launcher and performance development project for Windows.**
+**Xbox Series X / S native engine, translation layer and launcher for Windows.**
 
 · Developed by [EhRabz](https://github.com/EhRabz)
 
-![Version](https://img.shields.io/badge/version-1.0.4-white?style=flat-square)
+![Version](https://img.shields.io/badge/version-2.0.0-white?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-555555?style=flat-square)
 ![Status](https://img.shields.io/badge/status-experimental-orange?style=flat-square)
 ![License](https://img.shields.io/badge/license-GPL--3.0-555555?style=flat-square)
 
-[Features](#features) · [Installation](#installation) · [App Maker](#app-maker) · [Forge](#forge) · [Recall](#recall) · [Scheduling](#scheduling) · [Changelog](changelog.md)
+[Features](#features) · [Engines](#engines) · [Installation](#installation) · [App Maker](#app-maker) · [Forge](#forge) · [Recall](#recall) · [Scheduling](#scheduling) · [Changelog](changelog.md)
 
 </div>
 
 ## What is VOID?
 
-VOID is a standalone Windows launcher and experimental Xbox Series X/S translation layer. It brings graphics configuration, live in-game settings, GPU profiling and optimization experiments into one interface.
+VOID is a standalone Windows launcher with two experimental engines for an Xbox Series X/S game: one runs it as a native Windows program, the other translates the console program while it runs. VOID brings graphics configuration, live in-game settings, GPU profiling and optimization experiments into one interface.
 
 The goal is to improve **native rendering performance, frame consistency and resource efficiency without sacrificing visual quality**. Frame generation is available separately; it is not a substitute for improving native FPS.
 
@@ -40,6 +40,7 @@ VOID remains under active development. Experimental features are evaluated again
 - **Mod manager** — manage compatible external mods without bundling a VISE runtime.
 - **Save manager** — import existing saves and access the save folder.
 - **Release selector** — check for and select verified public releases directly in the launcher.
+- **Benchmark** — repeatable camera flights powered by [VIrage](https://github.com/VIrage-bench/VIrage), with variants, run history and a shareable picture.
 - **Automated benchmarking** — configurable runs and AFK queues in Forge.
 - **Performance controls** — recording workers, GPU detiling, heap preparation and optional engine settings.
 - **Forge** — shader experimentation, native benchmarking, GPU timing captures and session analysis.
@@ -47,6 +48,26 @@ VOID remains under active development. Experimental features are evaluated again
 - **Scheduling** — synchronization and submission diagnostics, fence-query experiments and recording-order tests.
 - **Shader cache controls** — full precompile by default, adaptive compilation workers, headless Warm Cache and confirmed Clear Cache.
 - **Live console** — default-on auto-scroll, Copy All and saved session logs.
+
+## Engines
+
+Choose the engine on the Play screen or at the top of **Settings**.
+
+| | Native (default) | Classic |
+| --- | --- | --- |
+| How it works | Makes a Windows program from your own game files and runs that | Runs the console program and translates its graphics and system calls |
+| In-game menu and performance panel | F10 and F9 | F10 and F9, the same |
+| Upscaling | DLSS, FSR | DLSS, FSR, DittoSR |
+| Frame generation | DLSS (RTX 40 and newer; RTX 20 and 30 with the MFG Unlocker), FSR and MVFG (any card) | DLSS, FSR, MVFG, DittoSR and the MFG options |
+| Mods | DLL, ASI, VISE and title script mods | DLL, ASI, VISE and title script mods |
+| App Maker, PC programs on the phone | Yes | Yes |
+| Forge, Recall, Scheduling, Benchmark | No | Yes |
+
+**Native needs** Resizable BAR, a graphics card with mesh shaders and ray tracing (RTX 20, RX 6000 or newer) and a current driver. Its first start makes a file of about 1 GB from your game and then warms the shaders for your card, which needs about 7 GB of free space. A bar shows the time left, and **Stop** keeps what is ready. If your PC can't run it, VOID says why and offers Classic.
+
+NVIDIA developer driver 635.05 breaks the native engine's picture. Use a regular driver for Native; only shader model 6.10 in Classic needs 635.05.
+
+Both engines use the same saves. Before the native engine starts for the first time, VOID copies them to `Documents\VOID\backup-before-2.0`.
 
 ## Installation
 
@@ -68,11 +89,11 @@ These are software prerequisites, not guaranteed minimum gaming specifications. 
 
 1. Download the verified **VOID.exe** from [GitHub Releases](https://github.com/EhRabz/VOID/releases) when available.
 2. Place it in a writable folder and open it.
-3. Select **Install runtime** if prompted.
+3. Select **Install**. VOID downloads the rest of its files once, about 300 MB, and opens again when it is done.
 4. Select the folder containing your own `game_scarlett_master.exe` and complete first-run setup.
 5. Choose your console profile and graphics settings, then press **Play**.
 
-The patched engine and original backup are packed into the executable. The native updater retrieves verified runtime dependencies from the matching repository revision. Consumers do not need Python, Rust or a source checkout for normal installation and updates; optional developer and Forge analysis tools may require Python. Game files are not included.
+Both engines and the original backup are packed into the executable. The native updater retrieves verified runtime dependencies from the matching repository revision. Consumers do not need Python, Rust or a source checkout for normal installation and updates; optional developer and Forge analysis tools may require Python. Game files are not included.
 
 ### Updating an existing installation
 
@@ -82,7 +103,7 @@ Click the version number in the top bar to select a compatible public release. U
 
 ### Build from source
 
-1. Download and extract the complete source archive. The public repository tracks the launcher, build scripts and changed engine source; the full source archive includes the required upstream engine tree and original runtime.
+1. Download and extract the complete source archive to a short path such as `C:\VOID`. The public repository tracks the launcher, build scripts and changed engine source; the full source archive includes the required upstream engine tree and original runtime.
 2. Install the developer prerequisites above. If pnpm is missing, run `npm install -g pnpm`.
 3. Close VOID and the game, then run **Build VOID.cmd** from the project root.
 4. Open the generated **VOID.exe**.
@@ -91,7 +112,7 @@ The standard build now includes App Maker. No separate test launcher is required
 
 | Command | Purpose |
 | --- | --- |
-| `"Build VOID.cmd"` | Build launcher and prepare the engine |
+| `"Build VOID.cmd"` | Build launcher and prepare both engines |
 | `"Build VOID.cmd" launcher` | Rebuild launcher with a matching prepared engine |
 | `"Build VOID.cmd" clean` | Rebuild with a clean workspace cache |
 | `"Build VOID.cmd" reuse "PATH"` | Import a compatible, verified engine build |
@@ -109,7 +130,7 @@ App Maker integrates user-created apps into the native in-game phone without mod
 - **Native phone integration:** custom home-screen tiles, phone display and supported command execution.
 - **Command browser:** supported commands appear directly in their categories. Unavailable commands are grouped at the bottom under **Not implemented yet**.
 - **Parameters:** changes apply to the draft automatically; no separate Apply Parameters button.
-- **PC programs:** **Add a PC program** in the **Phone** tab puts a program of your PC on the phone. Its window is drawn on the phone and hidden everywhere else, and mouse, keyboard or controller go to it. Esc, F12 or B goes back. Programs that run as administrator and most PC games can't be used this way. Only add programs you trust: they run with your normal Windows rights.
+- **PC programs:** **Add a PC program** in the **Phone** tab puts a program of your PC on the phone. Its window is drawn on the phone and hidden everywhere else, and mouse, keyboard or controller go to it. Esc, F12 or B goes back. **Project sideways** has your character hold the phone sideways, with the program in widescreen on its screen. Programs that run as administrator and most PC games can't be used this way. Only add programs you trust: they run with your normal Windows rights.
 - **Live Push:** publish changes to the running runtime, or save the app locally.
 
 Apps are stored in `%LOCALAPPDATA%\VOID\apps`. Some commands remain unavailable until the relevant native runtime implementation is added. Only supported commands are expected to execute.
@@ -153,9 +174,13 @@ The scheduling subsystem investigates how CPU-recorded work reaches the GPU, inc
 | Scheduling GPU trace (light) | Captures GPU timing and submission-gap information |
 | Scheduling Reflex sleep off | Tests disabling the pre-tick Reflex sleep while retaining its initialization and markers |
 
-## Current version: 1.0.4
+## Current version: 2.0.0
 
-1.0.4 brings a new launcher design, a shader model setting (Automatic or 6.6 to 6.10) and a Forge test that runs with your own Play settings. On NVIDIA, shader model 6.10 needs developer driver 635.05; without it, Automatic uses the next model down. See the [public changelog](changelog.md) for details.
+2.0.0 adds the native engine, which runs the game as a Windows program, and one loading bar with the time left while shaders are warmed. See the [public changelog](changelog.md) for details.
+
+1.0.5 makes the first install much faster, with one progress bar. It fixes switching back to an older version, and removes shader folders and an experimental renderer that normal Play never used.
+
+1.0.4 brings a new launcher design, a shader model setting (Automatic or 6.6 to 6.10) and a Forge test that runs with your own Play settings. On NVIDIA, shader model 6.10 needs developer driver 635.05; without it, Automatic uses the next model down.
 
 1.0.3 puts programs from your PC on the in-game phone, adds NVIDIA Reflex modes to the launcher and F10, and extends the AFK benchmark queue.
 
@@ -184,9 +209,11 @@ The focus remains on native performance and visual correctness. Experimental opt
 | Location | Contents |
 | --- | --- |
 | `%LOCALAPPDATA%\VOID` | Runtime binaries, shaders, cache, launcher settings and WebView data |
+| `%LOCALAPPDATA%\VOID\native` | The native engine's program and the file made from your game |
 | `%LOCALAPPDATA%\VOID\apps` | App Maker apps and registry |
 | `%LOCALAPPDATA%\VOID\logs` | Normal gameplay logs |
 | `%LOCALAPPDATA%\VOID\forge\logs` | Forge capture logs |
+| `%LOCALAPPDATA%\VOID\forge\virage` | VIrage and the runs of the Benchmark tab |
 | `Documents\VOID\data` | Saves and player data (including redirected Documents) |
 
 **Save location:** All saved games and player data are stored in your Windows Documents folder under `Documents\VOID\data`, not in the launcher folder or LocalAppData. For the current game, saves are located under `Documents\VOID\data\7952987A\saves`. You can open the folder directly from the launcher's **Files** tab.
@@ -203,7 +230,7 @@ When opening an [issue](https://github.com/EhRabz/VOID/issues), include your VOI
 
 ## Project status
 
-VOID 1.0.4 continues public versioning while the translation layer remains an experimental development project. Rendering issues, instability and hardware-specific incompatibilities are possible. Performance gains are not guaranteed.
+VOID 2.0.0 continues public versioning while both engines remain experimental development projects. Rendering issues, instability and hardware-specific incompatibilities are possible. Performance gains are not guaranteed.
 
 The source package has passed local source, version, cache, packaging and App Maker checks. A final Windows build and gameplay regression test are still required before distributing the compiled public executable.
 
@@ -212,7 +239,9 @@ For the complete version history, including test results and limitations, see th
 ## Credits and licensing
 
 - **VOID:** [EhRabz](https://github.com/EhRabz).
+- **Native engine:** [Darner](https://git.gtahub.st/TrustNo1/Darner/) by TrustNo1 and its contributors, built on Hustler by CoinTosser (both GPL-3.0-or-later). See [CREDITS](native/CREDITS.md) and [NOTICE](native/NOTICE.md).
 - **Launcher:** Rust, Tauri, TypeScript and Vite.
+- **Benchmark tab:** [VIrage](https://github.com/VIrage-bench/VIrage) by The VIrage Team (GPL-3.0-or-later), downloaded from its own release on first use. The tab is modeled on the Benchmark page of VODKA (GPL-3.0).
 - **Third-party technologies:** NVIDIA DLSS/Streamline, AMD FidelityFX, [DittoSR by Vancete](https://github.com/Vancete/DittoSR), Microsoft Direct3D 12 and SDL, where applicable.
 
 The repository includes the [GNU GPL v3 license](LICENSE). Third-party components remain subject to their respective licenses and notices. VOID is an independent project and is not affiliated with or endorsed by the game publisher, Microsoft, NVIDIA or AMD.

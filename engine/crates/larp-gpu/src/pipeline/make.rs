@@ -668,29 +668,7 @@ pub(crate) fn ready(p: &Arc<Pending>) -> Option<&HostPipeline> {
     p.made.get()?.as_ref()
 }
 
-// An indirect mesh draw can arrive during a worker compilation. Give pending
-// work a single small shared allowance per frame. Never wait on failed PSOs.
-pub(super) fn late_mesh70(p:&Arc<Pending>)->Option<&HostPipeline> {
-    let frame=crate::frame::current();
-    if p.made.get().is_none() {
-        static SPENT: Mutex<FrameSpent> = Mutex::new((None, Duration::ZERO));
-        run_with_frame_budget(&SPENT,Duration::from_micros(450),frame,|left| until_made(p,left));
-    }
-    if let Some(Some(host))=p.made.get() {
-        MESH_RECOVERED.fetch_add(1,Ordering::Relaxed);
-        return Some(host)
-    }
-    let (state,counter)=if p.made.get().is_some() {("unavailable",&MESH_FAILED)} else {("pending",&MESH_PENDING)};
-    let n=counter.fetch_add(1,Ordering::Relaxed)+1;
-    if n<=4 || n.is_power_of_two() {
-        tracing::warn!("VOID70 mesh frame={} state={} key={} shaders={:?} count={}",frame,state,p.key(),p.shaders,n);
-    }
-    None
-}
-static MESH_RECOVERED: AtomicU64=AtomicU64::new(0);
-static MESH_FAILED: AtomicU64=AtomicU64::new(0);
-static MESH_PENDING: AtomicU64=AtomicU64::new(0);
-pub(crate) fn report70() {
+pub(crate) fn report72() {
     crate::shader_cache::report79();
     if larp_shader::void72_enabled() || crate::rt::traversal73_enabled() {
         let (top,bottom)=crate::rt::traversal73_counts();
@@ -699,13 +677,6 @@ pub(crate) fn report70() {
             u8::from(larp_shader::void72_enabled()),u8::from(crate::rt::traversal73_enabled()),
             larp_shader::VOID72_MOVED.load(Ordering::Relaxed),larp_shader::VOID72_REMAT.load(Ordering::Relaxed),larp_shader::VOID72_BLOCKS.load(Ordering::Relaxed),top,bottom,hits,misses);
     }
-    if !larp_shader::void70_enabled(){return}
-    let [hit,miss,evict]=crate::rt::shape70::counts();
-    let sample=crate::rt::slab_sample70();
-    let (leased,reserved)=sample.unwrap_or_default();
-    tracing::info!("VOID70 active=1 rewrites={} reordered_blocks={} rt_hits={} rt_misses={} rt_evictions={} rt_sample={} rt_used_bytes={} rt_reserved_bytes={} mesh_recovered={} mesh_pending={} mesh_unavailable={}",
-        larp_shader::VOID70_REDUCED.load(Ordering::Relaxed),larp_shader::VOID70_SCHEDULED.load(Ordering::Relaxed),
-        hit,miss,evict,u8::from(sample.is_some()),leased,reserved,MESH_RECOVERED.load(Ordering::Relaxed),MESH_PENDING.load(Ordering::Relaxed),MESH_FAILED.load(Ordering::Relaxed));
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2991,8 +2962,12 @@ pub(super) fn void_warm_catalog() -> Result<(), String> {
     let mut queued = 0u64;
     let mut missing = 0u64;
     let mut last = Instant::now();
+    // The launcher's bar needs to know the end: every record of the list, and the second form some of them have.
+    let mut total = quads.len() as u64;
+    super::created::visit_list(|_| total += 1);
     let report = |queued: u64, missing: u64| {
-        println!("VOID_WARM pipelines processed={} queued={queued} remaining={} workers={} missing={missing}",
+        let done = (FINISHED.load(Ordering::Relaxed) as u64 + missing).min(total);
+        println!("VOID_WARM pipelines step=2 steps=2 done={done} total={total} processed={} queued={queued} remaining={} workers={} missing={missing}",
             FINISHED.load(Ordering::Relaxed), waiting(), BUSY.load(Ordering::Relaxed));
     };
     super::created::visit_list(|listed| {

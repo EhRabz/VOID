@@ -75,6 +75,8 @@ class AppMakerCacheTests(TestCase):
             with patch.object(build_cache.subprocess,'run') as run:
                 build_cache.refresh_workspace_cache(*args)
                 run.assert_not_called()
+                tag=(root/'cache'/'CACHEDIR.TAG').read_text()
+                self.assertTrue(tag.startswith('Signature: 8a477f597d28d172789f06886806bc55'))
                 (root/'cache'/'release').mkdir()
                 run.side_effect=RuntimeError('clean failed')
                 with self.assertRaisesRegex(RuntimeError,'clean failed'):
@@ -82,6 +84,13 @@ class AppMakerCacheTests(TestCase):
                 run.reset_mock(side_effect=True)
                 build_cache.refresh_workspace_cache(root,env,'release',['larp'],'two','engine')
                 run.assert_called_once()
+
+    def test_only_build_caches_are_marked(self):
+        with TemporaryDirectory() as root:
+            for name,mark in (('.rustc_info.json',True),('.void-engine-release-source-v2.sha256',True),('photo.jpg',False)):
+                folder=Path(root)/name.strip('.'); folder.mkdir(); (folder/name).write_text('x')
+                build_cache.mark_cargo_cache(folder)
+                self.assertEqual((folder/'CACHEDIR.TAG').is_file(),mark)
 
     def test_build_scripts_resolve_at_runtime(self):
         for name in ('apps/larp/build.rs','crates/larp-deflate/build.rs'):

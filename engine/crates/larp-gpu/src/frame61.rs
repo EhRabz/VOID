@@ -2,6 +2,7 @@
 //! a frame, so only predecessors that have actually been submitted are used.
 //! Native lists stay intact. Resource edges guide placement, never authorise
 //! deleting a D3D barrier or skipping the existing cross-flight checks.
+pub(crate) mod graph;
 pub(crate) mod next;
 use next::Reason;
 use crate::host::FastMap as HashMap;
@@ -15,7 +16,6 @@ pub(crate) enum Mode {
     Serial,
     Adaptive,
     Serial62,
-    Shadow62,
     Adaptive62,
     Adaptive63,
     Observe69,
@@ -26,7 +26,6 @@ pub(crate) fn mode() -> Mode {
         Ok("serial") => Mode::Serial,
         Ok("adaptive") => Mode::Adaptive,
         Ok("serial62") => Mode::Serial62,
-        Ok("shadow62") => Mode::Shadow62,
         Ok("adaptive62") => Mode::Adaptive62,
         // Keep resource telemetry, but leave the title's physical lanes
         // and wait values intact. Ordinary V63A remains adaptive.
@@ -41,7 +40,7 @@ pub(crate) fn legacy_batches() -> bool {
 }
 #[inline]
 pub(crate) fn enabled() -> bool {
-    !matches!(mode(), Mode::Off | Mode::Serial62 | Mode::Shadow62)
+    !matches!(mode(), Mode::Off | Mode::Serial62)
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Op {

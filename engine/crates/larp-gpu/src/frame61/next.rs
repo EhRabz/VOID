@@ -4,7 +4,7 @@ use super::{Mode, Op, mode};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 #[inline]
 pub(crate) fn active() -> bool {
-    matches!(mode(), Mode::Serial62 | Mode::Shadow62 | Mode::Adaptive62)
+    matches!(mode(), Mode::Serial62 | Mode::Adaptive62)
 }
 #[inline]
 pub(crate) fn adaptive() -> bool {
@@ -77,16 +77,6 @@ pub(super) fn record_reasons(mut bits: u32, signal: bool, pinned: bool) {
         REASONS[bits.trailing_zeros() as usize].fetch_add(1, Relaxed);
         bits &= bits - 1;
     }
-}
-static SHADOW_BOUND: AtomicU64 = AtomicU64::new(0);
-static SHADOW_FALLBACK: AtomicU64 = AtomicU64::new(0);
-pub(crate) fn shadow(replaced: bool) {
-    (if replaced {
-        &SHADOW_BOUND
-    } else {
-        &SHADOW_FALLBACK
-    })
-    .fetch_add(1, Relaxed);
 }
 static SIGNALS: AtomicU64 = AtomicU64::new(0);
 static ELIGIBLE: AtomicU64 = AtomicU64::new(0);
@@ -181,7 +171,7 @@ pub(crate) fn report() {
         let _ = write!(reasons, " pin_{label}={}", n.load(Relaxed));
     }
     tracing::info!(
-        "VOID62_PLAN adaptive={} eligible={} completion_packets={} cuts={} extra_groups={} binds={} fused_binds={} skipped_clears={} memo_hits={} shadow_bound={} shadow_fallback={}{}",
+        "VOID62_PLAN adaptive={} eligible={} completion_packets={} cuts={} extra_groups={} binds={} fused_binds={} skipped_clears={} memo_hits={}{}",
         u8::from(adaptive()),
         ELIGIBLE.load(Relaxed),
         SIGNALS.load(Relaxed),
@@ -191,8 +181,6 @@ pub(crate) fn report() {
         FUSED.load(Relaxed),
         ELIDED.load(Relaxed),
         MEMO.load(Relaxed),
-        SHADOW_BOUND.load(Relaxed),
-        SHADOW_FALLBACK.load(Relaxed),
         reasons
     );
 }

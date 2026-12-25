@@ -5,7 +5,14 @@
 /launcher/target/
 /launcher/src-tauri/target/
 /engine/target/
+/native/target/
+/native/game/target/
 /setup/engine-build/
 /release-notes.md
 __pycache__/
 *.pyc
+# Made by a build
+/setup/engine.json
+/setup/native.json
+/bin/void-native.exe
+/bin/void-native.new

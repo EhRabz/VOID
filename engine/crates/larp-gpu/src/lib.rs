@@ -68,6 +68,7 @@ mod mvfg;
 pub mod capture;
 mod card_pool;
 pub mod console;
+pub mod phone_hold;
 pub mod copyback;
 mod copyslab;
 #[cfg(feature = "diagnostics")]
@@ -81,7 +82,6 @@ mod cullfirst;
 pub mod descriptor;
 pub mod device;
 mod draw;
-mod render51;
 mod render6;
 mod frame61;
 mod frame63;

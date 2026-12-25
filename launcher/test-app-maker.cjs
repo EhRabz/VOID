@@ -56,7 +56,7 @@ const controls=m.rowControls(row,0);
 assert(!controls.includes('Apply Parameters')); assert(!controls.includes('available for testing')); assert(!controls.includes('<textarea')); assert(controls.includes('data-am-arg'));
 // A program of this PC: picked, named and drawn by itself, saved with the
 // app, and read back; menus are saved as they were.
-const el=()=>({onclick:null});
+const el=()=>({onclick:null,focus(){}});
 const root={isConnected:true,innerHTML:'',querySelector:s=>s==='canvas'?null:el(),querySelectorAll:()=>[]};
 const press=(am,extra={})=>root.onclick({target:{closest:()=>({disabled:false,dataset:{am,...extra}})}});
 const esc=s=>s.replace(/&/g,'&amp;').replace(/"/g,'&quot;');
@@ -70,9 +70,12 @@ const esc=s=>s.replace(/&/g,'&amp;').replace(/"/g,'&quot;');
   assert(root.innerHTML.includes('am-exe-file')); assert(root.innerHTML.includes(esc(picked))); assert(root.innerHTML.includes('My &quot;Tool&quot;'));
   assert(!root.innerHTML.includes('Page title')); assert(!root.innerHTML.includes('+ Folder')); assert(!root.innerHTML.includes('<h3>Pages</h3>'));
   root.oninput({target:{dataset:{amExe:'args'},value:'--one "two"'}}); root.oninput({target:{dataset:{amExe:'zoom'},value:'150'}}); root.oninput({target:{dataset:{amExe:'close'},checked:true}});
+  assert(root.innerHTML.includes('Size on the phone')); assert(root.innerHTML.includes('Phone preview')); assert(!root.innerHTML.includes('am-wide'));
+  root.oninput({target:{dataset:{amExe:'sideways'},checked:true}});
+  assert(root.innerHTML.includes('Size on the phone')); assert(root.innerHTML.includes('Sideways preview')); assert(root.innerHTML.includes('class="am-wide" width="1024" height="512"')); assert(root.innerHTML.includes('data-am-exe="sideways" checked'));
   await press('publish');
   assert.equal(saved.length,1); assert.equal(saved[0].length,2); assert(!('exe' in saved[0][0])); assert.equal(saved[0][0].menu,stored[0].menu);
-  assert.deepEqual(saved[0][1].exe,{path:picked,args:'--one "two"',zoom:150,close_on_leave:true});
+  assert.deepEqual(saved[0][1].exe,{path:picked,args:'--one "two"',zoom:150,close_on_leave:true,sideways:true});
   const back=(stored.splice(0,1,saved[0][1]),await m.loadProject()); assert.deepEqual(back.apps[0].exe,saved[0][1].exe);
   console.log('App Maker program tests passed.');
 })().catch(e=>{console.error(e);process.exit(1)});

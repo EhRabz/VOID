@@ -1,18 +1,10 @@
 from pathlib import Path
 import shader_build
 import build_cache
-import render51
-import lighting65
-import shaders66
-import shaders67
-import shaders68
-import shaders75
-import shaders76
 from cold_pipeline import patch_pipeline
 import headless_warm
 import warning_cleanup
 import sm610
-import mesh70
 import void_perf_ports
 import void_perf_ports_456
 import void_perf_ports_789
@@ -590,20 +582,36 @@ def archive_prefix(z):
     if not prefix.endswith(COMMIT): raise RuntimeError('Source archive revision mismatch')
     return prefix
 
+def identity(folder):
+    """One hash for a whole shader folder. The launcher checks the same one."""
+    # Stable path order, an unambiguous separator, then a fixed-size digest.
+    h=hashlib.sha256()
+    for name in sorted(p.relative_to(folder).as_posix() for p in folder.rglob('*') if p.is_file()):
+        h.update(name.encode('utf-8')+b'\0')
+        h.update(bytes.fromhex(shader_build.digest(folder/name)))
+    return h.hexdigest()
+
 def recipe_revision():
     h=hashlib.sha256()
-    for p in [Path(__file__), ROOT/'setup'/'mesh70.py', ROOT/'setup'/'shader_build.py', ROOT/'setup'/'build_cache.py', ROOT/'setup'/'render51.py', ROOT/'setup'/'lighting65.py', ROOT/'setup'/'shaders66.py', ROOT/'setup'/'shaders67.py', ROOT/'setup'/'shaders68.py', ROOT/'setup'/'shaders75.py', ROOT/'setup'/'shaders76.py']:
+    for p in [Path(__file__), ROOT/'setup'/'shader_build.py', ROOT/'setup'/'build_cache.py']:
         h.update(p.read_bytes())
     h.update(json.loads((ROOT/'launcher'/'package.json').read_text(encoding='utf-8'))['version'].encode())
     for p in sorted((ROOT/'setup').glob('void_*.rs')):
         h.update(p.name.encode()+b'\0'+p.read_bytes())
-    h.update(render51.identity(ROOT/'bin'/'shader-replace').encode())
+    h.update(identity(ROOT/'bin'/'shader-replace').encode())
     source=ROOT/'engine'
     for p in sorted(source.rglob('*')):
         if p.is_file() and 'target' not in p.relative_to(source).parts:
             h.update(p.relative_to(source).as_posix().encode()+b'\0')
             h.update(hashlib.sha256(p.read_bytes()).digest())
     return h.hexdigest()
+
+# Earlier builds left shader copies of old tests in bin: void and two digits.
+def drop_retired(binary):
+    for folder in sorted(binary.glob('void[0-9][0-9]')):
+        if folder.is_dir() and not folder.is_symlink():
+            shutil.rmtree(folder)
+            print(f'Removed old test shaders: bin/{folder.name}',flush=True)
 
 def verify_app_maker_source(source):
     """Reject an incomplete source overlay before starting Cargo or shader work."""
@@ -630,7 +638,7 @@ def verify_app_maker_source(source):
     for name, declaration in required.items():
         path = source / name
         if not path.is_file() or declaration not in path.read_text(encoding='utf-8'):
-            raise RuntimeError(f'Incomplete App Maker source: {path} (missing {declaration}). Extract the complete 1.0.4 ZIP into a new folder.')
+            raise RuntimeError(f'Incomplete App Maker source: {path} (missing {declaration}). Extract the complete 2.0.0 ZIP into a new folder.')
     print('App Maker source check OK: core export, runtime, tick and renderer.', flush=True)
 
 
@@ -642,6 +650,7 @@ def install():
     if len(sys.argv)>1 and sys.argv[1]=='restore': return restore()
     current = sha(BIN)
     verify_app_maker_source(ROOT / 'engine')
+    drop_retired(ROOT / 'bin')
     revision = recipe_revision()
     profile=os.environ.get('VOID_ENGINE_PROFILE','release')
     if profile not in ('release','dist','fast'): raise ValueError('Unknown engine profile')
@@ -661,7 +670,7 @@ def install():
     if MARKER.is_file() and BACKUP.is_file() and sha(BACKUP) == ORIGINAL:
         try:
             marker = json.loads(MARKER.read_text(encoding='utf-8'))
-            if not os.environ.get('VOID_FORCE_ENGINE_BUILD') and marker.get('binary') == current and marker.get('revision') == revision and marker.get('void69_backend')==1 and marker.get('void692_guard')==1 and marker.get('void76_shaders') and marker['void76_shaders']==render51.identity(ROOT/'bin'/'void76') and marker.get('void75_shaders') and marker['void75_shaders']==render51.identity(ROOT/'bin'/'void75') and marker.get('void70_shaders')==render51.identity(ROOT/'bin'/'void70') and marker.get('void68_shaders') and marker['void68_shaders']==render51.identity(ROOT/'bin'/'void68') and marker.get('void67_shaders') and marker.get('void67_shaders')==render51.identity(ROOT/'bin'/'void67') and marker.get('void66_backend')==1 and marker.get('void66_shaders') and marker.get('void66_shaders')==render51.identity(ROOT/'bin'/'void66') and marker.get('void65_backend')==1 and marker.get('void65_lighting') and marker.get('void65_lighting')==render51.identity(ROOT/'bin'/'void65') and marker.get('void64_backend')==1 and marker.get('void63_backend')==1 and marker.get('version')==env['VOID_RELEASE_VERSION'] and marker.get('void62_backend')==1 and marker.get('void62_shadow') and marker.get('void62_shadow')==render51.identity(ROOT/'bin'/'void62') and marker.get('profile') == profile and marker.get('shader_build_id') == shader_id and marker.get('void51_shaders') == render51.identity(ROOT/'bin'/'void51') and marker.get('void51_stock') == render51.identity(ROOT/'bin'/'shader-replace') and not os.environ.get('VOID_RECHECK_SHADERS'):
+            if not os.environ.get('VOID_FORCE_ENGINE_BUILD') and marker.get('binary') == current and marker.get('revision') == revision and marker.get('void69_backend')==1 and marker.get('void692_guard')==1 and marker.get('void64_backend')==1 and marker.get('void63_backend')==1 and marker.get('version')==env['VOID_RELEASE_VERSION'] and marker.get('void62_backend')==1 and marker.get('profile') == profile and marker.get('shader_build_id') == shader_id and marker.get('stock_shaders') == identity(ROOT/'bin'/'shader-replace') and not os.environ.get('VOID_RECHECK_SHADERS'):
                 print('Engine cache hit: verified executable and recipe unchanged.'); return
         except (ValueError, OSError): pass
     build_cache.refresh_workspace_cache(source, env, profile,
@@ -673,36 +682,6 @@ def install():
     args=['--profile','dist'] if profile=='dist' else ['--release']
     build_start=time.monotonic()
     subprocess.run(['cargo','build',*args,'--locked','--timings','-p','larp'],cwd=source,env=env,check=True)
-    print('Building VOID 7 mesh variants for both heap sizes...',flush=True)
-    mesh_id=mesh70.build(source,WORK,ROOT/'bin',env)
-    ay_hash=render51.build(source,WORK,ROOT/'bin',env)
-    try:
-        shadow62=render51.build62(source,WORK,ROOT/'bin',env)
-    except (OSError,ValueError,subprocess.CalledProcessError) as exc:
-        shadow62=None
-        print(f'Optional V62H shadow profile unavailable ({exc}). Other profiles are unaffected.', flush=True)
-    try:
-        lighting = lighting65.build(source,WORK,ROOT/'bin',env)
-    except (OSError,ValueError,subprocess.CalledProcessError) as exc:
-        lighting = None
-        print(f'Optional V65L lighting profile unavailable ({exc}). Stock is unaffected.', flush=True)
-    try:
-        shaders = shaders66.build(source,WORK,ROOT/'bin',env,lighting)
-    except (OSError,ValueError,subprocess.CalledProcessError) as exc:
-        shaders = None
-        print(f'Optional V66 shader profile unavailable ({exc}). V65L and stock are unaffected.', flush=True)
-    try:
-        hot = shaders67.build(source,WORK,ROOT/'bin',env,lighting)
-    except (OSError,ValueError,subprocess.CalledProcessError) as exc:
-        hot = None
-        print(f'Optional V67 shadow profile unavailable ({exc}). Stock and V65L are unaffected.',flush=True)
-    try:
-        regions68 = shaders68.build(source,WORK,ROOT/'bin',env,lighting)
-    except (OSError,ValueError,subprocess.CalledProcessError) as exc:
-        regions68 = None
-        print(f'Optional V68 shader unavailable ({exc}). Stock remains available.',flush=True)
-    cascade75 = shaders75.build(source,WORK,ROOT/'bin',env)
-    cascade76 = shaders75.build(source,WORK,ROOT/'bin',env,'void76',shaders76.specialize)
     shader_build.report(WORK)
     print(f'Cargo engine build wall time: {time.monotonic()-build_start:.1f}s',flush=True)
     new=Path(env['CARGO_TARGET_DIR'])/('dist' if profile=='dist' else 'release')/'larp.exe'
@@ -712,7 +691,7 @@ def install():
         BACKUP.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(BIN,BACKUP)
     tmp=BIN.with_suffix('.new'); shutil.copy2(new,tmp); os.replace(tmp,BIN)
-    MARKER.write_text(json.dumps({'binary':sha(BIN),'revision':revision,'recall_audit':1,'recall_residency':1,'schedule':1,'version':env['VOID_RELEASE_VERSION'],'original':ORIGINAL,'profile':profile,'shader_build_id':shader_id,'ports_vii':1,'ports_viii':1,'void69_backend':1,'void692_guard':1,'void76_shaders':cascade76,'void75_shaders':cascade75,'void70_shaders':mesh_id,'void68_shaders':regions68,'void67_shaders':hot,'void66_backend':1,'void66_shaders':shaders,'void65_backend':1,'void65_lighting':lighting,'void64_backend':1,'void63_backend':1,'void62_backend':1,'void62_shadow':shadow62,'void61_backend':1,'void6_backend':1,'void5_backend':1,'void51_shaders':ay_hash,'void51_stock':render51.identity(ROOT/'bin'/'shader-replace')}),encoding='utf-8')
+    MARKER.write_text(json.dumps({'binary':sha(BIN),'revision':revision,'recall_audit':1,'recall_residency':1,'schedule':1,'version':env['VOID_RELEASE_VERSION'],'original':ORIGINAL,'profile':profile,'shader_build_id':shader_id,'ports_vii':1,'ports_viii':1,'void69_backend':1,'void692_guard':1,'void64_backend':1,'void63_backend':1,'void62_backend':1,'void61_backend':1,'void6_backend':1,'void5_backend':1,'stock_shaders':identity(ROOT/'bin'/'shader-replace')}),encoding='utf-8')
     print(f'Engine installed in {time.monotonic()-started:.1f}s. Original executable preserved.')
 
 if __name__=='__main__':

@@ -13,7 +13,7 @@ class ExperimentRoutes(unittest.TestCase):
         main = (RS / 'main.rs').read_text()
         self.assertIn('matches!(requested_mode,"void72"|"void74")', main)
         self.assertIn('matches!(requested_mode,"void73"|"void74")', main)
-        self.assertIn('else if pressure72 || traversal73 || cascade75 || cascade76 {\n    ("' + profiles['T'] + '"', main)
+        self.assertIn('else if pressure72 || traversal73 {\n    ("' + profiles['T'] + '"', main)
         self.assertIn('cmd.env("VOID_SHADER_PRESSURE72",if pressure72{"1"}else{"0"})', main)
         self.assertIn('cmd.env("VOID_RT_TRAVERSAL73",if traversal73{"1"}else{"0"})', main)
         self.assertIn('forge/pipelines/void72-pressure', main)

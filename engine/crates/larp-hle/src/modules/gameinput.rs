@@ -527,7 +527,12 @@ fn phone_program(id: &str, name: &str, exe: &larp_core::phone_apps::ExeApp, pads
     // The program's picture is put on the phone by its own thread. Only when
     // the phone takes no copies is it shown on the screen instead.
     let native = larp_gpu::overlay::native_phone_enabled();
-    let (fallback, changed) = if native { phone_render_watch(larp_gpu::overlay::native_phone_copy_count()) } else { (true, false) };
+    // A sideways one goes on the phone while she holds it sideways, and on the
+    // screen where she can't.
+    larp_gpu::phone_hold::want(exe.sideways && native);
+    let on_it = native && (!exe.sideways || larp_gpu::phone_hold::takes_it());
+    let copies = larp_gpu::overlay::native_phone_copy_count();
+    let (fallback, changed) = if on_it { phone_render_watch(copies) } else if exe.sideways { phone_on_screen(copies) } else { (true, false) };
     let frame = crate::phone_exe::frame();
     let new = PHONE_MENU_DRAWN.swap(frame, Relaxed) != frame;
     if fallback && (new || changed) {
@@ -1969,11 +1974,20 @@ static PHONE_MENU_DRAWN: std::sync::atomic::AtomicU64 = std::sync::atomic::Atomi
 struct PhoneRenderWatch { copies:u64, last_progress:std::time::Instant, fallback:bool }
 static PHONE_RENDER_WATCH: std::sync::Mutex<Option<PhoneRenderWatch>>=std::sync::Mutex::new(None);
 fn phone_menu_hide() {
+    larp_gpu::phone_hold::want(false);
     if PHONE_MENU_DRAWN.swap(u64::MAX, std::sync::atomic::Ordering::Relaxed) != u64::MAX {
         let previous=PHONE_RENDER_WATCH.lock().unwrap_or_else(|e|e.into_inner()).take();
         larp_gpu::overlay::hide_native_phone();
         if !larp_gpu::overlay::native_phone_enabled()||previous.is_some_and(|w|w.fallback) { larp_gpu::overlay::hide(); }
     }
+}
+/// As `phone_render_watch` for what the phone can't show. (Kept as
+/// a fallback: hiding takes it away, and the phone's own turn begins anew.)
+fn phone_on_screen(copies:u64)->(bool,bool){
+    let mut g=PHONE_RENDER_WATCH.lock().unwrap_or_else(|e|e.into_inner());
+    let changed=!g.as_ref().is_some_and(|w|w.fallback);
+    *g=Some(PhoneRenderWatch{copies,last_progress:std::time::Instant::now(),fallback:true});
+    (true,changed)
 }
 fn phone_render_watch(copies:u64)->(bool,bool){
     let now=std::time::Instant::now();
@@ -2030,7 +2044,7 @@ fn phone_menu_render() {
         })
     } else { None };
     if native {
-        if new_revision { larp_gpu::overlay::show_native_phone(panel.clone(), icon.clone()); }
+        if new_revision { larp_gpu::overlay::show_native_phone(panel.clone(), icon.clone(), false); }
         if !fallback {
             if changed { larp_gpu::overlay::hide(); }
             return;

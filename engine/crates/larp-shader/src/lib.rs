@@ -124,7 +124,6 @@ pub const SWITCHES: &[&str] = &[
     "LARP_VOID5_BACKEND",
     "LARP_SHIFT64",
     "LARP_VOID69",
-    "VOID_RENDER70",
     "LARP_SHADER_SINK_LCA",
     "VOID_SHADER_PRESSURE72",
     "VOID_SHADER79",
@@ -137,15 +136,6 @@ pub const SWITCHES: &[&str] = &[
 pub static VOID64_SHIFT_FOLDS: std::sync::atomic::AtomicU64=std::sync::atomic::AtomicU64::new(0);
 
 pub static VOID69_FOLDS: std::sync::atomic::AtomicU64=std::sync::atomic::AtomicU64::new(0);
-
-/// Count changes to translated programs only, excluding driver cache hits.
-pub static VOID70_REDUCED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-pub static VOID70_SCHEDULED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-pub fn void70_enabled() -> bool {
-    static V7: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *V7.get_or_init(|| std::env::var("VOID_RENDER70").as_deref() == Ok("1"))
-}
-
 
 // Private Forge candidate only; counted when shaders are actually translated.
 pub static VOID72_MOVED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);

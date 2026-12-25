@@ -4,7 +4,7 @@ use reqwest::blocking::Client;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::{collections::{BTreeMap, BTreeSet}, fs, io::{Read, Seek, SeekFrom, Write}, path::{Path, PathBuf}, process::Command, time::{Duration, Instant}};
+use std::{collections::{BTreeMap, BTreeSet}, fs, io::{Read, Seek, SeekFrom, Write}, path::{Path, PathBuf}, process::Command, sync::{Mutex, atomic::{AtomicUsize, Ordering}}, time::{Duration, Instant}};
 use tauri::{AppHandle, State};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -14,8 +14,12 @@ const MAX_FILE: u64 = 128 * 1024 * 1024;
 const MAX_EXE: u64 = 512 * 1024 * 1024;
 const MAX_TOTAL: u64 = 1024 * 1024 * 1024;
 const MAGIC: &[u8;8] = b"VOIDPK01";
+// Before that part, so that older releases, which look at the end alone, still read the rest.
+const NATIVE_MAGIC: &[u8;8] = b"VOIDNP01";
+const NATIVE: &str = "bin/void-native.exe";
 const PENDING: &str = ".void-update/pending";
 const TX: &str = ".void-update/native-transaction";
+const DOWNLOADS: &str = ".void-update/downloads";
 
 fn hex(s: &str, n: usize) -> bool { s.len()==n && s.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)) }
 fn version(s: &str) -> Reply<[u32;3]> {
@@ -86,8 +90,8 @@ pub(super) fn checked(root:&Path,name:&str)->Reply<PathBuf>{
 fn managed(name:&str)->bool{
     if matches!(name,"update.json"|"README.md"|"LICENSE"|"changelog.md"){return true}
     let p:Vec<_>=name.split('/').collect();let ext=name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
-    if p.first()==Some(&"setup"){return p.len()==2&&matches!(ext.as_str(),"py"|"ps1"|"json")&&name!="setup/engine.json"&&name!="setup/f10.json"&&name!="setup/update.py"&&!p[1].starts_with("test_")}
-    p.first()==Some(&"bin")&&p.len()>=2&&name!="bin/larp.exe"&&matches!(ext.as_str(),"exe"|"dll"|"asi"|"luau"|"png"|"dxil"|"txt"|"ini"|"json"|"md"|"license"|"pdb"|"bin"|"views"|"interface")
+    if p.first()==Some(&"setup"){return p.len()==2&&matches!(ext.as_str(),"py"|"ps1"|"json")&&name!="setup/engine.json"&&name!="setup/native.json"&&name!="setup/f10.json"&&name!="setup/update.py"&&!p[1].starts_with("test_")}
+    p.first()==Some(&"bin")&&p.len()>=2&&name!="bin/larp.exe"&&name!=NATIVE&&matches!(ext.as_str(),"exe"|"dll"|"asi"|"luau"|"png"|"dxil"|"txt"|"ini"|"json"|"md"|"license"|"pdb"|"bin"|"views"|"interface")
 }
 #[derive(Clone)]struct Item{size:u64,digest:String,url:String}
 impl Item{
@@ -96,10 +100,43 @@ impl Item{
         Ok(if self.digest.len()==64{file_sha256(p)?==self.digest}else{git_blob(&fs::read(p).map_err(err)?)==self.digest})
     }
     fn download(&self,c:&Client,dst:&Path)->Reply<()>{
-        let data=read_url(c,&self.url,self.size)?;
+        let mut wait=1;
+        loop{match self.download_once(c,dst){Err(_) if wait<=8=>{std::thread::sleep(Duration::from_secs(wait));wait*=2;},r=>return r}}
+    }
+    fn download_once(&self,c:&Client,dst:&Path)->Reply<()>{
+        // Leave a slow connection time for the large files.
+        let r=c.get(&self.url).timeout(Duration::from_secs(120+self.size/50_000)).send().map_err(err)?.error_for_status().map_err(err)?;
+        let mut data=Vec::new();r.take(self.size+1).read_to_end(&mut data).map_err(err)?;
         if data.len() as u64!=self.size || (if self.digest.len()==64{sha256(&data)}else{git_blob(&data)})!=self.digest{return Err(format!("Digest mismatch: {}",dst.display()))}
         fs::create_dir_all(dst.parent().ok_or("Missing parent")?).map_err(err)?;fs::write(dst,data).map_err(err)
     }
+}
+// Most shader folders hold the same files. Each different file is downloaded once, a few at a
+// time, and kept until the install is done, so a stopped install continues where it was.
+fn fetch(c:&Client,root:&Path,launcher:&Path,stage:&Path,files:&BTreeMap<String,Item>)->Reply<Vec<String>>{
+    let store=checked(root,DOWNLOADS)?;fs::create_dir_all(&store).map_err(err)?;
+    let mut names=Vec::new();let mut unique:BTreeMap<&str,&Item>=BTreeMap::new();
+    for(n,i)in files{if !i.matches(&destination(root,launcher,n)?)?{names.push(n.clone());unique.insert(&i.digest,i);}}
+    let total:u64=unique.values().map(|i|i.size).sum();
+    let mut todo=Vec::new();for i in unique.values(){if !i.matches(&store.join(&i.digest))?{todo.push(*i)}}
+    log(root,&format!("Downloading {} files, {} MB",todo.len(),todo.iter().map(|i|i.size).sum::<u64>().div_ceil(1_000_000)));
+    let done=Mutex::new(total-todo.iter().map(|i|i.size).sum::<u64>());
+    let next=AtomicUsize::new(0);let failed=Mutex::new(None::<String>);
+    std::thread::scope(|s|for _ in 0..todo.len().min(8){s.spawn(||while failed.lock().is_ok_and(|f|f.is_none()){
+        let Some(i)=todo.get(next.fetch_add(1,Ordering::Relaxed)) else{break};
+        match i.download(c,&store.join(&i.digest)){
+            Ok(())=>if let Ok(mut d)=done.lock(){*d+=i.size;console_write(&progress(*d,total));},
+            Err(e)=>if let Ok(mut f)=failed.lock(){f.get_or_insert(e);},
+        }
+    });});
+    if !todo.is_empty(){console_line("");}
+    if let Some(e)=failed.into_inner().map_err(err)?{return Err(format!("Download failed: {e}\nOpen VOID and install again. It continues where it stopped."))}
+    for n in &names{let d=checked(stage,n)?;fs::create_dir_all(d.parent().ok_or("Missing parent")?).map_err(err)?;fs::copy(store.join(&files[n].digest),d).map_err(err)?;}
+    Ok(names)
+}
+fn progress(done:u64,total:u64)->String{
+    let part=(done*100).checked_div(total).unwrap_or(100) as usize;let bar=part*30/100;
+    format!("\r  [{}{}] {part:3}%  {} of {} MB ","#".repeat(bar),".".repeat(30-bar),done/1_000_000,total.div_ceil(1_000_000))
 }
 struct Plan{v:String,token:String,files:BTreeMap<String,Item>}
 fn release(c:&Client,selected:Option<&str>)->Reply<Option<Plan>>{
@@ -127,6 +164,9 @@ fn release(c:&Client,selected:Option<&str>)->Reply<Option<Plan>>{
     for row in tree["tree"].as_array().ok_or("Missing tree entries")?{
         let n=row["path"].as_str().ok_or("Missing path")?;
         if row["type"].as_str()==Some("tree")||!managed(n){continue}
+        // Never bring back folders this version removes, even if a repository still has them.
+        // Releases before 1.0.5 get them, because their tests need them.
+        if version(v)?>=[1,0,5]&&retired(n){continue}
         safe(n)?;
         if !seen.insert(n.to_ascii_lowercase())||row["type"].as_str()!=Some("blob")||!matches!(row["mode"].as_str(),Some("100644"|"100755")){return Err("Unsafe repository object".into())}
         let s=row["size"].as_u64().filter(|n|*n<=MAX_FILE).ok_or("Invalid file size")?;
@@ -141,7 +181,7 @@ fn release(c:&Client,selected:Option<&str>)->Reply<Option<Plan>>{
 }
 
 #[derive(Deserialize)]struct EngineMarker{version:String,binary:String,original:String}
-struct Payload{marker:Vec<u8>,engine:Vec<u8>,original:Vec<u8>}
+struct Payload{marker:Vec<u8>,engine:Vec<u8>,original:Vec<u8>,native:Vec<u8>}
 impl Payload{
     fn read(path:&Path,wanted:&str)->Reply<Self>{
         let mut f=fs::File::open(path).map_err(err)?;let size=f.metadata().map_err(err)?.len();
@@ -155,9 +195,19 @@ impl Payload{
         f.read_exact(&mut engine).map_err(err)?;f.read_exact(&mut marker).map_err(err)?;f.read_exact(&mut original).map_err(err)?;
         let m:EngineMarker=serde_json::from_slice(&marker).map_err(err)?;
         if m.version!=wanted||m.binary!=sha256(&engine)||m.original!=sha256(&original)||!engine.starts_with(b"MZ")||!original.starts_with(b"MZ"){return Err("Embedded engine integrity/version mismatch".into())}
-        Ok(Self{marker,engine,original})
+        // [native engine][its size][its SHA-256][mark], then the part above. Every release has it since 2.0.0; older ones have none.
+        if version(wanted)?<[2,0,0]{return Ok(Self{marker,engine,original,native:Vec::new()})}
+        let before=size-sizes.iter().sum::<u64>()-32;
+        if before<48{return Err("Missing native engine in VOID.exe".into())}
+        f.seek(SeekFrom::Start(before-48)).map_err(err)?;let mut head=[0;48];f.read_exact(&mut head).map_err(err)?;
+        let length=u64::from_le_bytes(head[0..8].try_into().unwrap());
+        if &head[40..]!=NATIVE_MAGIC||length==0||length>MAX_FILE||length+48>=before{return Err("Missing native engine in VOID.exe".into())}
+        f.seek(SeekFrom::Start(before-48-length)).map_err(err)?;let mut native=vec![0;length as usize];f.read_exact(&mut native).map_err(err)?;
+        use sha2::{Digest,Sha256};
+        if Sha256::digest(&native).as_slice()!=&head[8..40]||!native.starts_with(b"MZ"){return Err("Embedded native engine is damaged".into())}
+        Ok(Self{marker,engine,original,native})
     }
-    fn entries(&self,wanted:&str)->[(&'static str,&[u8]);3]{[("bin/larp.exe",&self.engine),("setup/engine.json",&self.marker),("setup/original/larp.exe",&self.original)]}
+    fn entries(&self,_wanted:&str)->Vec<(&'static str,&[u8])>{let mut all:Vec<(&'static str,&[u8])>=vec![("bin/larp.exe",&self.engine),("setup/original/larp.exe",&self.original)];if !self.native.is_empty(){all.push((NATIVE,&self.native));}all.push(("setup/engine.json",&self.marker));all}
 }
 fn same_bytes(p:&Path,b:&[u8])->Reply<bool>{Ok(p.is_file()&&fs::metadata(p).map_err(err)?.len()==b.len() as u64&&file_sha256(p)?==sha256(b))}
 pub(super)fn runtime_available(root:&Path)->bool{
@@ -168,6 +218,17 @@ pub(super)fn runtime_available(root:&Path)->bool{
         Ok(m.version==VERSION&&hex(&m.binary,64)&&hex(&m.original,64))
     })();
     read.unwrap_or(false)
+}
+fn is_checkout(dir:&Path)->bool{
+    dir.join("Build VOID.cmd").is_file()&&dir.join("setup/void_engine.py").is_file()&&dir.join("launcher/package.json").is_file()
+}
+// The version of the engine that was built in this folder.
+fn built_version(dir:&Path)->Option<String>{
+    serde_json::from_slice::<EngineMarker>(&fs::read(checked(dir,"setup/engine.json").ok()?).ok()?).ok().map(|m|m.version)
+}
+// Up to 1.0.4, VOID.exe does not start in a build folder that holds another build.
+fn blocked_in_checkout(dir:&Path,target:&str)->Reply<bool>{
+    Ok(is_checkout(dir)&&(version(target)?<[1,0,5]||built_version(dir).as_deref()==Some(target)))
 }
 // Install the engine embedded in the executable actually being opened.
 // A GitHub release is not required: a source checkout supplies its own
@@ -191,9 +252,18 @@ fn checkout_files(root:&Path,dir:&str,out:&mut Vec<String>)->Reply<()>{
         if rel.eq_ignore_ascii_case("bin/void-mod-runtime"){continue}
         let path=checked(root,&rel)?;
         if path.is_dir(){if dir=="bin"||dir.starts_with("bin/"){checkout_files(root,&rel,out)?}}
-        else if path.is_file()&&managed(&rel){out.push(rel);}
+        else if path.is_file()&&managed(&rel)&&!retired(&rel){out.push(rel);}
     }
     Ok(())
+}
+// The updater only adds files, so an install made by an older release still has them.
+/// `void` and two digits: a shader copy or cache of an old test.
+fn old_test(folder:&str)->bool{folder.strip_prefix("void").is_some_and(|n|n.len()==2&&n.bytes().all(|c|c.is_ascii_digit()))}
+fn retired(name:&str)->bool{name.strip_prefix("bin/").and_then(|n|n.split_once('/')).is_some_and(|(folder,_)|old_test(folder))}
+fn drop_retired(root:&Path){
+    let mut old=vec!["forge/pipelines/void711".to_owned(),"forge/pipelines/void75".to_owned(),"forge/pipelines/void76".to_owned()];
+    if let Ok(rows)=fs::read_dir(root.join("bin")){old.extend(rows.flatten().filter_map(|e|e.file_name().into_string().ok()).filter(|n|old_test(n)).map(|n|format!("bin/{n}")));}
+    for n in old{if let Ok(p)=checked(root,&n)&&p.is_dir(){let _=fs::remove_dir_all(p);}}
 }
 pub(super)fn prepare_current_runtime(root:&Path,exe:&Path)->Reply<()>{
     let payload=Payload::read(exe,VERSION)?;
@@ -201,8 +271,8 @@ pub(super)fn prepare_current_runtime(root:&Path,exe:&Path)->Reply<()>{
     let source=exe.parent().ok_or("Missing executable directory")?;
     // A complete matching checkout supplies DLLs, shaders and analysis
     // scripts. Do not trust an unrelated or older checkout's files.
-    let checkout=source.join("Build VOID.cmd").is_file()&&source.join("setup/void_engine.py").is_file()
-        &&source.join("launcher/package.json").is_file();
+    // After a switch to another release, the folder still holds the build of the old one.
+    let checkout=is_checkout(source)&&built_version(source).is_none_or(|v|v==VERSION);
     let mut files=Vec::new();
     if checkout {
         // The packed engine and the local build marker identify this checkout.
@@ -225,7 +295,7 @@ pub(super)fn prepare_current_runtime(root:&Path,exe:&Path)->Reply<()>{
     }
     let mut payload_changes=false;
     for (n,b) in entries.iter(){if !same_bytes(&checked(root,n)?,b)?{payload_changes=true;}}
-    if changes.is_empty()&&!payload_changes{return Ok(())}
+    if changes.is_empty()&&!payload_changes{drop_retired(root);return Ok(())}
     no_running()?;
     let area=checked(root,".void-update")?;fs::create_dir_all(&area).map_err(err)?;
     let _lock=lock(root)?;
@@ -238,12 +308,12 @@ pub(super)fn prepare_current_runtime(root:&Path,exe:&Path)->Reply<()>{
         if bytes.len() as u64>MAX_FILE{return Err(format!("Runtime file too large: {n}"))}
         write_local(&dst,&bytes)?;
     }
-    for (n,b) in [entries[0],entries[2],entries[1]]{
+    for (n,b) in entries{
         let dst=checked(root,n)?;
         if !same_bytes(&dst,b)?{write_local(&dst,b)?;}
     }
     if !runtime_available(root){return Err("Runtime preparation incomplete.".into())}
-    Ok(())
+    drop_retired(root);Ok(())
 }
 #[tauri::command]pub(super)fn runtime_ready(state:State<Launcher>)->bool{runtime_available(&state.root)}
 // Informational only. Never resolve a local tag, commit or manifest here.
@@ -278,7 +348,7 @@ fn check()->Reply<Value>{
     Ok(notice)
 }
 #[derive(Serialize,Deserialize)]struct JournalItem{name:String,existed:bool}
-fn allowed_install(n:&str)->bool{managed(n)||matches!(n,"VOID.exe"|"bin/larp.exe"|"setup/engine.json"|"setup/f10.json"|"setup/original/larp.exe")}
+fn allowed_install(n:&str)->bool{managed(n)||n==NATIVE||matches!(n,"VOID.exe"|"bin/larp.exe"|"setup/engine.json"|"setup/f10.json"|"setup/original/larp.exe")}
 fn destination(root:&Path,launcher:&Path,name:&str)->Reply<PathBuf>{
     if name!="VOID.exe"{return checked(root,name)}
     if !launcher.is_absolute()||!launcher.extension().is_some_and(|e|e.to_string_lossy().eq_ignore_ascii_case("exe")){return Err("Invalid launcher path".into())}
@@ -339,7 +409,7 @@ fn wait_parent(pid:u32)->Reply<()>{
     while processes()?.iter().any(|(_,id)|*id==pid){if Instant::now()>end{return Err("Launcher did not close".into())}std::thread::sleep(Duration::from_millis(300));}Ok(())
 }
 pub(super) fn no_running()->Reply<()>{
-    if processes()?.iter().any(|(n,p)|*p!=std::process::id()&&matches!(n.as_str(),"void.exe"|"larp.exe"|"void-update-worker.exe")){return Err("Close other VOID and game instances before updating".into())}Ok(())
+    if processes()?.iter().any(|(n,p)|*p!=std::process::id()&&matches!(n.as_str(),"void.exe"|"larp.exe"|"void-native.exe"|"void-game.exe"|"void-update-worker.exe")){return Err("Close other VOID and game instances before updating".into())}Ok(())
 }
 fn lock(root:&Path)->Reply<fs::File>{
     let p=checked(root,".void-update/native.lock")?;let mut o=fs::OpenOptions::new();o.create(true).read(true).write(true);
@@ -348,16 +418,17 @@ fn lock(root:&Path)->Reply<fs::File>{
 }
 #[cfg(windows)]fn console_open(){
     #[link(name="kernel32")]unsafe extern "system"{fn AllocConsole()->i32;fn SetConsoleTitleW(title:*const u16)->i32;}
-    let t:Vec<u16>="VOID update / runtime installation".encode_utf16().chain(Some(0)).collect();
+    let t:Vec<u16>="Installing VOID".encode_utf16().chain(Some(0)).collect();
     unsafe{AllocConsole();SetConsoleTitleW(t.as_ptr());}
 }
 #[cfg(not(windows))]fn console_open(){}
-#[cfg(windows)]fn console_line(s:&str){
+fn console_line(s:&str){console_write(&format!("{s}\r\n"))}
+#[cfg(windows)]fn console_write(s:&str){
     #[link(name="kernel32")]unsafe extern "system"{fn GetStdHandle(which:u32)->*mut std::ffi::c_void;fn WriteConsoleW(handle:*mut std::ffi::c_void,buffer:*const u16,count:u32,written:*mut u32,reserved:*mut std::ffi::c_void)->i32;}
-    let t:Vec<u16>=format!("{s}\r\n").encode_utf16().collect();let mut written=0;
+    let t:Vec<u16>=s.encode_utf16().collect();let mut written=0;
     unsafe{let h=GetStdHandle((-11i32)as u32);if !h.is_null()&&h as isize != -1{WriteConsoleW(h,t.as_ptr(),t.len() as u32,&mut written,std::ptr::null_mut());}}
 }
-#[cfg(not(windows))]fn console_line(s:&str){eprintln!("{s}")}
+#[cfg(not(windows))]fn console_write(s:&str){eprint!("{s}")}
 fn log(root:&Path,s:&str){console_line(s);if let Ok(p)=checked(root,".void-update/last-update.log"){if let Ok(mut f)=fs::OpenOptions::new().create(true).append(true).open(p){let _=writeln!(f,"{s}");}}}
 #[derive(Serialize,Deserialize)]struct Pending{schema:u32,launcher:PathBuf}
 fn read_pending(root:&Path)->Reply<Pending>{
@@ -379,12 +450,12 @@ fn apply(root:&Path,target:&str,token:&str,pid:u32)->Reply<()>{
         if tx.exists(){return Err("Previous transaction needs recovery".into())}
         let stage=checked(&tx,"stage")?;fs::create_dir_all(&stage).map_err(err)?;
         let mut names=Vec::new();
-        for(n,i)in &p.files{if !i.matches(&destination(root,launcher,n)?)?{log(root,&format!("Downloading {n}"));i.download(&c,&checked(&stage,n)?)?;names.push(n.clone())}}
+        names.extend(fetch(&c,root,launcher,&stage,&p.files)?);log(root,"Installing...");
         let exe=if names.iter().any(|n|n=="VOID.exe"){checked(&stage,"VOID.exe")?}else{launcher.to_path_buf()};
         let payload=Payload::read(&exe,target)?;
         for(n,b)in payload.entries(target){if !same_bytes(&checked(root,n)?,b)?{let d=checked(&stage,n)?;fs::create_dir_all(d.parent().ok_or("Missing parent")?).map_err(err)?;fs::write(d,b).map_err(err)?;names.push(n.into())}}
         names.sort_by_key(|n|n=="VOID.exe");no_running()?;install(root,launcher,&tx,&names)?;
-        log(root,&format!("VOID {target} installed: {} changed files",names.len()));Ok(())
+        log(root,&format!("VOID {target} installed: {} changed files",names.len()));let _=fs::remove_dir_all(checked(root,DOWNLOADS)?);Ok(())
     })();
     let unsettled=checked(&tx,"journal.json")?.exists()&&!checked(&tx,"settled")?.exists();
     if !unsettled{
@@ -419,7 +490,7 @@ pub(super)fn startup_pending(root:&Path)->bool{
 pub(super)fn worker_mode()->bool{
     let a:Vec<_>=std::env::args().collect();
     let result=match a.get(1).map(String::as_str){
-        Some("--void-update-worker") if a.len()==6=>{console_open();let root=match super::storage::root(){Ok(p) if p==PathBuf::from(&a[2])=>p,_=>{message("Invalid VOID runtime directory");return true}};log(&root,"Preparing verified VOID runtime installation...");let r=a[5].parse::<u32>().map_err(err).and_then(|pid|apply(&root,&a[3],&a[4],pid));if let Err(e)=&r{log(&root,e)}r},
+        Some("--void-update-worker") if a.len()==6=>{console_open();let root=match super::storage::root(){Ok(p) if p==PathBuf::from(&a[2])=>p,_=>{message("Invalid VOID runtime directory");return true}};log(&root,&format!("Installing VOID {}. Keep this window open, VOID starts by itself when it is done.",a[3]));let r=a[5].parse::<u32>().map_err(err).and_then(|pid|apply(&root,&a[3],&a[4],pid));if let Err(e)=&r{log(&root,e)}r},
         Some("--void-recover")=>super::storage::root().and_then(|root|std::env::current_exe().map_err(err).and_then(|p|recover(&root,&p))),
         _=>return false
     };
@@ -467,7 +538,9 @@ pub(super)fn worker_mode()->bool{
     self::version(&version)?;
     if !hex(&commit,40){return Err("Invalid update target".into())}
     let root=&state.root;let area=checked(root,".void-update")?;fs::create_dir_all(&area).map_err(err)?;
-    let launcher=std::env::current_exe().map_err(err)?;let record=serde_json::to_vec(&Pending{schema:2,launcher:launcher.clone()}).map_err(err)?;
+    let launcher=std::env::current_exe().map_err(err)?;
+    if blocked_in_checkout(launcher.parent().ok_or("Missing executable directory")?,&version)?{return Err(format!("This VOID.exe is in a build folder, and VOID {version} does not start from there. Copy VOID.exe to another folder, open that copy and switch versions there."))}
+    let record=serde_json::to_vec(&Pending{schema:2,launcher:launcher.clone()}).map_err(err)?;
     let pending=checked(root,PENDING)?;let mut f=fs::OpenOptions::new().create_new(true).write(true).open(&pending).map_err(|_|"Another update is pending".to_owned())?;
     if let Err(e)=f.write_all(&record).and_then(|_|f.sync_all()){drop(f);let _=fs::remove_file(&pending);return Err(err(e))}drop(f);
     let result=(||->Reply<()>{
@@ -521,6 +594,10 @@ pub(super)fn worker_mode()->bool{
         let original=b"MZoriginal";
         let marker=serde_json::to_vec(&json!({"version":VERSION,"binary":sha256(engine),"original":sha256(original)})).unwrap();
         let mut packed=b"MZlauncher".to_vec();
+        let native=b"MZnative";
+        packed.extend_from_slice(native);packed.extend_from_slice(&(native.len() as u64).to_le_bytes());
+        {use sha2::{Digest,Sha256};packed.extend_from_slice(&Sha256::digest(native));}
+        packed.extend_from_slice(NATIVE_MAGIC);
         let parts:[&[u8];3]=[engine,&marker,original];
         for bytes in parts {packed.extend_from_slice(bytes);}
         for bytes in parts {packed.extend_from_slice(&(bytes.len() as u64).to_le_bytes());}
@@ -530,6 +607,16 @@ pub(super)fn worker_mode()->bool{
         }
         write_local(&exe,&packed).unwrap();
         let payload=Payload::read(&exe,VERSION).unwrap();
+        assert_eq!(payload.native,native);
+        // A damaged one, and one that is not there, are told from an older release that never had it.
+        let mut broken=packed.clone();broken[12]=b'x';write_local(&src.join("broken.exe"),&broken).unwrap();
+        assert!(Payload::read(&src.join("broken.exe"),VERSION).is_err_and(|e|e.contains("damaged")));
+        let old=serde_json::to_vec(&json!({"version":"1.0.4","binary":sha256(engine),"original":sha256(original)})).unwrap();
+        let mut without=b"MZlauncher".to_vec();let parts:[&[u8];3]=[engine,&old,original];
+        for bytes in parts {without.extend_from_slice(bytes);}
+        for bytes in parts {without.extend_from_slice(&(bytes.len() as u64).to_le_bytes());}
+        without.extend_from_slice(MAGIC);write_local(&src.join("old.exe"),&without).unwrap();
+        assert_eq!(Payload::read(&src.join("old.exe"),"1.0.4").unwrap().entries("1.0.4").len(),3);
         for (name,data) in payload.entries(VERSION){
             write_local(&src.join(name),data).unwrap();
             write_local(&root.join(name),data).unwrap();
@@ -545,8 +632,38 @@ pub(super)fn worker_mode()->bool{
         assert_eq!(fs::read(root.join("update.json")).unwrap(),b"unrelated");
         write_local(&src.join("bin/larp.exe"),b"MZwrong").unwrap();
         assert!(prepare_current_runtime(&root,&exe).unwrap_err().contains("bin/larp.exe"));
+        // The shader copies of old Forge tests go, the shaders in use stay.
+        for n in ["bin/void51/a.dxil","bin/void68/heap-2097152/a.dxil","bin/void70/a.dxil","bin/void75/a.dxil","bin/void76/heap-2097152/a.dxil","forge/pipelines/void75/sm66/x/a.bin","forge/pipelines/void711/sm610/a.bin","forge/pipelines/void77/a.bin","bin/shader-replace/a.dxil"]{write_local(&root.join(n),b"x").unwrap();}
+        // Another version was built here: this executable was switched to and uses the installed runtime.
+        let other=serde_json::to_vec(&json!({"version":"1.0.4","binary":sha256(b"MZwrong"),"original":sha256(original)})).unwrap();
+        write_local(&src.join("setup/engine.json"),&other).unwrap();
+        write_local(&src.join("bin/SDL3.dll"),b"other build").unwrap();
+        prepare_current_runtime(&root,&exe).unwrap();
+        assert_eq!(fs::read(root.join("bin/SDL3.dll")).unwrap(),b"local");
+        assert_eq!(fs::read(root.join("bin/larp.exe")).unwrap(),engine);
+        assert!(!root.join("bin/void51").exists()&&!root.join("bin/void68").exists()&&!root.join("bin/void70").exists()&&!root.join("bin/void75").exists()&&!root.join("bin/void76").exists()&&!root.join("forge/pipelines/void75").exists()&&!root.join("forge/pipelines/void711").exists());
+        assert!(root.join("forge/pipelines/void77/a.bin").is_file()&&root.join("bin/shader-replace/a.dxil").is_file());
+        // Releases that refuse to start there are not installed there.
+        for (target,blocked) in [("1.0.3",true),("1.0.4",true),("1.0.5",false),("3.0.0",false)]{assert_eq!(blocked_in_checkout(&src,target).unwrap(),blocked);}
+        assert!(!blocked_in_checkout(&root,"1.0.3").unwrap());
+        let same=serde_json::to_vec(&json!({"version":"3.0.0","binary":"","original":""})).unwrap();write_local(&src.join("setup/engine.json"),&same).unwrap();
+        assert!(blocked_in_checkout(&src,"3.0.0").unwrap());
+    }
+    #[test]fn retired_folders(){for (n,r) in [("bin/void51/a.dxil",true),("bin/void70/heap-2097152/a.dxil",true),("bin/void75/a.dxil",true),("bin/void76/a.dxil",true),("bin/void510/a.dxil",false),("bin/void.dxil",false),("bin/shader-replace/a.dxil",false),("bin/SDL3.dll",false)]{assert_eq!(retired(n),r,"{n}");}}
+    #[test]fn progress_line(){assert_eq!(progress(0,0),format!("\r  [{}] 100%  0 of 0 MB ","#".repeat(30)));assert!(progress(152_000_000,304_000_000).contains(" 50%  152 of 304 MB"));}
+    // Downloads a real release, about 300 MB: cargo test real_first_install -- --ignored --nocapture
+    #[test]#[ignore]fn real_first_install(){
+        let dir=tempfile::tempdir().unwrap();let root=dir.path();let launcher=root.join("app/VOID.exe");fs::create_dir_all(root.join("app")).unwrap();
+        let c=client().unwrap();let p=release(&c,None).unwrap_or(None).or_else(||release(&c,Some("1.0.4")).unwrap()).unwrap();
+        let t=Instant::now();let names=fetch(&c,root,&launcher,&root.join("stage"),&p.files).unwrap();
+        println!("\nVOID {}: {} files in {:.0} s",p.v,names.len(),t.elapsed().as_secs_f32());
+        assert_eq!(names.len(),p.files.len());
+        for (n,i) in &p.files{assert!(i.matches(&root.join("stage").join(n)).unwrap(),"{n}");}
+        // A second try after a failure downloads nothing again.
+        fs::remove_dir_all(root.join("stage")).unwrap();let t=Instant::now();
+        fetch(&c,root,&launcher,&root.join("stage"),&p.files).unwrap();println!("again from the kept files: {:.0} s",t.elapsed().as_secs_f32());
     }
     #[test]fn hashes(){assert_eq!(sha1(b"abc"),"a9993e364706816aba3e25717850c26c9cd0d89d");assert_eq!(git_blob(b"hello"),"b6fc4c620b67d95f953a5c1c1230aaab5db5a1b0");}
-    #[test]fn paths(){for n in ["../a","bin/CON.txt","bin/a\\b","bin/a.","C:/foo"]{assert!(safe(n).is_err())}assert!(safe("bin/SDL3.dll").is_ok());assert!(!managed("launcher/settings.json"));}
+    #[test]fn paths(){for n in ["../a","bin/CON.txt","bin/a\\b","bin/a.","C:/foo"]{assert!(safe(n).is_err())}assert!(safe("bin/SDL3.dll").is_ok());assert!(!managed("launcher/settings.json"));for n in [NATIVE,"setup/native.json"]{assert!(!managed(n));}assert!(allowed_install(NATIVE)&&!allowed_install("setup/native.json"));}
     #[test]fn versions(){assert!(version("3.10.0").unwrap()>version("3.9.9").unwrap());assert!(version("3.03.2").is_err());}
 }

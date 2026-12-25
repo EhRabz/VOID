@@ -102,6 +102,16 @@ fn ensure_sdk(root:&Path,app:&AppHandle)->Reply<()>{
 /// The choices, lowest first. `auto` is the highest of them the selected card runs.
 pub(super) const MODELS:[&str;5]=["6.6","6.7","6.8","6.9","6.10"];
 pub(super) fn valid(v:&str)->bool{v=="auto"||MODELS.contains(&v)}
+/// Releases up to 1.0.3 refuse to save, and so to update, with any model but these two.
+/// The settings files keep one of them, and the real choice beside it.
+pub(super) fn legacy(v:&str)->&'static str{if v=="6.10"{"6.10"}else{"6.6"}}
+/// The choice behind a saved model. `stored` is what the settings files say, `choice` the
+/// model saved beside it, `kept` whether 1.0.4 marked `stored` as a real choice.
+pub(super) fn restore(stored:&str,choice:&str,kept:bool)->String{
+ if valid(choice)&&legacy(choice)==stored{return choice.into()}
+ if (kept||!choice.is_empty())&&valid(stored){return stored.into()}
+ "auto".into()
+}
 fn rank(v:&str)->Option<usize>{MODELS.iter().position(|m|*m==v)}
 /// `VOID_SM OK 6.9 NVIDIA GeForce …` as the engine prints it: the model and the adapter.
 fn parse_probe(stdout:&str)->Option<(String,String)>{

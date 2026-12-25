@@ -4,13 +4,13 @@ use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock, atomic::{AtomicU64, Ordering::Relaxed}};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Mode { Off, Batch, Present, Copy, Combined, Adaptive, Native64, Shader64, Lighting65, Shaders66 }
+pub(crate) enum Mode { Off, Batch, Present, Copy, Combined, Adaptive, Native64, Shader64 }
 pub(crate) fn mode() -> Mode {
     static M: OnceLock<Mode> = OnceLock::new();
     *M.get_or_init(|| match std::env::var("VOID_FRAME_GRAPH").as_deref() {
         Ok("batch63") => Mode::Batch, Ok("present63") => Mode::Present,
         Ok("copy63") => Mode::Copy, Ok("serial63") => Mode::Combined,
-        Ok("adaptive63") => Mode::Adaptive, Ok("native64") => Mode::Native64, Ok("shader64") => Mode::Shader64, Ok("lighting65") => Mode::Lighting65, Ok("shaders66") => Mode::Shaders66, _ => Mode::Off
+        Ok("adaptive63") => Mode::Adaptive, Ok("native64") => Mode::Native64, Ok("shader64") => Mode::Shader64, _ => Mode::Off
     })
 }
 pub(crate) fn integrated69() -> bool {
@@ -21,22 +21,6 @@ pub(crate) fn batch() -> bool { matches!(mode(), Mode::Batch | Mode::Combined) }
 pub(crate) fn present() -> bool { matches!(mode(), Mode::Present | Mode::Combined) }
 pub(crate) fn copy() -> bool { integrated69() || matches!(mode(), Mode::Copy | Mode::Combined) }
 pub(crate) fn adaptive() -> bool { mode() == Mode::Adaptive }
-
-static LIGHTING_BINDS: AtomicU64 = AtomicU64::new(0);
-static LIGHTING_FALLBACK: AtomicU64 = AtomicU64::new(0);
-pub(crate) fn lighting65_bound(hash: &str, replaced: bool) {
-    if !matches!(mode(), Mode::Lighting65 | Mode::Shaders66) || !matches!(hash, "1cd9bc634417a981" | "78a7a69c077ecfdc") { return; }
-    (if replaced { &LIGHTING_BINDS } else { &LIGHTING_FALLBACK }).fetch_add(1, Relaxed);
-}
-
-static RAY_BINDS: AtomicU64 = AtomicU64::new(0);
-static RAY_FALLBACK: AtomicU64 = AtomicU64::new(0);
-pub(crate) fn rays66_bound(hash: &str, replaced: bool) {
-    if mode() != Mode::Shaders66 || !matches!(hash,
-        "002e93a6cc2aa355" | "07c93bfb77fecebb" | "0e64f14fae060d04" |
-        "96ccb14ef981fd85" | "dbdbf36298727135") { return; }
-    (if replaced { &RAY_BINDS } else { &RAY_FALLBACK }).fetch_add(1, Relaxed);
-}
 
 static PREFIXES: AtomicU64 = AtomicU64::new(0);
 static FUSED_LISTS: AtomicU64 = AtomicU64::new(0);
@@ -179,12 +163,12 @@ pub(crate) fn report() {
     if m==Mode::Off{return}
     let [native_ready,native_jobs,native_batches,native_done,native_fallback,native_join_ready,native_join_wait]=crate::native64::counters();
     tracing::info!(
-        "VOID63 mode={} prefixes={} fused_lists={} forced_flushes={} signal_saved={} swap_buffers={} presents={} present_us={} present_max_us={} present_air={} copy_regions={} copy_saved={} extra_bytes={} samples={} known={} unknown={} offload={} native_ready={} native_jobs={} native_batches={} native_done={} native_fallback={} native_join_ready={} native_join_wait={} reject_wait={} reject_unknown={} reject_small={} reject_window={} shader_folds={} lighting_binds={} lighting_fallback={} ray_binds={} ray_fallback={} integrated69={} exact_folds69={} original_queues={}",
-        match m {Mode::Off=>0,Mode::Batch=>1,Mode::Present=>2,Mode::Copy=>3,Mode::Combined=>4,Mode::Adaptive=>5,Mode::Native64=>6,Mode::Shader64=>7,Mode::Lighting65=>8,Mode::Shaders66=>9},
+        "VOID63 mode={} prefixes={} fused_lists={} forced_flushes={} signal_saved={} swap_buffers={} presents={} present_us={} present_max_us={} present_air={} copy_regions={} copy_saved={} extra_bytes={} samples={} known={} unknown={} offload={} native_ready={} native_jobs={} native_batches={} native_done={} native_fallback={} native_join_ready={} native_join_wait={} reject_wait={} reject_unknown={} reject_small={} reject_window={} shader_folds={} integrated69={} exact_folds69={} original_queues={}",
+        match m {Mode::Off=>0,Mode::Batch=>1,Mode::Present=>2,Mode::Copy=>3,Mode::Combined=>4,Mode::Adaptive=>5,Mode::Native64=>6,Mode::Shader64=>7},
         PREFIXES.load(Relaxed),FUSED_LISTS.load(Relaxed),FLUSHES.load(Relaxed),SIGNAL_SAVED.load(Relaxed),
         SWAP_BUFFERS.load(Relaxed),PRESENTS.load(Relaxed),PRESENT_US.load(Relaxed),PRESENT_MAX_US.load(Relaxed),PRESENT_AIR.load(Relaxed),
         COPIES.load(Relaxed),COPY_SAVED.load(Relaxed),EXTRA_BYTES.load(Relaxed),
-        SAMPLES.load(Relaxed),KNOWN.load(Relaxed),UNKNOWN.load(Relaxed),OFFLOAD.load(Relaxed),native_ready,native_jobs,native_batches,native_done,native_fallback,native_join_ready,native_join_wait,REJECT_WAIT.load(Relaxed),REJECT_UNKNOWN.load(Relaxed),REJECT_SMALL.load(Relaxed),REJECT_WINDOW.load(Relaxed),larp_shader::VOID64_SHIFT_FOLDS.load(Relaxed),LIGHTING_BINDS.load(Relaxed),LIGHTING_FALLBACK.load(Relaxed),RAY_BINDS.load(Relaxed),RAY_FALLBACK.load(Relaxed),u8::from(integrated69()),larp_shader::VOID69_FOLDS.load(Relaxed),u8::from(integrated69())
+        SAMPLES.load(Relaxed),KNOWN.load(Relaxed),UNKNOWN.load(Relaxed),OFFLOAD.load(Relaxed),native_ready,native_jobs,native_batches,native_done,native_fallback,native_join_ready,native_join_wait,REJECT_WAIT.load(Relaxed),REJECT_UNKNOWN.load(Relaxed),REJECT_SMALL.load(Relaxed),REJECT_WINDOW.load(Relaxed),larp_shader::VOID64_SHIFT_FOLDS.load(Relaxed),u8::from(integrated69()),larp_shader::VOID69_FOLDS.load(Relaxed),u8::from(integrated69())
     );
 }
 #[cfg(test)]

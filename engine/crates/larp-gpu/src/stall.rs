@@ -319,7 +319,7 @@ pub(crate) fn start() {
                 if (said == 0 && s >= after_s()) || (said == 1 && s >= 3 * after_s()) {
                     said += 1;
                     crate::frame63::stall_snapshot();
-                    crate::pipeline::make::report70();
+                    crate::pipeline::make::report72();
                     say(&format!("no frame begun for {s} s (frame {frame})"));
                     if said == 2 {
                         stacks("still no frame");

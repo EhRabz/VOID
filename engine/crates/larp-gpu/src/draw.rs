@@ -4322,35 +4322,6 @@ impl State {
             self.host_depth_bias = None;
             // The title may release the pipeline before it submits the list.
             list.keep_pipeline(&p.pso, &p.root, &p.name);
-            if hot67_tracking() {
-                for stage in &p.stages {
-                    match stage.shader.hash.as_str() {
-                        "191ecaed66eea3b1" if p.compute => hot67_bound(false,!stage.fallback && !stage.quad && stage.translated().replaced),
-                        "d9fcb8a4425fc59b" if !p.compute => hot67_bound(true,!stage.fallback && !stage.quad && stage.translated().replaced),
-                        _ => {}
-                    }
-                }
-            }
-            if crate::frame61::mode()==crate::frame61::Mode::Shadow62 && p.compute {
-                for stage in &p.stages {
-                    if stage.shader.hash.as_str()=="191ecaed66eea3b1" {
-                        crate::frame61::next::shadow(!stage.fallback && !stage.quad && stage.translated().replaced);
-                    }
-                }
-            }
-            if matches!(crate::frame63::mode(),crate::frame63::Mode::Lighting65 | crate::frame63::Mode::Shaders66) {
-                for stage in &p.stages {
-                    let replaced = !stage.fallback && !stage.quad && stage.translated().replaced;
-                    crate::frame63::lighting65_bound(&stage.shader.hash,replaced);
-                    crate::frame63::rays66_bound(&stage.shader.hash,replaced);
-                }
-            }
-            if crate::render51::enabled() {
-                for stage in &p.stages {
-                    crate::render51::bound(&stage.shader.hash,
-                        !stage.fallback && !stage.quad && stage.translated().replaced);
-                }
-            }
         }
         // Binding a PSO resets its bias; two title variants can also share the bound PSO.
         if let Some(bias) = p.depth_bias
@@ -8420,11 +8391,7 @@ impl State {
         #[cfg(not(feature = "diagnostics"))]
         let why = |_: &str| {};
         let pipeline = self.pipeline as This;
-        let Some(p) = crate::pipeline::host_pipeline(pipeline).or_else(|| {
-            if kind == MESH && larp_shader::void70_enabled() {
-                crate::pipeline::late_mesh70(pipeline)
-            } else {None}
-        }) else {
+        let Some(p) = crate::pipeline::host_pipeline(pipeline) else {
             #[cfg(feature = "diagnostics")]
             crate::pipeline::note_drop(self.pipeline as This);
             mesh_failure("missing host pipeline");
@@ -9669,23 +9636,5 @@ mod table_word_tests {
 
         // A table containing only shift-0 slots and BYTES_IN_HEAP words reports no packed shifts.
         assert!(!has_packed_shift(&[0, 123, 999_999, heap_word]));
-    }
-}
-
-
-fn hot67_tracking()->bool {
-    static ACTIVE:std::sync::OnceLock<bool>=std::sync::OnceLock::new();
-    *ACTIVE.get_or_init(||std::env::var("VOID_HOT67").is_ok_and(|v|v=="1"))
-}
-fn hot67_bound(foliage:bool,replaced:bool) {
-    use std::sync::atomic::{AtomicBool,Ordering};
-    static BOUND:AtomicBool=AtomicBool::new(false);
-    static FALLBACK:AtomicBool=AtomicBool::new(false);
-    static FOLIAGE_BOUND:AtomicBool=AtomicBool::new(false);
-    static FOLIAGE_FALLBACK:AtomicBool=AtomicBool::new(false);
-    let flag=match (foliage,replaced){(false,true)=>&BOUND,(false,false)=>&FALLBACK,(true,true)=>&FOLIAGE_BOUND,(true,false)=>&FOLIAGE_FALLBACK};
-    if !flag.swap(true,Ordering::Relaxed){
-        if foliage {tracing::info!("VOID67 foliage_bound={}",u8::from(replaced));}
-        else {tracing::info!("VOID67 shadow_bound={}",u8::from(replaced));}
     }
 }

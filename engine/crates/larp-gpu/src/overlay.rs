@@ -220,7 +220,15 @@ pub fn show_app_panel(panel: Panel, icon: Vec<u8>) {
 // app menu revision changes; recording threads share an immutable snapshot.
 pub const PHONE_W: u32 = 512;
 pub const PHONE_H: u32 = 1024;
-static PHONE_PICTURE: Mutex<Option<std::sync::Arc<Vec<[u8; 4]>>>> = Mutex::new(None);
+// With whether it is a sideways program's, PHONE_H wide and PHONE_W high.
+pub type PhonePicture = (std::sync::Arc<Vec<[u8; 4]>>, bool);
+// A sideways one is kept as it lies on a phone that is held sideways, too.
+type Pixels = std::sync::Arc<Vec<[u8; 4]>>;
+static PHONE_PICTURE: Mutex<Option<(Pixels, Option<Pixels>)>> = Mutex::new(None);
+fn keep_phone_picture(pixels: Pixels, sideways: bool) {
+    let turned = sideways.then(|| std::sync::Arc::new(crate::phone_hold::turned(&pixels, PHONE_H as usize, PHONE_W as usize)));
+    *PHONE_PICTURE.lock().unwrap_or_else(|e| e.into_inner()) = Some((pixels, turned));
+}
 static PHONE_COPY_COUNT: AtomicU64 = AtomicU64::new(0);
 pub fn native_phone_copy_count() -> u64 { PHONE_COPY_COUNT.load(Ordering::Acquire) }
 pub(crate) fn note_native_phone_copy() { PHONE_COPY_COUNT.fetch_add(1, Ordering::Release); }
@@ -234,45 +242,58 @@ pub fn hide_native_phone() {
     *PHONE_PICTURE.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
-/// Puts a finished picture ([`PHONE_W`] x [`PHONE_H`], RGBA) on the phone.
-pub fn show_native_phone_pixels(pixels: std::sync::Arc<Vec<[u8; 4]>>) {
+/// Puts a finished picture ([`PHONE_W`] x [`PHONE_H`], RGBA) on the phone; one
+/// that is `sideways` ([`PHONE_H`] x [`PHONE_W`]) is for a phone held sideways.
+pub fn show_native_phone_pixels(pixels: std::sync::Arc<Vec<[u8; 4]>>, sideways: bool) {
     if pixels.len() == (PHONE_W * PHONE_H) as usize {
-        *PHONE_PICTURE.lock().unwrap_or_else(|e| e.into_inner()) = Some(pixels);
+        keep_phone_picture(pixels, sideways);
     }
 }
 
+/// What the phone itself is to show; nothing of a sideways program where the
+/// phone can't be held so.
 pub fn native_phone_picture() -> Option<std::sync::Arc<Vec<[u8; 4]>>> {
-    PHONE_PICTURE.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    match PHONE_PICTURE.lock().unwrap_or_else(|e| e.into_inner()).as_ref()? {
+        (pixels, None) => Some(pixels.clone()),
+        (_, Some(turned)) => crate::phone_hold::takes_it().then(|| turned.clone()),
+    }
 }
 
-pub fn show_native_phone(panel: Panel, icon: Option<Vec<u8>>) {
+/// The app's picture, and whether it is sideways.
+pub fn phone_picture_shown() -> Option<PhonePicture> {
+    PHONE_PICTURE.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|(pixels, turned)| (pixels.clone(), turned.is_some()))
+}
+
+pub fn show_native_phone(panel: Panel, icon: Option<Vec<u8>>, sideways: bool) {
     // The console renders the phone at 512x1024 independently of output
     // resolution. Use a distinct portrait layout, not a screen-space panel.
+    let (across, down) = if sideways { (PHONE_H, PHONE_W) } else { (PHONE_W, PHONE_H) };
     let mut look = Look::menu(1);
     let (w, _) = size(&panel, &look);
-    look.scale = ((PHONE_W - 32) as f32 / w as f32).min(1.0);
+    look.scale = ((across - 32) as f32 / w as f32).min(1.0);
     let picture = raster(&panel, look);
     let mut canvas = vec![[8u8, 8, 8, 255]; (PHONE_W * PHONE_H) as usize];
-    let mut top = 30usize;
+    // (Turned, words alone are in the middle.)
+    let mut top = if sideways { (down.saturating_sub(picture.height) / 2) as usize } else { 30 };
     if let Some(rgba) = icon.filter(|v| v.len() == 128 * 128 * 4) {
         for y in 0..128 {
             for x in 0..128 {
                 let i = (y * 128 + x) * 4;
-                let dst = &mut canvas[(top + y) * PHONE_W as usize + (PHONE_W as usize - 128) / 2 + x];
+                let dst = &mut canvas[(top + y) * across as usize + (across as usize - 128) / 2 + x];
                 let a = rgba[i + 3] as u16;
                 for c in 0..3 { dst[c] = ((rgba[i + c] as u16 * a + 8 * (255 - a)) / 255) as u8; }
             }
         }
         top += 148;
     }
-    let left = ((PHONE_W - picture.width.min(PHONE_W)) / 2) as usize;
-    for y in 0..(picture.height as usize).min(PHONE_H as usize - top) {
-        for x in 0..picture.width.min(PHONE_W) as usize {
+    let left = ((across - picture.width.min(across)) / 2) as usize;
+    for y in 0..(picture.height as usize).min(down as usize - top) {
+        for x in 0..picture.width.min(across) as usize {
             let [r,g,b] = picture.pixels[y * picture.width as usize + x];
-            canvas[(top + y) * PHONE_W as usize + left + x] = [r,g,b,255];
+            canvas[(top + y) * across as usize + left + x] = [r,g,b,255];
         }
     }
-    *PHONE_PICTURE.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::sync::Arc::new(canvas));
+    keep_phone_picture(std::sync::Arc::new(canvas), sideways);
 }
 
 /// Shows in the middle, from the next present on, the picture `painter`
@@ -1245,6 +1266,31 @@ mod tests {
 
     fn columns(row: &Row) -> Vec<u16> {
         row.spans.iter().map(|s| s.column).collect()
+    }
+
+    #[test]
+    fn a_sideways_program_is_not_for_a_phone_that_cant_be_held_so() {
+        use super::{PHONE_H, PHONE_W, hide_native_phone, native_phone_picture, phone_picture_shown, show_native_phone, show_native_phone_pixels};
+        let pixels = std::sync::Arc::new(vec![[1, 2, 3, 255]; (PHONE_W * PHONE_H) as usize]);
+        show_native_phone_pixels(pixels.clone(), true);
+        assert!(native_phone_picture().is_none() && phone_picture_shown().is_some_and(|(_, sideways)| sideways));
+        // Words in its place: in the middle of the wide picture.
+        show_native_phone(Panel { columns: 46, rows: vec![row(&[(0, "Starting...")])] }, None, true);
+        assert!(native_phone_picture().is_none());
+        let (words, sideways) = phone_picture_shown().unwrap();
+        assert!(sideways && words.len() == pixels.len());
+        let lit = |x: u32, y: u32| words[(y * PHONE_H + x) as usize][0] > 60;
+        let (mut xs, mut ys) = (vec![], vec![]);
+        for (x, y) in (0..PHONE_W).flat_map(|y| (0..PHONE_H).map(move |x| (x, y))).filter(|&(x, y)| lit(x, y)) {
+            xs.push(x);
+            ys.push(y);
+        }
+        let middle = |v: &[u32]| (v.iter().min().unwrap() + v.iter().max().unwrap()) / 2;
+        assert!(middle(&xs).abs_diff(PHONE_H / 2) < 4 && middle(&ys).abs_diff(PHONE_W / 2) < 4);
+        show_native_phone_pixels(pixels, false);
+        assert!(native_phone_picture().is_some());
+        hide_native_phone();
+        assert!(phone_picture_shown().is_none());
     }
 
     #[test]
