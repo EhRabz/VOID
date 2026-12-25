@@ -18,7 +18,7 @@ pub(crate) fn begins() {
         return;
     }
     if LITTLE_ROOM.load(Relaxed) {
-        crate::panels::notice("Graphics driver", "Its room for shaders is small. Start the game as administrator once.");
+        crate::panels::notice("Graphics driver", "Its room for shaders is small. Set the shader heap to 2048 MB in the VOID launcher, under Files.");
     }
     if let Some((runs, made_for)) = slow_memory() {
         crate::panels::notice("Memory", format!("It runs at {runs} MT/s and is made for {made_for}: XMP or EXPO is off in the BIOS."));

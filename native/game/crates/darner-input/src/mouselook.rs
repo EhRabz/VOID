@@ -162,6 +162,10 @@ static RAW_WINDOW: AtomicUsize = AtomicUsize::new(0);
 /// once-per-frame `PeekMessageA` pump. Cleared for good if another component
 /// takes the mouse's raw input from it (see [`raw_mouse_still_ours`]).
 static RAW_THREAD_ACTIVE: AtomicBool = AtomicBool::new(false);
+/// Where the address of `GetRawInputData` stands in the game's program (0: nowhere), and what stood there before the mods came. VISF shares the mouse
+/// by putting a function of its own there; where it finds no such place, it takes the mouse's raw input from us for the whole session.
+static READ_AT: AtomicUsize = AtomicUsize::new(0);
+static READ_FIRST: AtomicUsize = AtomicUsize::new(0);
 /// The raw-input thread's timer (on its own window) and period for checking it
 /// still owns the mouse's raw input.
 const RAW_OWNER_TIMER: usize = 1;
@@ -527,6 +531,26 @@ pub(crate) fn keep_or_let_go() {
     }
 }
 
+pub(super) fn read_through(place: Option<usize>) {
+    let Some(place) = place.filter(|at| *at != 0 && at.is_multiple_of(align_of::<AtomicUsize>())) else { return };
+    READ_AT.store(place, Ordering::Release);
+    READ_FIRST.store(reads_by(), Ordering::Release);
+}
+
+/// The address the raw input is read by now (0: there is no place for one).
+fn reads_by() -> usize {
+    match READ_AT.load(Ordering::Acquire) {
+        0 => 0,
+        // SAFETY: an aligned word of the program's, there for good (`read_mouse_through`).
+        place => unsafe { (*(place as *const AtomicUsize)).load(Ordering::Acquire) },
+    }
+}
+
+/// Whether a mod listens there.
+fn listened_to() -> bool {
+    reads_by() != READ_FIRST.load(Ordering::Acquire)
+}
+
 fn raw_thread_enabled() -> bool {
     !matches!(
         std::env::var("DARNER_MOUSE_RAW_THREAD").ok().as_deref().map(str::trim),
@@ -541,8 +565,13 @@ unsafe extern "system" fn raw_wndproc(
     lparam: isize,
 ) -> isize {
     use windows_sys::Win32::UI::WindowsAndMessaging::{DefWindowProcW, WM_INPUT};
-    if msg == WM_INPUT && CAPTURED.load(Ordering::Relaxed) {
-        raw_input(lparam);
+    if msg == WM_INPUT {
+        if CAPTURED.load(Ordering::Relaxed) {
+            raw_input(lparam);
+        } else if listened_to() {
+            // (Not for us now, but a mod that listens has its own use for it.)
+            let _ = raw_read(lparam);
+        }
     }
     // SAFETY: Win32 requires DefWindowProcW on WM_INPUT so the system frees the input buffer.
     unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
@@ -662,6 +691,10 @@ fn start_raw_input_thread() {
                     if msg.message == WM_TIMER && msg.wParam == RAW_OWNER_TIMER {
                         if !raw_mouse_still_ours(hwnd) {
                             break;
+                        }
+                        static SAID: std::sync::Once = std::sync::Once::new();
+                        if listened_to() {
+                            SAID.call_once(|| tracing::info!("mouse aiming: a mod listens to the mouse through the game's program; the mouse stays ours"));
                         }
                         continue;
                     }
@@ -813,19 +846,27 @@ fn register_raw(hwnd: *mut std::ffi::c_void) {
     }
 }
 
-fn raw_input(lparam: isize) {
-    use windows_sys::Win32::UI::Input::{
-        GetRawInputData, HRAWINPUT, MOUSE_MOVE_ABSOLUTE, RAWINPUT, RAWINPUTHEADER, RID_INPUT, RIM_TYPEMOUSE,
+/// The input a message brings, read as whoever listens to the mouse wants it ([`READ_AT`]).
+fn raw_read(lparam: isize) -> Option<[u64; 8]> {
+    use windows_sys::Win32::UI::Input::{GetRawInputData, HRAWINPUT, RAWINPUTHEADER, RID_INPUT};
+    type Read = unsafe extern "system" fn(HRAWINPUT, u32, *mut std::ffi::c_void, *mut u32, u32) -> u32;
+    let read: Read = match reads_by() {
+        0 => GetRawInputData,
+        // SAFETY: that function's address, or a mod's in front of it with the same arguments (`read_mouse_through`).
+        at => unsafe { std::mem::transmute::<usize, Read>(at) },
     };
     let mut buf = [0u64; 8];
     let mut size = size_of_val(&buf) as u32;
     // SAFETY: a buffer as large as a mouse's RAWINPUT (48 bytes on x64).
     let read = unsafe {
-        GetRawInputData(lparam as HRAWINPUT, RID_INPUT, buf.as_mut_ptr().cast(), &mut size, size_of::<RAWINPUTHEADER>() as u32)
+        read(lparam as HRAWINPUT, RID_INPUT, buf.as_mut_ptr().cast(), &mut size, size_of::<RAWINPUTHEADER>() as u32)
     };
-    if read == u32::MAX || (read as usize) < size_of::<RAWINPUTHEADER>() {
-        return;
-    }
+    (read != u32::MAX && read as usize >= size_of::<RAWINPUTHEADER>()).then_some(buf)
+}
+
+fn raw_input(lparam: isize) {
+    use windows_sys::Win32::UI::Input::{MOUSE_MOVE_ABSOLUTE, RAWINPUT, RIM_TYPEMOUSE};
+    let Some(buf) = raw_read(lparam) else { return };
     // SAFETY: aligned, and at least the header was read.
     let raw = unsafe { &*(buf.as_ptr() as *const RAWINPUT) };
     if raw.header.dwType != RIM_TYPEMOUSE {

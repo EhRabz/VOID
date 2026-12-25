@@ -1,4 +1,4 @@
-<!-- VOID 2.0.1: public release series; native updater. -->
+<!-- VOID 2.0.2: public release series; native updater. -->
 <div align="center">
 
 <img src="launcher/public/void.png" alt="VOID" width="340">
@@ -9,7 +9,7 @@
 
 · Developed by [EhRabz](https://github.com/EhRabz)
 
-![Version](https://img.shields.io/badge/version-2.0.1-white?style=flat-square)
+![Version](https://img.shields.io/badge/version-2.0.2-white?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-555555?style=flat-square)
 ![Status](https://img.shields.io/badge/status-experimental-orange?style=flat-square)
 ![License](https://img.shields.io/badge/license-GPL--3.0-555555?style=flat-square)
@@ -132,7 +132,9 @@ App Maker integrates user-created apps into the native in-game phone without mod
 
 Apps are stored in `%LOCALAPPDATA%\VOID\apps`. Some commands remain unavailable until the relevant native runtime implementation is added. Only supported commands are expected to execute.
 
-## Current version: 2.0.1
+## Current version: 2.0.2
+
+2.0.2 brings the VOID menu row to the native engine's pause menu, removes the Achievements page, fixes the mouse stutter with VISF, and checks NVIDIA's shader heap.
 
 2.0.1 adds the Screen Effects and Performance tabs in Settings, 81 more options in Experimental and the same tabs in F10. 2.0.0 added the native engine. See the [public changelog](changelog.md) for details.
 
@@ -187,7 +189,7 @@ When opening an [issue](https://github.com/EhRabz/VOID/issues), include your VOI
 
 ## Project status
 
-VOID 2.0.1 continues public versioning while both engines remain experimental development projects. Rendering issues, instability and hardware-specific incompatibilities are possible. Performance gains are not guaranteed.
+VOID 2.0.2 continues public versioning while both engines remain experimental development projects. Rendering issues, instability and hardware-specific incompatibilities are possible. Performance gains are not guaranteed.
 
 The source package has passed local source, version, cache, packaging and App Maker checks. A final Windows build and gameplay regression test are still required before distributing the compiled public executable.
 

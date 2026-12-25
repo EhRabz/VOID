@@ -206,10 +206,11 @@ fn set_up() -> Result<Option<usize>, String> {
         panels::install();
         advice::begins();
         achievements::install(base);
-        achievements::pause::install(base);
+        achievements::pause::verify(base, own_size as usize);
         // (Only with `DARNER_SCENE`: a test's.)
         scene::install(base, image.info(), &game.temporary);
         system::install(title::BUILD, base, game)?;
+        darner_input::read_mouse_through(system::program::mouse_place());
         darner_input::install(base, host)?;
         achievements::tell_of_steps();
         scripthook::install(title::BUILD, base);
@@ -226,6 +227,7 @@ fn set_up() -> Result<Option<usize>, String> {
     unsafe {
         phone::verify(base);
         mods::late::start(base, own_size);
+        achievements::pause::install(base);
         phone::install(base);
     }
     darner_core::logging::write_behind();

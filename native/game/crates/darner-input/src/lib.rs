@@ -210,6 +210,15 @@ pub unsafe fn install(base: usize, host: Host) -> Result<(), String> {
     Ok(())
 }
 
+/// The mouse's counts are read through the address that stands at `place` in the game's program, so that a mod which listens there gets them as well.
+/// Before [`install`].
+///
+/// # Safety
+/// `place` holds the address of `GetRawInputData`, or of a mod's function in front of it, for as long as the process runs.
+pub unsafe fn read_mouse_through(place: Option<usize>) {
+    mouselook::read_through(place);
+}
+
 /// Says `what` once; for a panic that must not get into the engine or into Windows.
 fn survived<T>(once: &'static Once, what: &str, work: impl FnOnce() -> T) -> Option<T> {
     catch_unwind(AssertUnwindSafe(work)).map_err(|_| once.call_once(|| tracing::error!("input: {what}"))).ok()

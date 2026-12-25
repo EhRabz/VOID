@@ -229,7 +229,7 @@ fn install_mfg_files(root:&Path)->Reply<String>{
   sm610::resolve(&state.root,&app,&model)
  }).await.map_err(err)?
 }
-/// NVIDIA's shader heap for larp.exe in MB as the driver has it: 0 when it is not set, null without an NVIDIA driver.
+/// NVIDIA's shader heap in MB as the driver has it, the smaller one of both engines': 0 when it is not set, null without an NVIDIA driver.
 #[tauri::command] async fn heap_status(app:AppHandle)->Reply<Option<u32>>{
  tauri::async_runtime::spawn_blocking(move ||{
   let state=app.state::<Launcher>();let exe=state.root.join("bin/larp.exe");if !exe.is_file(){return Ok(None)}
@@ -240,7 +240,10 @@ fn install_mfg_files(root:&Path)->Reply<String>{
  }).await.map_err(err)?
 }
 fn heap_mb(text:&str)->Option<u32>{
- let line=text.lines().find(|l|l.starts_with("larp.exe:"))?;
+ let of=|exe:&str|text.lines().find_map(|l|heap_of(l.strip_prefix(exe)?));
+ let classic=of("larp.exe:")?;Some(of("void-game.exe:").map_or(classic,|native|native.min(classic)))
+}
+fn heap_of(line:&str)->Option<u32>{
  let rest=line.split_once("shader heap ")?.1;
  if rest.starts_with("not set"){return Some(0)}
  rest.split_once(" MiB")?.0.trim().parse().ok()
@@ -250,6 +253,8 @@ fn heap_mb(text:&str)->Option<u32>{
  assert_eq!(heap_mb("larp.exe: profile \"x\", shader heap not set (the driver's 512 MiB)"),Some(0));
  assert_eq!(heap_mb("larp.exe: in no profile, shader heap not set (the driver's 512 MiB)"),Some(0));
  assert_eq!(heap_mb("nothing"),None);
+ assert_eq!(heap_mb("larp.exe: profile \"larp\", shader heap 2048 MiB (0x80000000)\nvoid-game.exe: in no profile, shader heap not set (the driver's 512 MiB)"),Some(0));
+ assert_eq!(heap_mb("larp.exe: profile \"larp\", shader heap 2048 MiB (0x80000000)\nvoid-game.exe: profile \"x\", shader heap 2048 MiB (0x80000000)"),Some(2048));
 }
 #[tauri::command] fn check_game(game:String)->bool {game_ok(Path::new(game.trim().trim_matches('"')))}
 #[tauri::command] async fn launch(app:AppHandle,config:Config,warm_cache:Option<bool>)->Reply<()> {

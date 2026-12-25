@@ -369,6 +369,7 @@ fn tell_ours(what: Ours, value: Option<f64>) {
         Ours::SkipIntro => crate::system::skip_films(value.unwrap_or(0.0) as u8),
         Ours::SkipStart => darner_input::answer_start_screen(value == Some(1.0)),
         Ours::SpeakerVolume => darner_sound::set_echo(value.unwrap_or(1.0) as f32),
+        Ours::StopRecompile => crate::render::stop_learning(value == Some(1.0)),
         Ours::PreloadWorkers => crate::render::set_compile_threads(value.unwrap_or(0.0) as u32),
         Ours::Stretch => crate::render::canvas::set_stretch(value == Some(1.0)),
         Ours::PauseBars => crate::render::canvas::set_pause_bars(value != Some(0.0)),

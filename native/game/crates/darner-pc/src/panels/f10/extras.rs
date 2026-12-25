@@ -77,6 +77,6 @@ mod tests {
             assert!(e.classic.is_empty() || e.classic == field.key || renamed_key(e.classic) == Some(field.key), "{}", field.key);
         }
         let of_the_page = SETTINGS.iter().filter(|def| def.page == Page::Untested);
-        assert!(of_the_page.clone().count() == 81 && of_the_page.clone().all(|def| EXTRA.iter().any(|e| e.field.key == def.key && e.tab == "Experimental")));
+        assert!(of_the_page.clone().count() == 82 && of_the_page.clone().all(|def| EXTRA.iter().any(|e| e.field.key == def.key && e.tab == "Experimental")));
     }
 }

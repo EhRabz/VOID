@@ -13,6 +13,10 @@ use darner_pe::{ImageInfo, ImportEntry, ImportModule, ImportSymbol, SectionInfo}
 pub const LIBRARY: &str = "void_native.dll";
 pub const START: &str = "darner_start";
 
+/// The mouse's own counts, read by our library through the place in the program where this function's address stands ([`mouse_place`]). The game's
+/// code never asks for it. Mods look for it there to share the mouse, and take the mouse for themselves where the program has none (VISF).
+const MOUSE: (&str, &str) = ("USER32.dll", "GetRawInputData");
+
 /// Libraries Windows has too, but which only ours may answer: the network (the game stays on this computer) and the gamepads.
 const OURS: [&str; 3] = ["ws2_32.dll", "winhttp.dll", "gameinput.dll"];
 
@@ -185,14 +189,18 @@ pub fn make(original: &[u8], hash: [u8; 32], name: &str, has: &dyn Fn(&str, &Imp
     // SAFETY: plain words without gaps between them.
     data.set(first, unsafe { std::slice::from_raw_parts((&raw const kept).cast::<u8>(), size_of::<Kept>()) });
 
-    // What it asks for: one function of our library, and of the others what Windows has of them, whose addresses go where the game's code looks.
+    // What it asks for: one function of our library, the mouse's ([`MOUSE`]), and of the others what Windows has of them, whose addresses go where the game's code looks.
     let mut rows = Vec::new();
-    let slot = data.room(8, 16);
-    rows.push(asked(&mut data, LIBRARY, &[ImportEntry { symbol: ImportSymbol::Name { hint: 0, name: START.to_owned() }, iat_slot_rva: slot }]));
-    // (Windows passes over a library whose first address is empty: until it is filled in, the name stands there, as in the original's.)
-    let name = (rows[0][0] - data.rva) as usize;
-    let name = data.bytes[name..name + 8].to_vec();
-    data.set(slot, &name);
+    for (library, function) in [(LIBRARY, START), MOUSE] {
+        let slot = data.room(8, 16);
+        let row = asked(&mut data, library, &[ImportEntry { symbol: ImportSymbol::Name { hint: 0, name: function.to_owned() }, iat_slot_rva: slot }]);
+        // (Windows passes over a library whose first address is empty: until it is filled in, the name stands there, as in the original's.)
+        let name = (row[0] - data.rva) as usize;
+        let name = data.bytes[name..name + 8].to_vec();
+        data.set(slot, &name);
+        rows.push(row);
+    }
+    let slot = rows[0][4];
     for module in info.imports.iter().filter(|m| !OURS.contains(&m.dll.to_ascii_lowercase().as_str())) {
         let had: Vec<(bool, &ImportEntry)> = module.entries.iter().map(|e| (has(&module.dll, &e.symbol), e)).collect();
         for run in had.chunk_by(|a, b| a.0 == b.0).filter(|run| run[0].0) {
@@ -297,7 +305,8 @@ pub fn make(original: &[u8], hash: [u8; 32], name: &str, has: &dyn Fn(&str, &Imp
     if !ours || made.imports.len() != rows.len() || made.entry_rva != code.rva || made.sections.len() != count + 2 {
         return Err("the program made does not read back as it was meant".to_owned());
     }
-    let from_windows = made.import_count() - 1;
+    // (Without the two rows of ours.)
+    let from_windows = made.import_count() - 2;
     Ok(Made { bytes: out, from_windows, from_us: info.import_count() - from_windows })
 }
 
@@ -317,6 +326,18 @@ pub fn own() -> Option<Own> {
     let base = unsafe { windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(std::ptr::null()) } as usize;
     // SAFETY: Windows has mapped it whole and checked its headers.
     unsafe { read(base) }
+}
+
+/// Where the address of [`MOUSE`]'s function stands in this process's program, one of [`make`]'s. (A program made before 2.0.2 has none.)
+pub fn mouse_place() -> Option<usize> {
+    // SAFETY: the handle of the process's program; no reference is taken.
+    let base = unsafe { windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(std::ptr::null()) } as usize;
+    // SAFETY: Windows has mapped it whole; the first page of an image holds its headers.
+    let head = unsafe { std::slice::from_raw_parts(base as *const u8, 0x1000) };
+    let size = read_u32(head, layout::optional_header_offset(head)? + 56)?;
+    let imports = Mapped { base, size }.imports(read_u32(head, layout::data_directory_offset(head, dir::IMPORT)?)?)?;
+    let entry = imports.iter().filter(|m| m.dll == MOUSE.0).flat_map(|m| &m.entries).find(|e| matches!(&e.symbol, ImportSymbol::Name { name, .. } if name == MOUSE.1))?;
+    Some(base + entry.iat_slot_rva as usize)
 }
 
 /// # Safety
@@ -494,12 +515,13 @@ mod tests {
                 let imports = Mapped { base, size: (own.info.size_of_image).next_multiple_of(0x1000) + 0x10_0000 }.imports(table(base)).unwrap();
                 assert_eq!((imports[0].dll.as_str(), imports[0].entries[0].symbol.to_string().as_str()), (LIBRARY, START));
                 assert_eq!(base + imports[0].entries[0].iat_slot_rva as usize, slot);
+                assert_eq!((imports[1].dll.as_str(), imports[1].entries[0].symbol.to_string().as_str(), imports[1].entries.len()), (MOUSE.0, MOUSE.1, 1));
                 for row in &imports {
                     assert_ne!(((base + row.entries[0].iat_slot_rva as usize) as *const u64).read(), 0, "{}: Windows would pass over it", row.dll);
                 }
                 // The others put their addresses where the original wants them, each its own.
                 let wanted: Vec<_> = own.info.imports.iter().flat_map(|m| m.entries.iter().map(|e| (m.dll.clone(), e.symbol.to_string(), e.iat_slot_rva))).collect();
-                for (dll, symbol, slot) in imports[1..].iter().flat_map(|m| m.entries.iter().map(|e| (m.dll.clone(), e.symbol.to_string(), e.iat_slot_rva))) {
+                for (dll, symbol, slot) in imports[2..].iter().flat_map(|m| m.entries.iter().map(|e| (m.dll.clone(), e.symbol.to_string(), e.iat_slot_rva))) {
                     assert!(wanted.contains(&(dll.clone(), symbol.clone(), slot)), "{dll} {symbol} {slot:#x}");
                 }
             }

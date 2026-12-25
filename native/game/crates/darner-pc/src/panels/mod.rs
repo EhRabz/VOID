@@ -3,8 +3,6 @@
 //!
 //! A thread of its own has them. It hears the keys from the window, reads the pads, does what the player wants, and paints a panel anew when something
 //! on it has changed. The renderer asks with every picture what lies over it: a look at one number as long as nothing does.
-pub(crate) mod awards;
-mod awards_glyphs;
 pub(crate) mod building;
 mod dfont;
 mod f10;
@@ -29,7 +27,6 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::{screenshot, settings};
-use crate::achievements::page::{self as awards_page, Go};
 pub(crate) use f10::SET_HERE as set_by_rows;
 use notice::Notices;
 pub(crate) use notice::{brief, show as notice};
@@ -63,8 +60,6 @@ enum Event {
     Menu,
     /// The window is no longer in front: no key is held any more as far as it hears.
     Away,
-    /// The achievements' page is to be looked at again.
-    Page,
 }
 
 fn lock<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -109,9 +104,9 @@ fn windows_build() -> Option<u32> {
     specs::registry_text(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuildNumber")?.trim().parse().ok()
 }
 
-/// The menu or the achievements' page is open: pads, keys and the mouse are its own.
+/// The menu is open: pads, keys and the mouse are its own.
 pub fn open() -> bool {
-    OPEN.load(Relaxed) || awards_page::is_open()
+    OPEN.load(Relaxed)
 }
 
 /// Whether there is anybody to paint panels and to close them again.
@@ -127,11 +122,6 @@ pub(crate) fn open_menu() {
             tell(Event::Menu);
         }
     }
-}
-
-/// The achievements' page was opened, or shows something else.
-pub(crate) fn page_changed() {
-    tell(Event::Page);
 }
 
 /// F9's panel gets its next size.
@@ -312,21 +302,6 @@ fn wanted_of_pad(now: &pad::PadState) -> u32 {
     buttons | far(now.left_y, f10::DOWN, f10::UP) | far(now.left_x, f10::LEFT, f10::RIGHT)
 }
 
-/// What a wish for the menu means on the achievements' page.
-fn there(what: u32) -> Option<Go> {
-    let of = [
-        (f10::UP, Go::Up),
-        (f10::DOWN, Go::Down),
-        (f10::LEFT, Go::PageBefore),
-        (f10::RIGHT, Go::PageAfter),
-        (f10::CONFIRM, Go::Pin),
-        (f10::BACK, Go::Back),
-        (f10::PREV_PAGE, Go::TabBefore),
-        (f10::NEXT_PAGE, Go::TabAfter),
-    ];
-    of.into_iter().find(|&(bit, _)| what & bit != 0).map(|(_, go)| go)
-}
-
 /// A picture's pixels (red, green, blue and how much each covers) as a panel: only the part in which there is something.
 fn cut_out([width, height]: [u32; 2], texels: &[[u8; 4]]) -> Pane {
     let rows = || texels.chunks_exact(width.max(1) as usize);
@@ -352,16 +327,10 @@ struct Panels {
     pad: u32,
     /// What the menu was when it was painted last ([`f10::changes`]).
     menu: u64,
-    /// The achievements' page as it was painted last.
-    awards: Option<awards::HubView>,
-    /// What the pad held there.
-    held: u32,
-    /// When a direction that is held on a pad counts again on that page.
-    again: Option<Instant>,
     figures: f9::Panel,
     notices: Notices,
-    /// The panels as they were painted last: the menu, the figures, a notice, the achievements' page.
-    painted: [Option<Arc<Pane>>; 4],
+    /// The panels as they were painted last: the menu, the figures, a notice.
+    painted: [Option<Arc<Pane>>; 3],
     /// The size of the picture they were painted for.
     picture: [u32; 2],
     failed: bool,
@@ -392,11 +361,6 @@ impl Panels {
         let picture = [(packed >> 32) as u32, packed as u32];
         let another = std::mem::replace(&mut self.picture, picture) != picture;
         let asked = matches!(event, Some(Event::Menu));
-        let of_page = matches!(event, Some(Event::Page));
-        let event_key = match event {
-            Some(Event::Key { vk, down: true }) => Some((vk, self.keys.contains(&vk))),
-            _ => None,
-        };
         match event {
             Some(Event::Key { vk, down }) => {
                 self.keys.retain(|&held| held != vk);
@@ -408,20 +372,12 @@ impl Panels {
             _ => {}
         }
         let figures = self.figures.turn(picture, another, now);
-        if awards_page::is_open() && !OPEN.load(Relaxed) {
-            self.ask_awards(event_key, now);
-        } else {
-            self.ask_menu(asked);
-        }
-        // (Its pictures come later than the page.)
-        let awards = awards_page::shown();
-        let awards_changed = awards != self.awards || (awards.is_some() && (another || of_page));
-        self.awards = awards;
+        self.ask_menu(asked);
         let menu = f10::changes();
         let menu_changed = std::mem::replace(&mut self.menu, menu) != menu || another && open();
         // (Without a picture nobody would see it: it waits.)
         let notice_changed = picture[0] != 0 && (self.notices.turn(now) || another);
-        if !menu_changed && !awards_changed && figures.is_none() && !notice_changed {
+        if !menu_changed && figures.is_none() && !notice_changed {
             return;
         }
         if let Some(pane) = figures {
@@ -434,9 +390,6 @@ impl Panels {
             let began = Instant::now();
             self.painted[0] = f10::painted(picture).map(Arc::new);
             tracing::debug!("panels: the menu is painted in {:.1} ms", began.elapsed().as_secs_f32() * 1000.0);
-        }
-        if awards_changed {
-            self.painted[3] = self.awards.as_ref().and_then(|view| awards::paint(view, picture)).map(Arc::new);
         }
         if notice_changed {
             self.painted[2] = self.notices.page().and_then(|page| self.paint(&page));
@@ -465,35 +418,6 @@ impl Panels {
         }
         let anything = !self.keys.is_empty() || pads.buttons != 0 || of_pad != 0;
         OPEN.store(f10::input_with_keys(held, anything, &self.keys), Relaxed);
-    }
-
-    /// The keys and pads on the achievements' page. `key`: one that went down, and whether it was down already.
-    fn ask_awards(&mut self, key: Option<(u8, bool)>, now: Instant) {
-        const AROUND: u32 = f10::UP | f10::DOWN | f10::LEFT | f10::RIGHT;
-        if let Some((vk, again)) = key
-            && let Some(what) = there(if vk == 0x08 { f10::BACK } else { wanted(&[vk]) })
-            && (!again || wanted(&[vk]) & AROUND != 0)
-        {
-            awards_page::go(what, false);
-        }
-        let pads = darner_input::pads_now();
-        let held = wanted_of_pad(&pads);
-        // (What was held while the page opened was meant for the game.)
-        let before = if self.awards.is_none() { held } else { self.held };
-        self.held = held;
-        self.pad = pads.buttons;
-        let mut what = held & !before;
-        if what & AROUND != 0 {
-            self.again = Some(now + Duration::from_millis(350));
-        } else if held & AROUND == 0 {
-            self.again = None;
-        } else if self.again.is_some_and(|at| now >= at) {
-            self.again = Some(now + Duration::from_millis(90));
-            what |= held & AROUND;
-        }
-        if let Some(what) = there(what) {
-            awards_page::go(what, true);
-        }
     }
 
     /// A notice for the picture as it is: in the middle, near the lower edge.

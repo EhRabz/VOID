@@ -1,4 +1,4 @@
-//! The game's own options in the launcher's Settings: Screen Effects, the 81 of Experimental and others. `src/engine-options.json` is the one list of
+//! The game's own options in the launcher's Settings: Screen Effects, the 82 of Experimental and others. `src/engine-options.json` is the one list of
 //! them. They are kept where each engine's F10 menu keeps them: the native engine's `settings-native.ini` and Classic's `settings.ini`. A choice made
 //! here is written to both files at once, as far as Classic has the option.
 use super::*;
@@ -104,7 +104,7 @@ mod tests{
  fn one(key:&str)->&'static Choice{list().iter().find(|o|o.key==key).unwrap()}
 
  #[test]fn the_list_is_whole(){
-  assert_eq!(list().iter().filter(|o|o.tab=="Experimental").count(),81);
+  assert_eq!(list().iter().filter(|o|o.tab=="Experimental").count(),82);
   let mut keys:Vec<_>=list().iter().map(|o|&o.key).collect();keys.sort();keys.dedup();assert_eq!(keys.len(),list().len());
   for o in list(){assert!(o.default.is_empty()||o.values.contains(&o.default),"{}",o.key);}
  }

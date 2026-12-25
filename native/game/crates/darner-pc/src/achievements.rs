@@ -15,9 +15,7 @@ use darner_loader::callhook::{Regs, hook_entry};
 
 use crate::panels;
 
-pub(crate) mod page;
 pub(crate) mod pause;
-mod pictures;
 
 /// `(which, its place in the table, flags)`: the place holds the achievement's number and its percent. Eight registers are saved first.
 const COUNTED: usize = 0x220_C530;
@@ -30,8 +28,6 @@ const WORTH: [u32; 54] = [
     5, 20, 20, 20, 20, 50, 10, 25, 15, 15, 25, 25, 100, 40, 20, 40, 15, 20, 10, 10, 15, 15, 15, 30, 20, 15, 10, 15, 30, 30, 5, 20, 20, 20, 10, 10, 10,
     10, 40, 10, 20, 20, 5, 5, 5, 5, 5, 5, 5, 5, 20, 15, 15, 15,
 ];
-/// Of these the game does not say how they are come by.
-const SECRET: std::ops::RangeInclusive<usize> = 46..=49;
 
 /// Darner's own texts, by language.
 const TEXTS: [(&str, &str); 9] = [
@@ -176,15 +172,6 @@ pub(crate) fn tell_of_steps() {
 static ON: OnceLock<Sender<(u32, u32)>> = OnceLock::new();
 static NOW: Mutex<Option<Progress>> = Mutex::new(None);
 
-/// Whether they are kept in this run.
-fn kept() -> bool {
-    ON.get().is_some()
-}
-
-fn progress() -> Progress {
-    NOW.lock().unwrap_or_else(PoisonError::into_inner).clone().unwrap_or_default()
-}
-
 /// # Safety
 /// `regs` are the registers the engine's function was called with.
 unsafe extern "C" fn counted(regs: *mut Regs) {
@@ -214,7 +201,6 @@ fn heard(file: &Path, number: u32, percent: u32) {
         tracing::warn!("achievements: not kept in {}: {e}", file.display());
     }
     drop(now);
-    panels::page_changed();
     if got {
         let name = text(&format!("achievements.{number:02}.name"));
         let line = text("achievements.unlocked.line").replace("{0}", &name).replace("{1}", &WORTH[number as usize - 1].to_string());

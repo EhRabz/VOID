@@ -11,7 +11,7 @@ use windows_sys::Win32::System::Memory::*;
 ///
 /// # Safety
 /// `site` is a function in the program, which nobody runs yet; `ours` has its signature.
-pub(super) unsafe fn hook(site: usize, entry: &[u8], ours: usize, original: &AtomicUsize) -> Result<(), String> {
+pub(crate) unsafe fn hook(site: usize, entry: &[u8], ours: usize, original: &AtomicUsize) -> Result<(), String> {
     // SAFETY: the caller's; copied, so that the loader compares it with something of its own.
     let code = unsafe { (site as *const [u8; 14]).read_unaligned() };
     let same = entry.len().min(code.len());

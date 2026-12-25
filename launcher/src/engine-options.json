@@ -870,6 +870,26 @@
 "start": false
 },
 {
+"key": "stop_driver_recompile",
+"classic": "",
+"tab": "Experimental",
+"section": "Graphics driver",
+"label": "Stop driver recompiling",
+"hint": "Keeps the graphics driver from recompiling shaders while you play. May lower CPU use and cause fewer freezes, but can cost some frame rate.",
+"kind": "switch",
+"values": [
+"off",
+"on"
+],
+"names": [
+"Off",
+"On"
+],
+"default": "off",
+"rest": "off",
+"start": false
+},
+{
 "key": "graphics_quality_preset",
 "classic": "graphics_quality_preset",
 "tab": "Experimental",

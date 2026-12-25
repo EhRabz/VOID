@@ -160,7 +160,8 @@ pub unsafe fn install(base: usize, places: &Places) -> Result<(), String> {
     }
     {
         let (r, lists) = (r.clone(), lists.clone());
-        let mut tell = std::env::var("DARNER_PC_RENDER_LEARN").is_ok_and(|v| v.trim() == "0").then(|| device.clone());
+        let always = std::env::var("DARNER_PC_RENDER_LEARN").is_ok_and(|v| v.trim() == "0");
+        let mut tell = Some(device.clone());
         let turns = move || {
             let mut driver_last = None;
             for turn in 0u64.. {
@@ -168,7 +169,7 @@ pub unsafe fn install(base: usize, places: &Places) -> Result<(), String> {
                 if turn.is_multiple_of(5) {
                     driver::look(&mut driver_last);
                 }
-                if let Some(Err(why)) = tell.as_ref().map(driver::learnt_nothing) {
+                if let Some(Err(why)) = tell.as_ref().filter(|_| always || driver::no_learning()).map(driver::learnt_nothing) {
                     tracing::warn!(why, "PC renderer: the driver goes on learning");
                     tell = None;
                 }

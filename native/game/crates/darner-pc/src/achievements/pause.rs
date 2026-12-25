@@ -1,8 +1,8 @@
-//! Two entries in the game's pause menu, before its Settings row: "Achievements" opens their page ([`super::page`]), "Darner menu" the settings'.
-//! (Darner's `achievements/pause.rs`, GPL-3.0-or-later.) `DARNER_PAUSE_ENTRIES=0`: neither; without achievements only the second.
+//! An entry in the game's pause menu, before its Settings row: "VOID menu" opens the settings' menu.
+//! (Darner's `achievements/pause.rs`, GPL-3.0-or-later.) `DARNER_PAUSE_ENTRIES=0`: none.
 //!
-//! Each entry is a copy that the engine's own code makes of the Settings row, with its own memory in place of what it shares with that row and its
-//! text key changed to one of ours; the engine's text lookup, looked at on its way in, answers our two keys. Two callbacks of the page (pointers in
+//! The entry is a copy that the engine's own code makes of the Settings row, with its own memory in place of what it shares with that row and its
+//! text key changed to one of ours; the engine's text lookup, looked at on its way in, answers our key. Two callbacks of the page (pointers in
 //! its table) show us its sidebar on the engine's own thread for it. When one of ours is chosen, [`first_look`] keeps the press that confirms it from
 //! the game, which would open its Settings.
 //!
@@ -22,8 +22,6 @@ use darner_input::Look;
 use windows_sys::Win32::System::Diagnostics::Debug::{ReadProcessMemory, WriteProcessMemory};
 use windows_sys::Win32::System::Memory::{MEMORY_BASIC_INFORMATION, VirtualProtect, VirtualQuery};
 use windows_sys::Win32::System::Threading::GetCurrentProcess;
-
-mod trophy;
 
 const O: Ordering = Ordering::SeqCst;
 
@@ -102,8 +100,7 @@ const RESET_DIRECT_CODE: &str = "56 57 48 83 EC 28 89 D7 48 89 CE E8 50 F2 82 FF
 const RESET_THUNK_CODE: &str = "E9 DB FE 83 FF";
 const RESET_LEAF_CODE: &str = "48 8D 05 D9 C9 63 04 48 8D 15 6A CA 63 04 4C 8D 05 73 CA 63 04 48 89 01 48 89 51 08 48 8D 15 75 CA 63 04 4C 89 41 10 4C 8D 05 7A CA 63 04 48 89 51 18 48 8D 15 7F CA 63 04 4C 89 41 20 48 89 51 28 C3";
 
-/// Our text keys (no text of the title's has them).
-const ACH_LABEL: u32 = 0x4D52_4C41;
+/// Our text key (no text of the title's has it).
 const MENU_LABEL: u32 = 0x4452_4E52;
 /// How many times a page is looked at before giving up on it.
 const MAX_TRIES: usize = 24;
@@ -111,14 +108,12 @@ const MAX_TRIES: usize = 24;
 /// What a confirmed entry asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Entry {
-    Achievements,
     DarnerMenu,
 }
 
 impl Entry {
     fn label(self) -> u32 {
         match self {
-            Entry::Achievements => ACH_LABEL,
             Entry::DarnerMenu => MENU_LABEL,
         }
     }
@@ -276,7 +271,7 @@ fn helpers_ok(base: usize) -> bool {
         && executable(base + DESCRIPTOR)
 }
 
-/// Every place this module uses has the bytes 1.0.2.1 has.
+/// Every place this module uses has the bytes 1.0.2.1 has. `size`: the original program's; the one that runs has two sections of ours behind it.
 fn layout_ok(base: usize, size: usize) -> bool {
     size == SIZE
         && code(base + TEXT, TEXT_CODE)
@@ -306,33 +301,58 @@ fn swap_slot(at: usize, old: usize, new: usize) -> bool {
 /// The program was another one where the entries go, as a mod's changes would make it.
 static CHANGED: AtomicBool = AtomicBool::new(false);
 
-/// Puts ours in place; without it the game's menu stays as it is.
+/// Everything was as expected before other people's libraries came ([`verify`]).
+static VERIFIED: AtomicBool = AtomicBool::new(false);
+
+/// Compares what is used with the program's, before mods change it. Nothing is changed yet.
 ///
 /// # Safety
-/// The program of this build is mapped at `base` and nothing of it runs yet.
-pub(crate) unsafe fn install(base: usize) {
+/// The program of this build is mapped at `base` and nothing of it runs yet; `size` is the image size of the original it was made from.
+pub(crate) unsafe fn verify(base: usize, size: usize) {
     if !entries_on(std::env::var("DARNER_PAUSE_ENTRIES").ok().as_deref()) {
         return tracing::info!("pause menu entries: none (DARNER_PAUSE_ENTRIES=0)");
     }
-    if !layout_ok(base, crate::scripthook::image_size(base)) {
+    if !layout_ok(base, size) {
         CHANGED.store(true, O);
         return tracing::warn!("pause menu entries: none: the program is another one here, as a mod's changes would make it");
     }
+    VERIFIED.store(true, O);
+}
+
+/// Puts ours in place, behind the mods' hooks where they have the same function (they want it as the game has it: [`crate::phone::hook`]). Without it
+/// the game's menu stays as it is.
+///
+/// # Safety
+/// As [`verify`], which was asked before.
+pub(crate) unsafe fn install(base: usize) {
+    if !VERIFIED.load(O) {
+        return;
+    }
     BASE.store(base, O);
     // SAFETY: the bytes were compared; nothing runs yet.
-    if let Err(e) = unsafe { darner_loader::detour(base + TEXT, &TEXT_DISPLACED, &[], text_lookup as TextFn as usize, &ORIGINAL_TEXT) } {
+    if let Err(e) = unsafe { crate::phone::hook::hook(base + TEXT, &TEXT_DISPLACED, text_lookup as TextFn as usize, &ORIGINAL_TEXT) } {
         return tracing::warn!("pause menu entries: none: the text lookup: {e}");
     }
     let hooks = [enter as Callback as usize, exit as Callback as usize];
+    // A mod may have the page's callbacks already (VISF adds a row of its own through them): then ours call the mod's, which call the game's.
+    let mut before = [0; SLOTS.len()];
     for i in 0..SLOTS.len() {
-        ORIGINAL[i].store(base + TARGETS[i], O);
+        let now = ptr(base + SLOTS[i], 0).unwrap_or(0);
+        if now != base + TARGETS[i] {
+            if now == hooks[i] || !runs(now) {
+                return tracing::warn!("pause menu entries: none: the page's callback {i} leads nowhere");
+            }
+            tracing::info!("pause menu entries: the page's callback {i} is behind another mod's");
+        }
+        before[i] = now;
+        ORIGINAL[i].store(now, O);
     }
     for i in 0..SLOTS.len() {
-        if !swap_slot(base + SLOTS[i], base + TARGETS[i], hooks[i]) {
+        if !swap_slot(base + SLOTS[i], before[i], hooks[i]) {
             for j in (0..i).rev() {
-                swap_slot(base + SLOTS[j], hooks[j], base + TARGETS[j]);
+                swap_slot(base + SLOTS[j], hooks[j], before[j]);
             }
-            // (The lookup stays ours: it only answers two keys nobody asks for.)
+            // (The lookup stays ours: it only answers a key nobody asks for.)
             return tracing::warn!("pause menu entries: none: the page's callback {i}");
         }
     }
@@ -378,17 +398,15 @@ unsafe extern "system" fn exit(p: *mut c_void, a: usize, b: usize, c: usize) -> 
     unsafe { forward(1, p, a, b, c) }
 }
 
-/// Our two texts in the player's language, with a nought at the end; kept for good.
-fn label_text(label: u32) -> *const c_char {
-    static TEXTS: OnceLock<[CString; 2]> = OnceLock::new();
-    let of = |key: &str| CString::new(super::text(key).replace('\0', "")).unwrap_or_default();
-    let texts = TEXTS.get_or_init(|| ["achievements.pause_entry", "achievements.pause_menu_entry"].map(of));
-    texts[usize::from(label != ACH_LABEL)].as_ptr()
+/// Our text in the player's language, with a nought at the end; kept for good.
+fn label_text() -> *const c_char {
+    static TEXT: OnceLock<CString> = OnceLock::new();
+    TEXT.get_or_init(|| CString::new(super::text("achievements.pause_menu_entry").replace('\0', "")).unwrap_or_default()).as_ptr()
 }
 
 unsafe extern "system" fn text_lookup(ctx: *mut c_void, key: u32, flag: u32) -> *const c_char {
-    if key == ACH_LABEL || key == MENU_LABEL {
-        return label_text(key);
+    if key == MENU_LABEL {
+        return label_text();
     }
     // SAFETY: the detour's copy of the title's function.
     let f: TextFn = unsafe { std::mem::transmute(ORIGINAL_TEXT.load(Ordering::Relaxed)) };
@@ -520,7 +538,7 @@ unsafe fn scan(base: usize, host: usize) -> Result<Scene, &'static str> {
         // SAFETY: forwarded.
         let sub = unsafe { walk(base, node, 128, 8) }.ok_or("row tree incomplete")?;
         let labels: Vec<u32> = sub.iter().filter_map(|&(p, c)| (c == TEXT_WIDGET).then(|| word(p, 0x198)).flatten()).collect();
-        let label = [ACH_LABEL, MENU_LABEL, SETTINGS_LABEL]
+        let label = [MENU_LABEL, SETTINGS_LABEL]
             .into_iter()
             .find(|l| labels.contains(l))
             .unwrap_or_else(|| labels.first().copied().unwrap_or(0));
@@ -565,9 +583,7 @@ unsafe fn inspect_page(host: usize) {
             return;
         }
     };
-    // (Without achievements only the second.)
-    let wanted: &[u32] = if super::kept() { &[ACH_LABEL, MENU_LABEL] } else { &[MENU_LABEL] };
-    for &label in wanted {
+    for label in [MENU_LABEL] {
         if scene.rows.iter().any(|r| r.label == label) || CLONE_DISABLED.load(O) {
             continue;
         }
@@ -895,10 +911,6 @@ unsafe fn add_entry(base: usize, scene: &Scene, label: u32) -> Result<(), String
         if pre.iter().any(|&(p, _)| stock_tree.identities.contains(&p)) {
             return Err("copy shares a widget before init".into());
         }
-        // The Achievements entry shows a trophy, not the gear ([`trophy`]).
-        if label == ACH_LABEL {
-            trophy::retarget(base, &pre, &stock_tree.identities);
-        }
         init(clone);
         let copy_tree = inventory(base, c)?;
         let separated = separate(base, &stock_tree, &copy_tree)?;
@@ -1039,7 +1051,7 @@ fn selected_entry() -> Result<Entry, &'static str> {
     }
     let id = selected_id(base, &scene).ok_or("selection unreadable")?;
     let row = scene.rows.iter().find(|r| word(r.node, 0x134) == Some(id)).ok_or("selected row not found")?;
-    let entry = [Entry::Achievements, Entry::DarnerMenu].into_iter().find(|e| e.label() == row.label).ok_or("not our row")?;
+    let entry = Some(Entry::DarnerMenu).filter(|e| e.label() == row.label).ok_or("not our row")?;
     if scene.rows.iter().filter(|r| word(r.node, 0x134) == Some(id)).count() != 1 {
         return Err("row id not unique");
     }
@@ -1107,7 +1119,8 @@ struct First {
 pub(crate) fn first_look(confirms: bool, held: bool) -> Look {
     static FIRST: Mutex<First> = Mutex::new(First { confirmed: false, resume: None });
     let mut first = FIRST.lock().unwrap_or_else(PoisonError::into_inner);
-    let new = confirms && !std::mem::replace(&mut first.confirmed, confirms);
+    // (What was held is kept in every frame, also when nothing is: a press that was let go must not hide the next one.)
+    let new = !std::mem::replace(&mut first.confirmed, confirms) && confirms;
     if let Some(step) = first.resume {
         let (look, next) = step.step(held, Instant::now());
         first.resume = next;
@@ -1120,7 +1133,6 @@ pub(crate) fn first_look(confirms: bool, held: bool) -> Look {
         return Look::Games;
     }
     match confirm() {
-        Some(Entry::Achievements) => super::page::open(),
         Some(Entry::DarnerMenu) => first.resume = Some(Resume::LetGo),
         None => return Look::Games,
     }

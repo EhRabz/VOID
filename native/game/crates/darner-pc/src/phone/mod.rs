@@ -17,7 +17,7 @@ mod catalog;
 #[allow(clippy::all)]
 mod exe;
 pub(crate) mod hold;
-mod hook;
+pub(crate) mod hook;
 pub(crate) mod input;
 #[allow(clippy::all, dead_code, unused_unsafe)]
 mod runtime;

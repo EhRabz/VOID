@@ -152,6 +152,8 @@ pub enum Ours {
     CutsceneBars,
     /// Threads that compile pipelines before play (0: all but two).
     PreloadWorkers,
+    /// The driver is told to forget what it learnt of the programs, so that it compiles none again beside the game.
+    StopRecompile,
 }
 
 impl Target {
@@ -249,7 +251,7 @@ impl Ours {
             Ours::PreloadWorkers => "auto",
             Ours::ScreenshotFolder => "darner",
             Ours::SpeakerVolume => "100%",
-            Ours::Pace | Ours::PauseIdle | Ours::RecordSide | Ours::SkipIntro | Ours::SkipStart | Ours::Supersampling | Ours::Stretch => "off",
+            Ours::Pace | Ours::PauseIdle | Ours::RecordSide | Ours::SkipIntro | Ours::SkipStart | Ours::Supersampling | Ours::Stretch | Ours::StopRecompile => "off",
         }
     }
 }
@@ -1563,6 +1565,16 @@ pub const SETTINGS: &[Setting] = &[
         When::Start("shaders are compiled before the title starts"),
         Some("DARNER_PRELOAD_JOBS"),
     ),
+    Setting {
+        key: "stop_driver_recompile",
+        page: Page::Untested,
+        label: "Stop driver recompiling",
+        about: "Keeps the graphics driver from recompiling shaders while you play.",
+        target: Target::Ours(Ours::StopRecompile),
+        choices: SWITCH,
+        when: When::Now,
+        env: None,
+    },
 ];
 
 #[cfg(test)]

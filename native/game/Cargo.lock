@@ -69,7 +69,7 @@ dependencies = [
 
 [[package]]
 name = "darner-coop"
-version = "2.0.1"
+version = "2.0.2"
 dependencies = [
  "anyhow",
  "darner-mp",
@@ -147,11 +147,11 @@ dependencies = [
 
 [[package]]
 name = "darner-mp"
-version = "2.0.1"
+version = "2.0.2"
 
 [[package]]
 name = "darner-mp-relay"
-version = "2.0.1"
+version = "2.0.2"
 dependencies = [
  "darner-mp",
 ]

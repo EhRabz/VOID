@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 use std::ffi::c_void;
 use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use windows::Win32::Foundation::{CloseHandle, FILETIME};
@@ -40,13 +40,26 @@ pub(super) fn without_its_own(device: &ID3D12Device) -> &'static str {
 }
 
 /// Tells the driver that nothing it has found out about the programs while they ran is of use any more. By that it compiles some of them again, on two
-/// threads of its own beside the game, and puts them into Windows' file: `DARNER_PC_RENDER_LEARN=0` says it every second, to see what the learning is
+/// threads of its own beside the game, and puts them into Windows' file: `DARNER_PC_RENDER_LEARN=0` or [`stop_learning`] has it said every second, to see what the learning is
 /// worth and what it costs. (Not to do such a thing at all it can only be told where the PC is set up for developers.)
 pub(super) fn learnt_nothing(device: &ID3D12Device) -> Result<(), String> {
     let device = device.cast::<ID3D12Device6>().map_err(err("a device that learns"))?;
     // SAFETY: a plain call; there is nothing to signal.
     unsafe { device.SetBackgroundProcessingMode(D3D12_BACKGROUND_PROCESSING_MODE_ALLOWED, D3D12_MEASUREMENTS_ACTION_DISCARD_PREVIOUS, None, None) }
         .map_err(err("what the driver learnt"))
+}
+
+/// The player wants the driver to compile nothing again beside the game (the setting `stop_driver_recompile`).
+static NO_LEARNING: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn stop_learning(on: bool) {
+    if NO_LEARNING.swap(on, Relaxed) != on {
+        tracing::info!("PC renderer: the driver {} the programs again beside the game", if on { "is not to compile" } else { "may compile" });
+    }
+}
+
+pub(super) fn no_learning() -> bool {
+    NO_LEARNING.load(Relaxed)
 }
 
 /// A number no start had before, as far as anybody can tell.

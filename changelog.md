@@ -1,3 +1,11 @@
+# VOID 2.0.2 — Pause menu, VISF's mouse and the shader heap (2026-12-25)
+
+- **Mouse with VISF in Native** — Moving the camera no longer stutters while VISF is installed. VISF took the mouse from VOID for the whole session, because it did not find the place where it can share it. Now it does: VOID keeps the mouse, and VISF's scene camera and scroll wheel get it too. VOID makes its copy of the game's program again once for this.
+- **Pause menu in Native** — The **VOID menu** row is in the game's pause menu and opens VOID's F10 menu. In 2.0.1 it was left out, because a check took VOID's own copy of the game for a changed one. It is also there beside VISF's own Mod Settings row.
+- **Achievements page removed** — VOID no longer has an Achievements row or page. The game's own achievements still count, and VOID still shows a short message when you unlock one.
+- **Shader heap** — On NVIDIA cards, the launcher checks at every start whether the driver's shader heap is set to 2048 MB for both engines. If it is not, a popup says so and sets it with one button. The first setup has a step for it too. Windows asks for permission once.
+- **Stop driver recompiling** — A new switch in Experimental, for Native. It keeps the graphics driver from recompiling shaders while you play. It is off by default and untested.
+
 # VOID 2.0.1 — Screen Effects and more settings (2026-12-25)
 
 - **Screen Effects** — A new tab in Settings with vignette, aim and speed vignette, dark screen edges, screen overlay and their strength, lens flare, heat haze, depth of field, motion blur with its strength and limit, distant ray-traced shadows and water light.
