@@ -332,10 +332,6 @@ fn process_start() -> Instant {
 /// The host's input, with the script `LARP_INPUT_SCRIPT` names played on
 /// slot 0; the host's alone when it is unset, unreadable or has a bad line.
 pub(super) fn wrap(host: Box<dyn Source>) -> Box<dyn Source> {
-    if let Some(path) = std::env::var_os("VOID_AUTOBENCH_INPUT").filter(|p| !p.is_empty()) {
-        tracing::info!("VOID AutoBench input active");
-        return Box::new(AutoBenchPad { host, path: path.into(), checked: None, mode: "idle".into(), changed: Instant::now(), run_button: 0 });
-    }
     let Some(path) = std::env::var_os("LARP_INPUT_SCRIPT").filter(|p| !p.is_empty()) else {
         return host;
     };
@@ -420,63 +416,4 @@ mod tests {
         s.advance();
         assert_eq!(s.buttons & B, B);
     }
-}
-
-// Dedicated, opt-in live input for Forge AutoBench. Never forward host input during a capture.
-pub(super) fn autobench_active() -> bool {
-    static ACTIVE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ACTIVE.get_or_init(|| std::env::var_os("VOID_AUTOBENCH_INPUT").is_some_and(|p| !p.is_empty()))
-}
-
-struct AutoBenchPad {
-    host: Box<dyn Source>,
-    path: std::path::PathBuf,
-    checked: Option<Instant>,
-    mode: String,
-    changed: Instant,
-    run_button: u32,
-}
-impl AutoBenchPad {
-    fn refresh(&mut self) {
-        let now = Instant::now();
-        if self.checked.is_some_and(|t| now.duration_since(t) < Duration::from_millis(100)) { return; }
-        self.checked = Some(now);
-        let Ok(value) = std::fs::read_to_string(&self.path) else { return; };
-        let mode = match value.trim() { "menu" => "menu", "camera" => "camera", "run-circle" => "run-circle", "idle" => "idle", _ => return };
-        if self.mode != mode {
-            self.mode = mode.into(); self.changed = now;
-            tracing::info!("VOID AutoBench input mode={mode}");
-            if mode == "run-circle" {
-                let (button, key) = super::mouse::autobench_run_binding();
-                self.run_button = button;
-                tracing::info!(binding = %key, "VOID AutoBench run binding resolved (native L3)");
-            }
-        }
-    }
-    fn menu_pulse(&self) -> bool {
-        self.mode == "menu" && self.changed.elapsed().as_millis() % 2000 < 180
-    }
-}
-impl Source for AutoBenchPad {
-    fn pad(&mut self, slot: usize) -> Option<PadState> {
-        if slot != 0 { return None; }
-        self.refresh();
-        let running = self.mode == "run-circle";
-        // Keep movement forward in camera space; turn the camera in one direction.
-        // Never rotate the left stick through the backward half-plane.
-        let run_button = if running { self.run_button } else { 0 };
-        // One continuous L3 hold, not repeated A presses or sprint toggles.
-        Some(PadState {
-            buttons: if self.menu_pulse() { A } else { run_button },
-            left_x: 0.0,
-            left_y: if running { 1.0 } else { 0.0 },
-            right_x: if running || self.mode == "camera" { 0.85 } else { 0.0 },
-            ..PadState::default()
-        })
-    }
-    fn keys(&mut self) -> Vec<super::KeyState> {
-        self.refresh();
-        if self.menu_pulse() { vec![super::KeyState { scan_code: 0x1c, code_point: 13, virtual_key: 0x0d, dead_key: false }] } else { Vec::new() }
-    }
-    fn rumbler(&self) -> super::Rumbler { self.host.rumbler() }
 }

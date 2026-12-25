@@ -7,10 +7,13 @@
 //! All of it happens on the panels' thread: it gives the menu what is held ([`input_with_keys`]) and paints what comes of it ([`painted`]).
 mod engine;
 pub(crate) use engine::SET_HERE;
+mod extras;
 #[allow(clippy::all, reason = "1.0.5's source as it is")]
 #[rustfmt::skip]
 mod look;
 mod menu;
+#[rustfmt::skip]
+mod options;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -48,6 +51,7 @@ pub(crate) fn load(settings: &Path) {
     let path = settings.with_file_name("menu-native.ini");
     let values = values_in(&darner_core::text::read(&path).unwrap_or_default());
     engine::begins(values.get("console").map(String::as_str));
+    extras::begins();
     *state() = Some(State { path, values, menu: menu::Menu::default(), shown: None, changes: 0 });
 }
 

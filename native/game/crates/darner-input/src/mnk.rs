@@ -28,8 +28,6 @@ use crate::pad::{
 };
 use crate::vehicle::{AutoCenterMode, Seat};
 
-/// `F5` toggles Force On-Foot Mode live (disables vehicle/aircraft overrides).
-static FORCE_ON_FOOT_MODE: AtomicBool = AtomicBool::new(false);
 /// `F6` toggles manual cursor unlock so the player can free the mouse anytime.
 static USER_UNLOCKED: AtomicBool = AtomicBool::new(false);
 /// True while a panel is listening for the next key or Mouse1..Mouse5 click.
@@ -212,10 +210,6 @@ pub(crate) fn mouse_button_held(vk: u8) -> bool {
         && keys::held().has(vk)
 }
 
-pub(crate) fn force_on_foot_mode() -> bool {
-    FORCE_ON_FOOT_MODE.load(Relaxed)
-}
-
 pub(crate) fn user_unlocked() -> bool {
     USER_UNLOCKED.load(Relaxed)
 }
@@ -384,7 +378,7 @@ const FIRST_LINE: &str = "# VOID makes the keys in this file from controls.ini. 
 pub(crate) const DEFAULT_BINDINGS_INI: &str = "\
 # VOID makes the keys in this file from controls.ini. Change them with F10 -> Controls or in the launcher.
 # Restart to change Enabled, NativeAim, MenuMouse or prompt icons.
-# Live hotkeys: F5 = on-foot mode, F6 = cursor lock, F8 = auto-center
+# Live hotkey: F6 = cursor lock
 Sensitivity = 0.135
 NativeAim = 1
 AimSensitivity = 0.0015
@@ -461,7 +455,7 @@ pub(crate) fn pilot_native_actions(cfg: NativeActionSettings, held: impl Fn(u8) 
     let Some(b) = load_bindings() else { return cfg };
     let manual = manual_stick_held(&b, user_unlocked(), &held);
     let seat = control_seat(
-        Seat::AircraftPilot, crate::vehicle::keyboard_driving(), force_on_foot_mode() || manual,
+        Seat::AircraftPilot, crate::vehicle::keyboard_driving(), manual,
         crate::native_actions::right_stick_context(|| Seat::AircraftPilot),
     );
     if seat == Seat::AircraftPilot { b.flight.native(cfg) } else { cfg }
@@ -535,8 +529,8 @@ impl FlightControls {
     fn resolve(b: &Bindings) -> Self {
         let overlaps = |a, b| key_sides(a).iter().any(|side| key_sides(b).contains(side));
         let occupied = |vk| {
-            // F5–F10 run before gameplay sampling or change modes. They cannot supply a reliable flight control.
-            if matches!(vk, 0x74..=0x79) {
+            // F6, F7, F9 and F10 run before gameplay sampling or change modes. They cannot supply a reliable flight control.
+            if matches!(vk, 0x75 | 0x76 | 0x78 | 0x79) {
                 return true;
             }
             [b.aircraft_yaw_left, b.aircraft_yaw_right, b.right_stick_mouse].into_iter()
@@ -2607,7 +2601,6 @@ pub(super) fn sample(window: Option<HWND>, lost: bool, mut keys: Keys, physical:
     let context = crate::native_actions::right_stick_context(|| actual_seat);
     // (F10 has a mouse speed for each of on foot, driving, flying and puzzles.)
     let speed = crate::controls::context_sensitivity(crate::controls::mouse_context(actual_seat));
-    crate::mouselook::set_sensitivity(DEFAULT_AIM_SENSITIVITY * speed);
     // Keys of the game's own actions are nobody else's where these exist.
     let took = crate::actions::poll(held, actual_seat, in_world, radial_wheel);
     let (all, keys) = (held, keys.without(took.claimed));
@@ -2615,6 +2608,11 @@ pub(super) fn sample(window: Option<HWND>, lost: bool, mut keys: Keys, physical:
         !took.claimed.has(vk) && if is_mouse_button(vk) || matches!(vk, WHEEL_UP | WHEEL_DOWN) { all(vk) } else { key_held(keys, vk) }
     };
     let aiming = b.axes[0].iter().copied().any(&held);
+    // (And one for a gun that is aimed on foot.)
+    let of_aim = crate::controls::aim_sensitivity();
+    let gun = of_aim != 1.0 && aiming && actual_seat == Seat::None && in_world && !radial_wheel && !crate::vehicle::unarmed();
+    let speed = if gun { speed * of_aim } else { speed };
+    crate::mouselook::set_sensitivity(DEFAULT_AIM_SENSITIVITY * speed);
     let camera_locked = in_world && !unlocked && !radial_wheel
         && (context == StickContext::Minigame
             || (actual_seat == Seat::None && !aiming && !true_cinematic
@@ -2680,7 +2678,7 @@ pub(super) fn sample(window: Option<HWND>, lost: bool, mut keys: Keys, physical:
     let any_cinematic = crate::vehicle::is_cinematic_camera_active();
     let minigame_override = rs_mouse_held || context == StickContext::Minigame;
     let seat = control_seat(
-        actual_seat, crate::vehicle::keyboard_driving(), force_on_foot_mode() || rs_mouse_held, context,
+        actual_seat, crate::vehicle::keyboard_driving(), rs_mouse_held, context,
     );
     let driving = matches!(seat, Seat::Driver | Seat::BoatDriver);
     let cinematic = driving && any_cinematic;
@@ -2701,7 +2699,7 @@ pub(super) fn sample(window: Option<HWND>, lost: bool, mut keys: Keys, physical:
     m.triggers.step(now, mode, [aiming, b.axes[1].iter().copied().any(&held)], mode.trim(b, held));
     let on_foot = foot_gameplay && !any_cinematic && !minigame_override && !analog;
     let mut gameplay_controls = GameplayControls::default();
-    // Menus, quick navigation, F5 and physical pads retain their own icons.
+    // Menus, quick navigation and physical pads retain their own icons.
     let route_driving = in_world && driving && !radial_wheel && !quick_nav && !any_cinematic;
     let selected = if (on_foot && b.auto_pad_layout) || route_driving {
         let detected = crate::native_actions::pad_layout(seat);
@@ -2972,11 +2970,6 @@ pub(crate) fn window_message(hwnd: HWND, message: u32, wparam: usize, lparam: is
             let is_repeat = (lparam & (1 << 30)) != 0;
             if !is_repeat && !crate::held_out() {
                 match wparam {
-                    0x74 /* VK_F5 */ => {
-                        let next = !FORCE_ON_FOOT_MODE.fetch_xor(true, std::sync::atomic::Ordering::SeqCst);
-                        tracing::info!(active = next, "mouse and keyboard: force on-foot mode toggled (F5)");
-                        crate::tell(if next { "Keyboard driving off: keys act as on foot" } else { "Keyboard driving on" });
-                    }
                     0x75 /* VK_F6 */ => {
                         let unlocked = !USER_UNLOCKED.fetch_xor(true, std::sync::atomic::Ordering::SeqCst);
                         if unlocked {
@@ -2987,11 +2980,6 @@ pub(crate) fn window_message(hwnd: HWND, message: u32, wparam: usize, lparam: is
                         }
                         tracing::info!(unlocked, "mouse and keyboard: cursor lock toggled (F6)");
                         crate::tell(if unlocked { "Mouse released" } else { "Mouse captured" });
-                    }
-                    0x77 /* VK_F8 */ if crate::vehicle::auto_center_hook_active() => {
-                        let next = crate::vehicle::cycle_auto_center();
-                        let _ = crate::controls::set_vehicle_auto_center_mode(next);
-                        crate::tell(if next == crate::vehicle::AutoCenterMode::Off { "Camera recenter off" } else { "Camera recenter on" });
                     }
                     _ => {}
                 }
@@ -4730,7 +4718,7 @@ mod tests {
 
     #[test]
     fn aircraft_requires_reachable_pitch_and_gear_keys() {
-        for key in ["F5", "F6", "F7", "F8", "F9", "F10"] {
+        for key in ["F6", "F7", "F9", "F10"] {
             for (fwd, back) in [(key, "Num2"), ("Num8", key)] {
                 let b = parse(&format!(
                     "MoveUp = W\nAircraftPitchForward = {fwd}\nAircraftPitchBack = {back}",

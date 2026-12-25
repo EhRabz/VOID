@@ -432,9 +432,18 @@ pub(crate) struct Shown {
 
 /// All options that do something here and can be chosen while the game runs.
 pub(crate) fn shown() -> Vec<Shown> {
+    shown_where(|_| true)
+}
+
+/// One of them.
+pub(crate) fn shown_one(key: &str) -> Option<Shown> {
+    shown_where(|def| def.key == key).pop()
+}
+
+fn shown_where(of: impl Fn(&Setting) -> bool) -> Vec<Shown> {
     let guard = state();
     let output = guard.as_ref().and_then(|s| s.output);
-    let there = |o: &&Opt| !(o.def.ini_only() || idle(o.def) || output.is_some_and(|size| in_vain(o.def.target, size)));
+    let there = |o: &&Opt| of(o.def) && !(o.def.ini_only() || idle(o.def) || output.is_some_and(|size| in_vain(o.def.target, size)));
     let all = guard.iter().flat_map(|s| &s.opts).filter(there).map(|o| Shown {
         def: o.def,
         pick: o.pick,

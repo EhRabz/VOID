@@ -78,7 +78,7 @@ pub(super) fn read_into(data:&Path,c:&mut Config){
 
 /// Classic's own choices of its F10 menu that are no default: the first settings of the native engine. What the launcher sets, and what only one of the
 /// two knows, is not among them.
-fn first(data:&Path)->String{
+pub(super) fn first(data:&Path)->String{
  const NOT:&[&str]=&["quick_f10","shader_cache"];
  let classic=text_of(&folder(data).join("settings.ini")).ok().flatten().unwrap_or_default();
  let mut out=format!("; The native engine's settings. Its F10 menu and VOID's launcher write them.\n{SECTION}\n");
@@ -129,7 +129,6 @@ fn menus(root:&Path,c:&Config)->Vec<(&'static str,std::ffi::OsString)>{
  vec![
   ("VOID_RELEASE_VERSION",env!("CARGO_PKG_VERSION").into()),
   ("VOID_LAUNCH_INI",launch_path(root).into()),
-  ("VOID_SETTINGS_LOCKED","0".into()),
   ("VOID_MFG_INSTALLED",if mfg_present(root){"1"}else{"0"}.into()),
   ("DARNER_CONTROLS_INI",root.join("controls.ini").into()),
   ("VOID_PAD_MAP",root.join("pad-map.txt").into()),
@@ -147,7 +146,7 @@ fn unlocker(root:&Path,c:&Config)->Reply<Option<PathBuf>>{
 
 pub(super) fn launch(app:AppHandle,state:&Launcher,config:Config,warm:bool)->Reply<()>{
  let _operation=state.operation.lock().map_err(err)?;
- if autobench::ACTIVE.load(Ordering::Acquire){return Err("AutoBench queue is active".into())}
+ if benchmark::ACTIVE.load(Ordering::Acquire){return Err("A benchmark is running".into())}
  validate(&config)?;
  {let mut child=state.child.lock().map_err(err)?;if let Some(p)=child.as_mut(){if p.try_wait().map_err(err)?.is_none(){return Err("VOID is already running".into())}}}
  if state.root.join(".void-update/pending").exists(){return Err("An update is pending. Finish the update first.".into())}
@@ -175,7 +174,7 @@ pub(super) fn launch(app:AppHandle,state:&Launcher,config:Config,warm:bool)->Rep
  }
  mod_manager::configure(&state.root,"native",&mut cmd,!warm)?;
  app_maker::configure_launch(&mut cmd,!warm);
- let log=if config.logging||warm{let (_,file)=session_log(&state.root,false)?;if let Ok(mut f)=file.lock(){let _=writeln!(f,"[VOID] Session {:?} | {} | Native engine",SystemTime::now(),config.profile);}Some(file)}else{None};
+ let log=if config.logging||warm{let (_,file)=session_log(&state.root)?;if let Ok(mut f)=file.lock(){let _=writeln!(f,"[VOID] Session {:?} | {} | Native engine",SystemTime::now(),config.profile);}Some(file)}else{None};
  cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).stdin(Stdio::null());
  #[cfg(windows)] {use std::os::windows::process::CommandExt;cmd.creation_flags(0x08000000);}
  say(format!("[VOID {}] Native engine",env!("CARGO_PKG_VERSION")));

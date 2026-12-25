@@ -175,7 +175,7 @@ impl Target {
             Target::Sharpener => Some("rcas"),
             Target::Reflex => Some("on"),
             Target::FrameWarp => Some("off"),
-            Target::FrameWarpReach => Some("1.9°"),
+            Target::FrameWarpReach => Some("4.0°"),
             Target::NvapiCvv => Some("off"),
             Target::FrameGeneration => Some("off"),
             Target::FrameGenerator => Some("DLSS where the card has it, else FSR"),

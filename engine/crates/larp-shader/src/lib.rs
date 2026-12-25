@@ -137,7 +137,7 @@ pub static VOID64_SHIFT_FOLDS: std::sync::atomic::AtomicU64=std::sync::atomic::A
 
 pub static VOID69_FOLDS: std::sync::atomic::AtomicU64=std::sync::atomic::AtomicU64::new(0);
 
-// Private Forge candidate only; counted when shaders are actually translated.
+// Experiment, off in play; counted when shaders are actually translated.
 pub static VOID72_MOVED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 pub static VOID72_REMAT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 pub static VOID72_BLOCKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);

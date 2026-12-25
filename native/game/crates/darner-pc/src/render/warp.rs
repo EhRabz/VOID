@@ -34,7 +34,7 @@ const LIBRARY: &str = "nvngx_latewarp.dll";
 /// The library's version whose names for things are known.
 const KNOWN: u16 = 310;
 /// As far as it turns a picture if nothing is said, in degrees. From 2 on the library works another way, which leaves holes.
-const USUAL_REACH: f32 = 1.9;
+const USUAL_REACH: f32 = 4.0;
 
 // ---- What is wanted -----------------------------------------------------------------------------------------------------------------------
 

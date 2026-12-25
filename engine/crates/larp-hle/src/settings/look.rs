@@ -54,14 +54,47 @@ struct Tab {
 
 /// The tabs with the options there are, every option in one of them.
 // VOID batch controls; live application only through supported rendering APIs.
-struct BatchField {
-    key: &'static str,
-    label: &'static str,
-    choices: &'static [&'static str],
-    default: usize,
-    switch: bool,
-    optional: bool,
-    description: &'static str,
+pub(super) struct BatchField {
+    pub(super) key: &'static str,
+    pub(super) label: &'static str,
+    pub(super) choices: &'static [&'static str],
+    pub(super) default: usize,
+    pub(super) switch: bool,
+    pub(super) optional: bool,
+    pub(super) description: &'static str,
+}
+/// One of the game's own options (`options.rs`), with a name for each choice, the Classic engine's key for it (none: it has no such option) and its
+/// place in the menu.
+pub(super) struct Extra {
+    pub(super) field: BatchField,
+    pub(super) names: &'static [&'static str],
+    /// Its choices are steps from less to more: the launcher and this menu show a slider.
+    pub(super) slider: bool,
+    pub(super) classic: &'static str,
+    pub(super) tab: &'static str,
+    pub(super) section: &'static str,
+}
+use super::extras;
+use super::options::EXTRA;
+/// The places of the options in `EXTRA`, behind those of `BATCH`.
+const EXTRA_FIRST: usize = 1000;
+/// The Controls tab's place among the tabs.
+const CONTROLS_TAB: usize = 4;
+fn is_extra(i: usize) -> bool { i >= EXTRA_FIRST }
+fn is_control(i: usize) -> bool { (CONTROL_FIRST..BATCH.len()).contains(&i) }
+fn field(i: usize) -> &'static BatchField { if is_extra(i) { &EXTRA[i - EXTRA_FIRST].field } else { &BATCH[i] } }
+/// VOID's settings and the game's own options, each with the value chosen for it.
+fn read(s: &State) -> std::collections::BTreeMap<String, String> {
+    let mut map = batch_read();
+    map.extend(EXTRA.iter().zip(extras::values(s)).map(|(e, value)| (e.field.key.to_owned(), value)));
+    map
+}
+fn live(s: &State, i: usize) -> bool { if is_extra(i) { extras::live(s, i - EXTRA_FIRST) } else { batch_live(i) } }
+/// Whether this engine has it at all.
+fn here(s: &State, i: usize) -> bool { if is_extra(i) { extras::here(s, i - EXTRA_FIRST) } else { true } }
+/// What counts in this session; for an option this engine has not: what is chosen.
+fn running(s: &State, i: usize, chosen: &str) -> String {
+    if is_extra(i) { extras::running(s, i - EXTRA_FIRST).unwrap_or_else(|| chosen.to_owned()) } else { batch_running(i) }
 }
 use crate::modules::gameinput::mouse as void_controls;
 const REFLEX_FIELD: usize = 23;
@@ -164,10 +197,8 @@ fn batch_running(i: usize) -> String {
     if f.optional { return if std::env::var_os(f.key).is_some_and(|v| !v.is_empty()) { "1" } else { "0" }.to_owned(); }
     std::env::var(f.key).unwrap_or_else(|_| f.choices[f.default].to_owned())
 }
-fn batch_locked()->bool { std::env::var("VOID_SETTINGS_LOCKED").as_deref()==Ok("1") }
 fn batch_read() -> std::collections::BTreeMap<String, String> {
     let mut map: std::collections::BTreeMap<String, String> = BATCH.iter().enumerate().take(CONTROL_FIRST).map(|(i,f)| (f.key.to_owned(), if i==21||i==22 {std::env::var(f.key).unwrap_or_else(|_|f.choices[f.default].to_owned())}else{batch_running(i)})).collect();
-    if batch_locked(){return map;}
     if let Some(raw) = batch_path().and_then(|p| std::fs::read_to_string(p).ok()) {
         for line in raw.lines() {
             if let Some((k,v))=line.split_once('=') { if map.contains_key(k) && !v.is_empty() { map.insert(k.to_owned(), v.to_owned()); } }
@@ -176,22 +207,34 @@ fn batch_read() -> std::collections::BTreeMap<String, String> {
     map
 }
 fn batch_choices(i: usize, map: &std::collections::BTreeMap<String, String>) -> Vec<String> {
-    let f=&BATCH[i]; let mut out:Vec<String>=f.choices.iter().map(|v|v.to_string()).collect();
-    if let Some(v)=map.get(f.key) { if !out.contains(v) {out.push(v.clone());} }
+    let f=field(i); let mut out:Vec<String>=f.choices.iter().map(|v|v.to_string()).collect();
+    if let Some(v)=map.get(f.key) { if !(is_extra(i)&&f.switch) && !out.contains(v) {out.push(v.clone());} }
     if i==22 && map.get("LARP_FRAME_GENERATOR").is_some_and(|v|v=="off"){return vec!["off".to_owned()];}
     out
 }
 fn batch_value(i:usize,map:&std::collections::BTreeMap<String,String>)->String {
-    if i>=CONTROL_FIRST{return batch_running(i);}
-    let f=&BATCH[i];map.get(f.key).cloned().unwrap_or_else(||f.choices[f.default].to_owned())
+    if is_control(i){return batch_running(i);}
+    let f=field(i);map.get(f.key).cloned().unwrap_or_else(||f.choices[f.default].to_owned())
 }
 fn batch_name(i:usize,v:&str)->String {
+    if is_extra(i) {let e=&EXTRA[i-EXTRA_FIRST];return e.field.choices.iter().position(|c|*c==v).map_or(v,|at|e.names[at]).to_owned();}
     if i==REFLEX_FIELD {return match v {"boost"=>"Low Latency + Boost","on"=>"Low Latency",_=>"Off"}.to_owned();}
+    if i==5&&v=="off" {return "Game's own".to_owned();}
     if BATCH[i].switch {return if v=="1" {"On"}else{"Off"}.to_owned();}
     match v {"series-s"=>"Series S".into(),"series-x"=>"Series X".into(),"dlss"=>"DLSS".into(),"fsr"=>"FSR".into(),"streamline"=>"Streamline".into(),"mvfg"=>"MVFG".into(),"ditto"|"dittosr"=>"DittoSR".into(),"off"=>"Off".into(),_=>v.to_owned()}
 }
+/// What the game draws at with the upscaler it has itself: two thirds of the resolution unless `scaling_mode` says another part.
+fn own_size(resolution:&str,part:&str)->Option<String> {
+    let numbers=|text:&str,by:char|text.split_once(by).and_then(|(a,b)|Some((a.trim().parse::<u32>().ok()?,b.trim().parse::<u32>().ok()?))).filter(|n|n.1!=0);
+    let (w,h)=numbers(resolution,'x')?;let (of,whole)=numbers(part,'/').unwrap_or((2,3));
+    Some(format!("{}x{}",w*of/whole,h*of/whole))
+}
 fn batch_label(i:usize,v:&str,map:&std::collections::BTreeMap<String,String>,details:bool)->String {
     let base=batch_name(i,v);
+    if i==5&&v=="off" {
+        let res=map.get("LARP_RESOLUTION").cloned().unwrap_or_else(||batch_running(1));
+        return match own_size(&res,map.get("scaling_mode").map_or("",String::as_str)) {Some(drawn)=>format!("Game's own ({drawn} > {res})"),None=>base};
+    }
     if i==6 {
         let res=map.get("LARP_RESOLUTION").cloned().unwrap_or_else(||batch_running(1));
         if let Some((w,h))=res.split_once('x').and_then(|(a,b)|Some((a.parse::<u32>().ok()?,b.parse::<u32>().ok()?))) {
@@ -216,8 +259,12 @@ fn batch_write(s:&mut State,map:&std::collections::BTreeMap<String,String>)->boo
     match result {Ok(())=>{s.menu.note=Some("Saved. Restart from the VOID launcher to apply.".into());true},Err(e)=>{s.menu.note=Some(format!("Settings could not be saved: {e}"));false}}
 }
 fn batch_set(s:&mut State,i:usize,to:usize) {
-    if batch_locked(){s.menu.note=Some("Forge capture: settings locked for a consistent benchmark.".into());return;}
-    if i>=CONTROL_FIRST {if to==0 {menu::void_begin_rebind(s,i-CONTROL_FIRST);} else {batch_reset(s,&[Item::Batch(i)]);}return;}
+    if is_extra(i) {
+        let map=read(s);let Some(v)=batch_choices(i,&map).get(to).cloned() else {return};
+        let done=extras::set(s,i-EXTRA_FIRST,&v);
+        s.menu.note=Some(match done {Err(e)=>e,Ok(())=>if !here(s,i) {extras::SAVED_ELSEWHERE}else if live(s,i) {"Saved and applied."}else{"Saved. Applies the next time the game starts."}.to_owned()});return;
+    }
+    if is_control(i) {if to==0 {menu::void_begin_rebind(s,i-CONTROL_FIRST);} else {batch_reset(s,&[Item::Batch(i)]);}return;}
     let mut map=batch_read();let choices=batch_choices(i,&map);
     if let Some(v)=choices.get(to){
         if BATCH[i].key=="LARP_MFG_UNLOCKER" && v=="1" && std::env::var("VOID_MFG_INSTALLED").as_deref()!=Ok("1") {s.menu.note=Some("Install MFG Unlocker in the VOID launcher first.".into());return;}
@@ -225,13 +272,17 @@ fn batch_set(s:&mut State,i:usize,to:usize) {
         map.insert(BATCH[i].key.to_owned(),v.clone());if i==21&&v=="off"{map.insert("LARP_FRAME_GENERATION".into(),"off".into());}if batch_write(s,&map)&&batch_apply(i,v){s.menu.note=Some("Saved. Live change requested; applies at a safe render boundary.".into());}}
 }
 fn batch_reset(s:&mut State,items:&[Item]) {
-    if batch_locked(){s.menu.note=Some("Forge capture: settings locked for a consistent benchmark.".into());return;}
-    if items.iter().all(|item|{let Item::Batch(i)=*item;i>=CONTROL_FIRST}) {
+    if items.iter().all(|item|{let Item::Batch(i)=*item;is_control(i)}) {
         if items.len()>1 {s.menu.note=Some(match void_controls::void_reset_custom(){Ok(_)=>"Custom reset to Classic PC.".into(),Err(e)=>format!("Could not save bindings: {e}")});return;}
         let mut edit=void_controls::ControlsImport::default();edit.profile=Some(void_controls::Profile::Custom);
         for item in items {let Item::Batch(i)=*item;let meta=void_controls::CONTROLS[i-CONTROL_FIRST];if let Some(value)=void_controls::clean_binding(void_controls::void_classic_binding(meta.key)){edit.binds.push((meta.key,value));}}
         s.menu.note=Some(match void_controls::import_controls(&edit){Ok(_)=>"Default bindings restored and saved.".into(),Err(e)=>format!("Could not save bindings: {e}")});return;
     }
+    let (extra,items):(Vec<Item>,Vec<Item>)=items.iter().copied().partition(|item|{let Item::Batch(i)=*item;is_extra(i)});
+    let mut failed=None;for item in extra {let Item::Batch(i)=item;if let Err(e)=extras::set(s,i-EXTRA_FIRST,"default"){failed=Some(e);}}
+    s.menu.note=Some(failed.unwrap_or_else(||"Defaults saved. Changes that can't apply live need a restart.".to_owned()));
+    if items.is_empty() {return;}
+    let items=&items[..];
     let mut map=batch_read();for item in items {let Item::Batch(i)=*item;let f=&BATCH[i];map.insert(f.key.to_owned(),f.choices[f.default].into());}
     if map.get("LARP_FRAME_GENERATOR").is_some_and(|v|v=="off"){map.insert("LARP_FRAME_GENERATION".into(),"off".into());}
     if batch_write(s,&map) {
@@ -261,9 +312,23 @@ fn control_in_context(k:&str,context:usize)->bool {
 }
 fn tabs(_s:&State)->Vec<Tab> {
     let section=|title, ids:&[usize]| Section{title,items:ids.iter().map(|&i|Item::Batch(i)).collect()};
-    vec![Tab{name:"Display",sections:vec![section("Output",&[0,1,2,3]),section("Startup",&[4])]},
-         Tab{name:"Performance",sections:vec![section("Upscaling",&[5,6,7]),section("Frames",&[REFLEX_FIELD,21,22,8,9,20]),section("Memory & CPU",&[10,11,12,13,14,15,16,17,18,19])]},
-         Tab{name:"Controls",sections:vec![section("Keyboard & mouse",&(CONTROL_FIRST..BATCH.len()).filter(|&i|control_in_context(BATCH[i].key,control_context())).collect::<Vec<_>>())]}]
+    // (DLSS's preset is there with DLSS alone, and the mode is nothing to the game's own upscaler.)
+    let upscaling:&[usize]=match batch_value(5,&batch_read()).as_str() {"dlss"=>&[5,6,7],"off"=>&[5],_=>&[5,6]};
+    // The launcher's Settings have the same tabs. The game's own options are in the order of their table.
+    let own=|tab:&str|{
+        let mut all:Vec<Section>=Vec::new();
+        for (k,e) in EXTRA.iter().enumerate().filter(|(_,e)|e.tab==tab) {
+            match all.last_mut() {Some(last) if last.title==e.section=>last.items.push(Item::Batch(EXTRA_FIRST+k)),_=>all.push(Section{title:e.section,items:vec![Item::Batch(EXTRA_FIRST+k)]})}
+        }
+        all
+    };
+    let with=|name:&'static str,first:Vec<Section>,last:Vec<Section>|Tab{name,sections:first.into_iter().chain(own(name)).chain(last).collect()};
+    vec![with("Display",vec![section("Output",&[0,1,2,3])],vec![section("Startup",&[4])]),
+         with("Screen Effects",vec![],vec![]),
+         with("Upscaling & Frame Gen",vec![section("Upscaling",upscaling),section("Frame generation",&[21,22,8,9,20])],vec![]),
+         with("Performance",vec![section("NVIDIA Reflex",&[REFLEX_FIELD])],vec![section("CPU & shaders",&[10,12])]),
+         Tab{name:"Controls",sections:vec![section("Keyboard & mouse",&(CONTROL_FIRST..BATCH.len()).filter(|&i|control_in_context(BATCH[i].key,control_context())).collect::<Vec<_>>())]},
+         with("Experimental",vec![section("VOID",&[11,13,14,15,16,17,18,19])],vec![])]
 }
 
 
@@ -282,7 +347,7 @@ pub(super) fn act_on(s:&mut State,act:u32) {
     let tabs=tabs(s);let n=tabs.len();s.menu.look.row.resize(n,0);s.menu.look.tab=s.menu.look.tab.min(n-1);
     let tab=s.menu.look.tab;let list=rows(&tabs[tab]);let at=s.menu.look.row[tab].min(list.len()-1);
     let Item::Batch(i)=list[at];
-    let map=batch_read();let choices=batch_choices(i,&map);let count=choices.len();let value=batch_value(i,&map);let now=choices.iter().position(|v|v==&value).unwrap_or(0);
+    let map=read(s);let choices=batch_choices(i,&map);let count=choices.len();let value=batch_value(i,&map);let now=choices.iter().position(|v|v==&value).unwrap_or(0);
     s.menu.note=None;
     if s.menu.look.ask_reset {
         if act&CONFIRM!=0 {s.menu.look.ask_reset=false;batch_reset(s,&list);} else if act&BACK!=0 {s.menu.look.ask_reset=false;}return;
@@ -296,8 +361,8 @@ pub(super) fn act_on(s:&mut State,act:u32) {
     else if act&NEXT_PAGE!=0{s.menu.look.tab=(tab+1)%n}
     else if act&RESET_ALL!=0{s.menu.look.ask_reset=true}
     else if act&RESET!=0{batch_reset(s,&[list[at]])}
-    else if i>=CONTROL_FIRST && act&CONFIRM!=0{batch_set(s,i,0)}
-    else if i>=CONTROL_FIRST && act&(LEFT|RIGHT)!=0{batch_set(s,i,0)}
+    else if is_control(i) && act&CONFIRM!=0{batch_set(s,i,0)}
+    else if is_control(i) && act&(LEFT|RIGHT)!=0{batch_set(s,i,0)}
     else if act&CONFIRM!=0 && count>2{s.menu.look.choosing=Some(now)}
     else if act&(LEFT|RIGHT|CONFIRM)!=0 && count>1{let to=if act&LEFT!=0{(now+count-1)%count}else{(now+1)%count};batch_set(s,i,to)}
     else if act&BACK!=0{menu::close(s)}
@@ -311,6 +376,8 @@ enum Control {
     Switch(bool),
     /// One of a list: the value, its place ("2 / 5") and both arrows.
     Choice,
+    /// Steps from less to more, as a slider with the value beside it.
+    Slider,
 }
 
 /// A line of the list as it is laid out.
@@ -380,20 +447,20 @@ pub(super) fn text_names() -> Vec<&'static str> {
 fn view(s:&State)->View {
     let tabs=tabs(s);let tab=s.menu.look.tab.min(tabs.len()-1);let list=rows(&tabs[tab]);
     let at=s.menu.look.row.get(tab).copied().unwrap_or(0).min(list.len()-1);
-    let map=batch_read();let mut lines=Vec::new();let mut picked=0;let mut n=0;let mut pending_any=false;
+    let map=read(s);let mut lines=Vec::new();let mut picked=0;let mut n=0;let mut pending_any=false;
     for section in &tabs[tab].sections {
         lines.push(Line::Heading(section.title.to_uppercase()));
         for &item in &section.items {
             let Item::Batch(i)=item;if n==at {picked=lines.len();}n+=1;
-            let f=&BATCH[i];let raw=batch_value(i,&map);let pending=raw!=batch_running(i);pending_any|=pending;
+            let f=field(i);let raw=batch_value(i,&map);let pending=raw!=running(s,i,&raw);pending_any|=pending;
             let choices=batch_choices(i,&map);let values=choices.iter().map(|v|batch_label(i,v,&map,false)).collect();
-            lines.push(Line::Row{label:f.label.to_owned(),description:format!("{} | {}",f.description,if batch_live(i){"Live"}else{"Restart"}),value:batch_label(i,&raw,&map,false),values,control:if f.switch {Control::Switch(raw=="1")}else{Control::Choice},dim:choices.len()==1,pending});
+            lines.push(Line::Row{label:f.label.to_owned(),description:format!("{} | {}",f.description,if live(s,i){"Live"}else if here(s,i){"Restart"}else{extras::ELSEWHERE}),value:batch_label(i,&raw,&map,false),values,control:if f.switch {Control::Switch(if is_extra(i) {raw!=f.choices[0]}else{raw=="1"})}else if is_extra(i)&&EXTRA[i-EXTRA_FIRST].slider {Control::Slider}else{Control::Choice},dim:choices.len()==1,pending});
         }
     }
-    let Item::Batch(i)=list[at];let f=&BATCH[i];let value=batch_value(i,&map);let choices=batch_choices(i,&map);
-    let options=if i>=CONTROL_FIRST {vec![("Rebind".into(),false),("Restore default".into(),false)]}else{choices.iter().map(|v|(batch_label(i,v,&map,true),v==&value)).collect()};
-    let mut notes=vec![format!("{}\tCurrent session: {}",if batch_live(i){"LIVE WHEN SUPPORTED"}else{"RESTART REQUIRED"},if i==21 && larp_gpu::dlssfg::running().is_none(){"None active".to_owned()}else{batch_name(i,&batch_running(i))})];
-    if i>=CONTROL_FIRST {notes.push("Select or press Enter to bind a key. Release the initiating input, then press a key or Mouse3/4/5. Esc cancels; Delete clears. Reset restores the default. Some controls share keys in different gameplay contexts.".into());}
+    let Item::Batch(i)=list[at];let f=field(i);let value=batch_value(i,&map);let choices=batch_choices(i,&map);
+    let options=if is_control(i) {vec![("Rebind".into(),false),("Restore default".into(),false)]}else{choices.iter().map(|v|(batch_label(i,v,&map,true),v==&value)).collect()};
+    let mut notes=vec![if !here(s,i) {extras::NOT_HERE.to_owned()} else {format!("{}\tCurrent session: {}",if live(s,i){"LIVE WHEN SUPPORTED"}else{"RESTART REQUIRED"},if i==21 && larp_gpu::dlssfg::running().is_none(){"None active".to_owned()}else{batch_name(i,&running(s,i,&value))})}];
+    if is_control(i) {notes.push("Select or press Enter to bind a key. Release the initiating input, then press a key or Mouse3/4/5. Esc cancels; Delete clears. Reset restores the default. Some controls share keys in different gameplay contexts.".into());}
     if i==REFLEX_FIELD {
         let state=larp_gpu::reflex::session_note();
         notes[0]=format!("LIVE WHEN SUPPORTED\tRequested mode: {}",batch_name(i,&batch_running(i)));
@@ -410,11 +477,11 @@ fn view(s:&State)->View {
     if i==20 {notes.push(format!("Unlocker installed: {}. Startup request: {}. Restart to change; actual DLSS FG availability depends on the runtime and GPU.",if std::env::var("VOID_MFG_INSTALLED").as_deref()==Ok("1"){"Yes"}else{"No"},batch_name(i,&batch_running(i))));}
     if i==7 {notes.push("Model hints depend on the installed DLSS model. Preset L remains the baseline.".to_owned());}
     if i==22 && map.get("LARP_FRAME_GENERATOR").is_some_and(|v|v=="off"){notes.push("Choose a frame generator first.".to_owned());}else if choices.len()==1 {notes.push("Fixed launch-script value.".to_owned());}
-    let diagram=if tab==2 {Some((void_controls::profile().as_str().to_owned(),control_context(),BATCH[CONTROL_FIRST..].iter().filter(|f|control_in_context(f.key,control_context())).map(|f|(f.label.split(" (").next().unwrap_or(f.label).to_owned(),void_controls::format_binding(f.key))).collect()))}else{None};
+    let diagram=if tab==CONTROLS_TAB {Some((void_controls::profile().as_str().to_owned(),control_context(),BATCH[CONTROL_FIRST..].iter().filter(|f|control_in_context(f.key,control_context())).map(|f|(f.label.split(" (").next().unwrap_or(f.label).to_owned(),void_controls::format_binding(f.key))).collect()))}else{None};
     View {quick:menu::value(s,"quick_f10").as_deref()==Some("1"),diagram,chinese:false,title:concat!("VOID ", env!("VOID_RELEASE_VERSION"), " / SETTINGS").into(),tabs:tabs.iter().map(|t|t.name.to_uppercase()).collect(),tab,lines,picked,
         help_title:f.label.to_owned(),help_text:f.description.to_owned(),options,choosing:s.menu.look.choosing,notes,
         foot_note:s.menu.note.clone().or_else(||Some(if pending_any {"Click controls | Scroll rows | Right-click back | Some changes need restart"} else {"Click controls | Scroll rows | Right-click back"}.to_owned())),pad:s.menu.look.pad,ask_reset:s.menu.look.ask_reset,see:20,text:1.0,
-        words:Words{options:"Options".into(),buttons:[("RESET TAB",'Y'),("RESET",'X'),("TAB",'T'),("SELECT",'A'),("BACK",'B')].map(|(w,k)|(w.to_owned(),k)),reset_title:"RESET THIS TAB?".into(),reset_text:if tab==2 {"Reset Custom to Classic PC? This replaces all custom bindings.".into()}else{"Restore the VOID defaults for this tab. Supported upscaling and FG changes apply live; others need restart.".into()},yes:"YES".into(),no:"NO".into()}}
+        words:Words{options:"Options".into(),buttons:[("RESET TAB",'Y'),("RESET",'X'),("TAB",'T'),("SELECT",'A'),("BACK",'B')].map(|(w,k)|(w.to_owned(),k)),reset_title:"RESET THIS TAB?".into(),reset_text:if tab==CONTROLS_TAB {"Reset Custom to Classic PC? This replaces all custom bindings.".into()}else{"Restore the VOID defaults for this tab. Supported upscaling and FG changes apply live; others need restart.".into()},yes:"YES".into(),no:"NO".into()}}
 }
 
 
@@ -436,7 +503,7 @@ pub(super) fn show(s: &State) -> bool {
 
 // Mouse hit testing is generated by the painter, not a second approximation of its geometry.
 #[derive(Clone, Copy)]
-enum MouseHit { PadView(bool), PadBind(usize), Layout, Tab(usize), Row(usize, usize, u32), Option(usize), Profile(usize), Context(usize), KeyboardDriving, CameraRecenter, CameraDelay(u8), MouseSensitivity(usize, u8), Action(u32), Wheel(u32) }
+enum MouseHit { PadView(bool), PadBind(usize), Layout, Tab(usize), Row(usize, usize, u32), Slide(usize, usize, usize), Option(usize), Profile(usize), Context(usize), KeyboardDriving, CameraRecenter, CameraDelay(u8), MouseSensitivity(usize, u8), AimSensitivity(u8), Action(u32), Wheel(u32) }
 #[derive(Clone, Copy)]
 struct HitRect { x0:f32, y0:f32, x1:f32, y1:f32, hit:MouseHit }
 struct MouseHits { generation:u64, rects:Vec<HitRect>, pending:Option<MouseHit> }
@@ -468,27 +535,35 @@ pub(super) fn take_mouse_action(s:&mut State)->bool {
     if s.menu.look.ask_reset {if let MouseHit::Action(a)=hit {if a==CONFIRM||a==BACK{act_on(s,a);return true;}}return false;}
     match hit {
         MouseHit::PadView(on)=>{VOID_PAD_VIEW.store(on,std::sync::atomic::Ordering::Relaxed);},
-        MouseHit::PadBind(k) if tab==2 && k<16 && !batch_locked()=>{crate::modules::gameinput::void_pad_capture(k);},
+        MouseHit::PadBind(k) if tab==CONTROLS_TAB && k<16=>{crate::modules::gameinput::void_pad_capture(k);},
         MouseHit::Layout=>{let next=if menu::value(s,"quick_f10").as_deref()==Some("1"){"0"}else{"1"};menu::set_value(s,"quick_f10",Some(next));},
         MouseHit::Tab(t) if t<n=>{s.menu.look.choosing=None;s.menu.look.tab=t;},
         MouseHit::Row(t,r,a) if t==tab&&r<list.len()=>{
             s.menu.look.choosing=None;s.menu.look.row[tab]=r;if a!=0{act_on(s,a);}
         },
-        MouseHit::Profile(k) if tab==2 && k<3=>{if batch_locked(){s.menu.note=Some("Forge capture: settings locked.".into());}else{let p=[void_controls::Profile::Classic,void_controls::Profile::Modern,void_controls::Profile::Custom][k];s.menu.note=Some(match void_controls::set_profile(p){Ok(_)=>format!("{} profile applied live.",p.label()),Err(e)=>format!("Could not save profile: {e}")});}},
-        MouseHit::KeyboardDriving if tab==2 && control_context()==1=>{if batch_locked(){s.menu.note=Some("Forge capture: settings locked.".into());}else{let enabled=!void_controls::keyboard_driving_wanted();s.menu.note=Some(match void_controls::set_keyboard_driving(enabled){Ok(_)=>format!("Keyboard Driving {}. Restart game to apply.",if enabled{"on"}else{"off"}),Err(e)=>format!("Could not save: {e}")});}},
-        MouseHit::CameraRecenter if tab==2 && control_context()==1=>{if batch_locked(){s.menu.note=Some("Forge capture: settings locked.".into());}else{let enabled=!void_controls::vehicle_auto_center();let mode=if enabled{void_controls::AutoCenterMode::Auto}else{void_controls::AutoCenterMode::Off};s.menu.note=Some(match void_controls::set_vehicle_auto_center_mode(mode){Ok(_)=>if crate::vehicle::auto_center_hook_active(){"Camera recenter saved and applied.".into()}else{"Saved; camera hook unavailable in this session.".into()},Err(e)=>format!("Could not save: {e}")});}},
-        MouseHit::CameraDelay(step) if tab==2 && control_context()==1 && step<=20=>{if batch_locked(){s.menu.note=Some("Forge capture: settings locked.".into());}else if void_controls::vehicle_auto_center(){let delay=f32::from(step)/2.0;s.menu.note=Some(match void_controls::void_set_camera_delay(delay){Ok(_)=>format!("Camera recenter delay: {delay:.1} s."),Err(e)=>format!("Could not save: {e}")});}},
-        MouseHit::MouseSensitivity(context, step) if tab==2 && context==control_context() && step<=32=>{
-            if batch_locked(){s.menu.note=Some("Forge capture: settings locked.".into());}
-            else {let value=mouse_slider_value(step);s.menu.note=Some(match void_controls::set_context_sensitivity(context,value){
+        MouseHit::Profile(k) if tab==CONTROLS_TAB && k<3=>{let p=[void_controls::Profile::Classic,void_controls::Profile::Modern,void_controls::Profile::Custom][k];s.menu.note=Some(match void_controls::set_profile(p){Ok(_)=>format!("{} profile applied live.",p.label()),Err(e)=>format!("Could not save profile: {e}")});},
+        MouseHit::KeyboardDriving if tab==CONTROLS_TAB && control_context()==1=>{let enabled=!void_controls::keyboard_driving_wanted();s.menu.note=Some(match void_controls::set_keyboard_driving(enabled){Ok(_)=>format!("Keyboard Driving {}. Restart game to apply.",if enabled{"on"}else{"off"}),Err(e)=>format!("Could not save: {e}")});},
+        MouseHit::CameraRecenter if tab==CONTROLS_TAB && control_context()==1=>{let enabled=!void_controls::vehicle_auto_center();let mode=if enabled{void_controls::AutoCenterMode::Auto}else{void_controls::AutoCenterMode::Off};s.menu.note=Some(match void_controls::set_vehicle_auto_center_mode(mode){Ok(_)=>if crate::vehicle::auto_center_hook_active(){"Camera recenter saved and applied.".into()}else{"Saved; camera hook unavailable in this session.".into()},Err(e)=>format!("Could not save: {e}")});},
+        MouseHit::CameraDelay(step) if tab==CONTROLS_TAB && control_context()==1 && step<=20=>{if void_controls::vehicle_auto_center(){let delay=f32::from(step)/2.0;s.menu.note=Some(match void_controls::void_set_camera_delay(delay){Ok(_)=>format!("Camera recenter delay: {delay:.1} s."),Err(e)=>format!("Could not save: {e}")});}},
+        MouseHit::MouseSensitivity(context, step) if tab==CONTROLS_TAB && context==control_context() && step<=32=>{
+            let value=mouse_slider_value(step);s.menu.note=Some(match void_controls::set_context_sensitivity(context,value){
                 Ok(_)=>format!("{} mouse sensitivity: {value:.2}x",["On foot","Driving","Aircraft","Puzzles"][context]),
                 Err(e)=>format!("Could not save sensitivity: {e}"),
-            });}
+            });
         },
-        MouseHit::Context(k) if tab==2 && k<4=>{VOID_CONTROL_CONTEXT.store(k,std::sync::atomic::Ordering::Relaxed);s.menu.look.row[tab]=0;s.menu.look.choosing=None;},
+        MouseHit::AimSensitivity(step) if tab==CONTROLS_TAB && control_context()==0 && step<=38=>{
+            let value=(10.0+5.0*f32::from(step))/100.0;s.menu.note=Some(match void_controls::set_aim_sensitivity(value){
+                Ok(_)=>format!("Aim sensitivity: {:.0}% of the on-foot mouse speed.",value*100.0),
+                Err(e)=>format!("Could not save sensitivity: {e}"),
+            });
+        },
+        MouseHit::Slide(t,r,to) if t==tab&&r<list.len()=>{
+            s.menu.look.choosing=None;s.menu.look.row[tab]=r;let Item::Batch(i)=list[r];batch_set(s,i,to);
+        },
+        MouseHit::Context(k) if tab==CONTROLS_TAB && k<4=>{VOID_CONTROL_CONTEXT.store(k,std::sync::atomic::Ordering::Relaxed);s.menu.look.row[tab]=0;s.menu.look.choosing=None;},
         MouseHit::Option(k)=>{
             let Item::Batch(i)=list[at];
-            let map=batch_read();if k>=batch_choices(i,&map).len(){return false}
+            let map=read(s);if k>=batch_choices(i,&map).len(){return false}
             s.menu.look.choosing=None;batch_set(s,i,k);
         },
         MouseHit::Action(a)|MouseHit::Wheel(a)=>act_on(s,a),
@@ -895,6 +970,9 @@ impl Geo {
 
 /// A row's control at the right of the list, its middle at `mid`.
 #[allow(clippy::too_many_arguments)]
+/// Where a slider begins and ends across the list.
+const SLIDER: (f32, f32) = (590.0, 800.0);
+
 fn draw_control(
     c: &mut Canvas,
     geo: Geo,
@@ -922,6 +1000,17 @@ fn draw_control(
             c.disc(cx, mid, r, if on && !dim { INK } else { WHITE });
             c.text_right(geo.x(855.0), mid, if on { yes_no.0 } else { yes_no.1 }, font, ink);
         }
+        Control::Slider => {
+            let at = values.iter().position(|v| v == value).unwrap_or(0) as f32 / (values.len().max(2) - 1) as f32;
+            let (left, right) = (geo.x(SLIDER.0), geo.x(SLIDER.1));
+            let knob = left + (right - left) * at;
+            let half = geo.s(2.5).max(1.0);
+            c.rect(left, mid - half, right, mid + half, (0x48, 0x48, 0x48), 1.0, true);
+            c.rect(left, mid - half, knob, mid + half, if dim { DIM } else { PINK }, 1.0, true);
+            c.disc(knob, mid, geo.s(if picked { 11.0 } else { 9.0 }), if dim { DIM } else { PINK });
+            let shown = c.fitted(value, font, geo.s(130.0));
+            c.text_right(geo.x(948.0), mid, &shown, font, ink);
+        }
         Control::Choice => {
             // As Darner's: the value, its place in the list ("1 / 4"), then both arrows at the right.
             let field_left = geo.x(570.0).max(label_end + geo.s(12.0)).min(geo.x(850.0));
@@ -937,8 +1026,19 @@ fn draw_control(
                 end -= c.width(&count, font) + geo.s(26.0);
             }
             let room = (end - field_left - geo.s(10.0)).max(0.0);
-            let shown = c.fitted(value, font, room);
-            c.text_right(end, mid, &shown, font, ink);
+            match value.split_once(" (") {
+                // Too long for one line: what is in the brackets goes under the name.
+                Some((name, more)) if c.width(value, font) > room => {
+                    let (upper, lower) = ((font.0, geo.px(20.0), font.2), (font.0, geo.px(16.0), font.2));
+                    let more = c.fitted(more.trim_end_matches(')'), lower, room);
+                    c.text_right(end, mid - geo.s(10.0), name, upper, ink);
+                    c.text_right(end, mid + geo.s(11.0), &more, lower, ink);
+                }
+                _ => {
+                    let shown = c.fitted(value, font, room);
+                    c.text_right(end, mid, &shown, font, ink);
+                }
+            }
             if values.len() > 1 {
                 c.chevron(left, mid, chevron_h, false, ink);
                 c.chevron(right, mid, chevron_h, true, ink);
@@ -1038,7 +1138,7 @@ fn paint_interactive(v: &View, w:u32,h:u32,generation:Option<u64>) -> Option<(u3
     let (ty0, ty1) = (geo.y(77.0), geo.y(112.0));
     let tmid = (ty0 + ty1) / 2.0;
     let (key_l, key_r) = if v.pad { ("LB", "RB") } else { ("Q", "E") };
-    let (room0, room1) = (geo.x(76.0), geo.x(985.0));
+    let (room0, room1) = (geo.x(76.0), geo.x(1480.0));
     let (pad_x, gap, slant, fade) = (geo.s(15.0), geo.s(6.0), geo.s(0.0), geo.s(56.0));
     let widths: Vec<f32> = v.tabs.iter().map(|n| c.width(n, tab_font) + 2.0 * pad_x).collect();
     let mut starts = Vec::with_capacity(widths.len());
@@ -1169,7 +1269,15 @@ fn paint_interactive(v: &View, w:u32,h:u32,generation:Option<u64>) -> Option<(u3
                 let a=geo.x(lx0);let b=geo.x(lx1);let ytop=geo.y(y0);let ybottom=geo.y(y1);
                 let field=geo.x(570.0);
                 add_hit(&mut hits,w,h,a,ytop,field,ybottom,MouseHit::Row(v.tab,row,0));
-                if matches!(control,Control::Switch(_)) {
+                if matches!(control,Control::Slider) {
+                    add_hit(&mut hits,w,h,field,ytop,b,ybottom,MouseHit::Row(v.tab,row,CONFIRM));
+                    // Each step is reached from halfway to the ones beside it.
+                    let wide=(SLIDER.1-SLIDER.0)/(values.len().max(2)-1) as f32;
+                    for step in 0..values.len() {
+                        let x=SLIDER.0+wide*step as f32;
+                        add_hit(&mut hits,w,h,geo.x(x-wide/2.0),ytop,geo.x(x+wide/2.0),ybottom,MouseHit::Slide(v.tab,row,step));
+                    }
+                } else if matches!(control,Control::Switch(_)) {
                     add_hit(&mut hits,w,h,field,ytop,b,ybottom,MouseHit::Row(v.tab,row,CONFIRM));
                 } else {
                     add_hit(&mut hits,w,h,field,ytop,geo.x(870.0),ybottom,MouseHit::Row(v.tab,row,CONFIRM));
@@ -1191,7 +1299,11 @@ fn paint_interactive(v: &View, w:u32,h:u32,generation:Option<u64>) -> Option<(u3
                 let label = c.fitted(label, label_font, geo.s(490.0));
                 c.text(geo.x(lx0 + 16.0), mid - geo.s(15.0), &label, label_font, ink);
                 let small = (BODY_FACE, geo.px(17.0), 400);
-                let detail = c.fitted(description, small, geo.s(510.0));
+                // What is too long loses its end, not whether it changes live.
+                let (about, state) = description.rsplit_once(" | ").unwrap_or((description, ""));
+                let state = if state.is_empty() { String::new() } else { format!(" | {state}") };
+                let room = geo.s(510.0) - c.width(&state, small);
+                let detail = c.fitted(about, small, room) + &state;
                 c.text(geo.x(lx0 + 16.0), mid + geo.s(15.0), &detail, small, DIM);
                 let label_end = geo.x(lx0 + 16.0) + c.width(&label, label_font);
                 draw_control(&mut c, geo, *control, value, values, mid, arrow_right, picked, *dim, label_font, label_end, yes_no);
@@ -1303,6 +1415,22 @@ fn paint_interactive(v: &View, w:u32,h:u32,generation:Option<u64>) -> Option<(u3
                 }
             }
             116.0
+        }else if *context==0 {
+            // Counts while a gun is aimed on foot.
+            let aim=void_controls::aim_sensitivity();
+            let y=slider_y+30.0;
+            let thumb=slider_left+slider_width*(aim-0.1)/1.9;
+            c.text(geo.x(x0+9.0),geo.y(y),"Aim Sensitivity",tabfont,WHITE);
+            c.text_right(geo.x(x0+654.0),geo.y(y),&format!("{:.0}%",aim*100.0),small,WHITE);
+            c.rect(geo.x(slider_left),geo.y(y-2.0),geo.x(slider_left+slider_width),geo.y(y+2.0),WHITE,0.20,true);
+            c.rect(geo.x(slider_left),geo.y(y-2.0),geo.x(thumb),geo.y(y+2.0),PINK,0.85,true);
+            c.rect(geo.x(thumb-4.0),geo.y(y-9.0),geo.x(thumb+4.0),geo.y(y+9.0),PINK,1.0,true);
+            for step in 0..=38u8 {
+                let x=slider_left+slider_width*f32::from(step)/38.0;
+                let half=slider_width/76.0;
+                add_hit(&mut hits,w,h,geo.x(x-half),geo.y(y-13.0),geo.x(x+half),geo.y(y+13.0),MouseHit::AimSensitivity(step));
+            }
+            30.0
         }else{0.0};
         let mut named=bindings.clone();
         named.push(("VOID overlay".into(),"F9".into()));named.push(("VOID settings".into(),"F10".into()));
@@ -1332,7 +1460,7 @@ fn paint_interactive(v: &View, w:u32,h:u32,generation:Option<u64>) -> Option<(u3
                 let shown=if unbound {"Unbound".to_owned()}else{binding.replace("Mouse1","LMB").replace("Mouse2","RMB")};
                 let badge_w=(c.width(&shown,badge_font)/geo.s(1.0)+18.0).clamp(34.0,145.0);
                 let label_w=326.0-badge_w-8.0;
-                if let Some(row)=BATCH[CONTROL_FIRST..].iter().filter(|f|control_in_context(f.key,*context)).position(|f|f.label.split(" (").next().unwrap_or(f.label)==label.as_str()) {add_hit(&mut hits,w,h,geo.x(x),geo.y(y),geo.x(x+326.0),geo.y(y+row_h),MouseHit::Row(2,row,CONFIRM));}
+                if let Some(row)=BATCH[CONTROL_FIRST..].iter().filter(|f|control_in_context(f.key,*context)).position(|f|f.label.split(" (").next().unwrap_or(f.label)==label.as_str()) {add_hit(&mut hits,w,h,geo.x(x),geo.y(y),geo.x(x+326.0),geo.y(y+row_h),MouseHit::Row(CONTROLS_TAB,row,CONFIRM));}
                 let label=c.fitted(label,label_font,geo.s(label_w));
                 let bx=x+326.0-badge_w;
                 c.text(geo.x(x+2.0),geo.y(y+12.0),&label,label_font,WHITE);
@@ -1365,7 +1493,9 @@ fn paint_interactive(v: &View, w:u32,h:u32,generation:Option<u64>) -> Option<(u3
         hy += 18.0;
         c.text(geo.x(hx0), geo.y(hy), &v.words.options, help_strong, WHITE);
         hy += 40.0;
-        for (n, (o, current)) in v.options.iter().enumerate() {
+        let room = (((960.0 - hy) / 38.0).floor().max(0.0)) as usize + 1;
+        let at = v.choosing.or_else(|| v.options.iter().position(|o| o.1)).unwrap_or(0);
+        for (n, (o, current)) in v.options.iter().enumerate().skip((at + 1).saturating_sub(room)) {
             if hy > 960.0 {
                 break;
             }
@@ -1450,12 +1580,12 @@ fn paint_interactive(v: &View, w:u32,h:u32,generation:Option<u64>) -> Option<(u3
 // Dedicated narrow layout; the rest of the game remains transparent.
 fn paint_quick(v:&View,w:u32,h:u32,generation:Option<u64>)->Option<(u32,u32,Vec<[u8;4]>)>{
     let mut c=Canvas::new(w,h,v.chinese)?;let mut hits=Vec::new();
-    c.px().fill(0);let width=(w as f32*0.12).max(180.0).min(w as f32);let x=w as f32-width;let right=w as f32-8.0;let k=(h as f32/1080.0).clamp(0.65,1.6);let top=h as f32*0.25;let bottom=h as f32*0.75;let font=(BODY_FACE,(15.0*k) as u32,400);let bold=(BODY_FACE,(17.0*k) as u32,600);
+    c.px().fill(0);let width=(w as f32*0.12).max(180.0).min(w as f32);let x=w as f32-width;let right=w as f32-8.0;let k=(h as f32/1080.0).clamp(0.65,1.6);let top=h as f32*0.25;let bottom=h as f32*0.825;let font=(BODY_FACE,(15.0*k) as u32,400);let bold=(BODY_FACE,(17.0*k) as u32,600);
     c.rect(x,top,w as f32,bottom,(8,8,8),0.96,true);for yy in top as u32..bottom as u32 {for xx in x as u32..w {if (xx.wrapping_mul(73856093)^yy.wrapping_mul(19349663))%997==0 {c.rect(xx as f32,yy as f32,xx as f32+1.0,yy as f32+1.0,(85,85,85),1.0,true);}}}c.outline(x,top,w as f32-1.0,bottom,1.5,WHITE,0.7);
     c.text(x+10.0,top+22.0*k,concat!("VOID ", env!("VOID_RELEASE_VERSION")),bold,WHITE);c.text(x+10.0,top+50.0*k,"FULLSCREEN F10",font,WHITE);add_hit(&mut hits,w,h,x,top+30.0*k,right,top+65.0*k,MouseHit::Layout);
     let mut y=top+75.0*k;for (i,name) in v.tabs.iter().enumerate(){let active=i==v.tab;c.rect(x+6.0,y,right,y+24.0*k,if active{WHITE}else{(30,30,35)},1.0,true);let label=c.fitted(name,font,width-20.0);c.text(x+10.0,y+12.0*k,&label,font,if active{INK}else{WHITE});add_hit(&mut hits,w,h,x,y,right,y+24.0*k,MouseHit::Tab(i));y+=27.0*k;}
     let row_h=42.0*k;let available=((bottom-y-42.0*k)/row_h).floor().max(1.0) as usize;let first=v.picked.saturating_sub(available.saturating_sub(1));let mut row=0usize;
-    for (i,line) in v.lines.iter().enumerate(){let index=row;if matches!(line,Line::Row{..}){row+=1;}if i<first||i>=first+available{continue}match line{Line::Heading(t)=>{let t=c.fitted(t,bold,width-20.0);c.text(x+10.0,y+15.0*k,&t,bold,WHITE);},Line::Row{label,value,dim,..}=>{let selected=i==v.picked;c.rect(x+6.0,y,right,y+row_h-3.0,if selected{(52,52,58)}else{(20,20,24)},1.0,true);let label=c.fitted(label,font,width-20.0);c.text(x+10.0,y+11.0*k,&label,font,if *dim{DIM}else{WHITE});let value=c.fitted(value,font,width-60.0);c.text(x+28.0,y+28.0*k,&value,font,WHITE);c.text(x+10.0,y+28.0*k,"<",font,WHITE);c.text(right-12.0,y+28.0*k,">",font,WHITE);add_hit(&mut hits,w,h,x,y,right,y+20.0*k,MouseHit::Row(v.tab,index,CONFIRM));add_hit(&mut hits,w,h,x,y+20.0*k,x+27.0,y+row_h,MouseHit::Row(v.tab,index,LEFT));add_hit(&mut hits,w,h,right-25.0,y+20.0*k,right,y+row_h,MouseHit::Row(v.tab,index,RIGHT));}}y+=row_h;}
+    for (i,line) in v.lines.iter().enumerate(){let index=row;if matches!(line,Line::Row{..}){row+=1;}if i<first||i>=first+available||(i+1==first+available&&matches!(line,Line::Heading(_))){continue}match line{Line::Heading(t)=>{let t=c.fitted(t,bold,width-20.0);c.text(x+10.0,y+15.0*k,&t,bold,WHITE);},Line::Row{label,value,dim,..}=>{let selected=i==v.picked;c.rect(x+6.0,y,right,y+row_h-3.0,if selected{(52,52,58)}else{(20,20,24)},1.0,true);let label=c.fitted(label,font,width-20.0);c.text(x+10.0,y+11.0*k,&label,font,if *dim{DIM}else{WHITE});let short=value.split_once(" > ").filter(|_|c.width(value,font)>width-60.0).map(|(a,_)|format!("{a})"));let value=c.fitted(short.as_deref().unwrap_or(value),font,width-60.0);c.text(x+28.0,y+28.0*k,&value,font,WHITE);c.text(x+10.0,y+28.0*k,"<",font,WHITE);c.text(right-12.0,y+28.0*k,">",font,WHITE);add_hit(&mut hits,w,h,x,y,right,y+20.0*k,MouseHit::Row(v.tab,index,CONFIRM));add_hit(&mut hits,w,h,x,y+20.0*k,x+27.0,y+row_h,MouseHit::Row(v.tab,index,LEFT));add_hit(&mut hits,w,h,right-25.0,y+20.0*k,right,y+row_h,MouseHit::Row(v.tab,index,RIGHT));}}y+=row_h;}
     c.text(x+10.0,bottom-18.0*k,"ESC / Back",font,WHITE);add_hit(&mut hits,w,h,x,bottom-35.0*k,right,bottom,MouseHit::Action(BACK));
     let mut pixels=c.finish();for yy in 0..h as usize{for xx in 0..if yy<(top as usize)||yy>=(bottom as usize){w as usize}else{x as usize}{pixels[yy*w as usize+xx]=[0,0,0,0];}}if let Some(generation)=generation{let mut m=mouse_hits();if m.generation==generation{m.rects=hits;}}Some((w,h,pixels))
 }

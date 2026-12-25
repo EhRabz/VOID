@@ -575,7 +575,7 @@ const CLASSIC_PRESET: &[(&str, &str)] = &[
 ];
 
 #[derive(Serialize)]
-pub(super) struct Binding {camera_recenter:bool,camera_recenter_delay:f32,keyboard_driving:bool,profile:String,key:&'static str,label:&'static str,description:&'static str,binding:String,default_binding:String}
+pub(super) struct Binding {aim_sensitivity:f32,camera_recenter:bool,camera_recenter_delay:f32,keyboard_driving:bool,profile:String,key:&'static str,label:&'static str,description:&'static str,binding:String,default_binding:String}
 fn text_at(root:&Path)->Reply<String>{
     for name in ["controls.ini","data/7952987A/controls.ini","bin/controls.ini"] {
         let p=super::updater::checked(root,name)?;
@@ -616,6 +616,10 @@ fn camera_recenter(map:&HashMap<String,String>)->bool {
 fn camera_recenter_delay(map:&HashMap<String,String>)->f32 {
     map.get("vehicle_auto_center_delay").and_then(|v|v.parse::<f32>().ok()).filter(|v|v.is_finite()).unwrap_or(1.5).clamp(0.0,10.0)
 }
+/// The mouse speed while a gun is aimed on foot, times the usual one. Both engines read it.
+fn aim_sensitivity(map:&HashMap<String,String>)->f32 {
+    map.get("ads_sensitivity").and_then(|v|v.parse::<f32>().ok()).filter(|v|v.is_finite()).unwrap_or(1.0).clamp(0.1,2.0)
+}
 fn keyboard_driving(map:&HashMap<String,String>)->bool {
     map.get("keyboard_driving").map(|v|matches!(v.to_ascii_lowercase().as_str(),"1"|"true"|"on"))
         .unwrap_or_else(||active_profile(map)=="classic")
@@ -645,7 +649,7 @@ fn rows(text:&str)->Vec<Binding>{
     CONTROLS.iter().map(|m|{
         let shown=std::iter::once(m.key).chain(m.aliases.iter().copied()).find_map(|k|map.get(k))
             .and_then(|v|names(v)).unwrap_or_else(||names(m.default_text).unwrap_or_else(||m.default_text.into()));
-        Binding{camera_recenter:camera_recenter(&map),camera_recenter_delay:camera_recenter_delay(&map),keyboard_driving:keyboard_driving(&map),profile:active_profile(&map).to_owned(),key:m.key,label:m.label,description:m.about,binding:shown,default_binding:names(m.default_text).unwrap_or_else(||m.default_text.into())}
+        Binding{aim_sensitivity:aim_sensitivity(&map),camera_recenter:camera_recenter(&map),camera_recenter_delay:camera_recenter_delay(&map),keyboard_driving:keyboard_driving(&map),profile:active_profile(&map).to_owned(),key:m.key,label:m.label,description:m.about,binding:shown,default_binding:names(m.default_text).unwrap_or_else(||m.default_text.into())}
     }).collect()
 }
 #[tauri::command]
@@ -665,6 +669,9 @@ pub(super) fn controls_edit(state:State<Launcher>,key:String,action:String,vk:Op
     }else if action=="camera-recenter-delay" {
         let delay=key.parse::<f32>().ok().filter(|v|v.is_finite() && (0.0..=10.0).contains(v)).ok_or("Invalid camera recenter delay")?;
         text=upsert_ini_key(&text,"vehicle_auto_center_delay",&[],&format!("{:.1}",(delay*2.0).round()/2.0));
+    }else if action=="aim-sensitivity" {
+        let speed=key.parse::<f32>().ok().filter(|v|v.is_finite() && (0.1..=2.0).contains(v)).ok_or("Invalid aim sensitivity")?;
+        text=upsert_ini_key(&text,"ads_sensitivity",&[],&format!("{speed:.2}"));
     }else if action=="keyboard-driving" {
         if !matches!(key.as_str(),"0"|"1"){return Err("Invalid keyboard driving setting".into())}
         text=upsert_ini_key(&text,"keyboard_driving",&[],&key);
@@ -702,5 +709,6 @@ mod tests{
  #[test]fn metadata_and_aliases(){assert_eq!(CONTROLS.len(),44);let text=upsert_ini_key("# keep\nsensitivity = 2\nA = Shift\nsprint = Q\n","sprint",&["a"],"F");let r=rows(&text);assert_eq!(r.iter().find(|r|r.key=="sprint").unwrap().binding,"F");assert!(text.contains("sensitivity = 2"));assert!(!text.contains("A = Shift"));}
  #[test]fn keyboard_driving_setting(){let (text,map)=filled("profile = classic\n");assert!(keyboard_driving(&map));assert!(text.contains("keyboard_driving = 1"));let (_,map)=filled("profile = classic\nkeyboard_driving = 0\n");assert!(!keyboard_driving(&map));assert!(keyboard_driving(&parse_ini_text(&switch_profile("profile = modern\n","classic",false))));}
  #[test]fn camera_options(){let m=parse_ini_text("vehicle_auto_center = 0\nvehicle_auto_center_delay = 3.5\n");assert!(!camera_recenter(&m));assert_eq!(camera_recenter_delay(&m),3.5);assert_eq!(camera_recenter_delay(&HashMap::new()),1.5);}
+ #[test]fn aim_speed(){assert_eq!(["","ads_sensitivity = 0.65\n","ads_sensitivity = 7\n","ads_sensitivity = x\n"].map(|t|aim_sensitivity(&parse_ini_text(t))),[1.0,0.65,2.0,1.0]);}
  #[test]fn mouse_and_keys(){assert_eq!(vk_name(parse_vk("MOUSE4").unwrap()),"Mouse4");assert_eq!(normalize_rebind_vk(0xA1),0x10);assert_eq!(names("none").as_deref(),Some("Unbound"));}
 }

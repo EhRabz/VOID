@@ -4,7 +4,7 @@
 //! once, then runs it with the environment the Play button would use. VIrage starts
 //! `larp.exe` itself, plays a new game in an empty data folder and writes `run.json`.
 //! The way the launcher drives it follows VODKA's Benchmark page (GPL-3.0).
-use super::{AppHandle, Config, Emitter, Launcher, Manager, Reply, autobench, err, launch_inner, updater, validate};
+use super::{AppHandle, Config, Emitter, Launcher, Manager, Reply, benchmark, err, launch_inner, updater, validate};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -75,7 +75,14 @@ struct Meta {
 }
 
 fn home(root: &Path) -> PathBuf {
-    root.join("forge").join("virage")
+    root.join("benchmark")
+}
+/// Releases before 2.0.1 kept the runs and VIrage in `forge/virage`. Moved, not copied; if that fails, they are left where they are.
+pub(super) fn bring_runs(root: &Path) {
+    let (old, new) = (root.join("forge").join("virage"), home(root));
+    if old.is_dir() && !new.exists() {
+        let _ = fs::rename(old, new);
+    }
 }
 fn history(root: &Path) -> PathBuf {
     home(root).join("runs")
@@ -116,7 +123,7 @@ fn install(app: &AppHandle, root: &Path) -> Reply<PathBuf> {
     let (mut archive, mut hash, mut size) = (tempfile::tempfile_in(&parent).map_err(err)?, Sha256::new(), 0u64);
     let mut block = [0u8; 64 * 1024];
     loop {
-        if autobench::cancelled() {
+        if benchmark::cancelled() {
             return Err("Cancelled".into());
         }
         let n = response.read(&mut block).map_err(|e| format!("VIrage did not download: {e}"))?;
@@ -216,7 +223,6 @@ fn runner(play: &Command, p: &Places, out: &Path) -> Command {
     // The engine loads VIrage's DLL from the list, before the game's code runs. The copy
     // the runner puts in its mods folder stays unused, so it can always be removed.
     cmd.env("VOID_MOD_LIST", p.list).env_remove("BENCHMARK_BOOT_FALLBACK").env_remove("VIRAGE_SCOUT");
-    cmd.env_remove("VOID_AUTOBENCH_INPUT").env_remove("VOID_AUTOBENCH_ENVIRONMENT").env("VOID_VIII_FRAME_US", "0");
     cmd.current_dir(p.package)
         .arg("--track").arg(p.track)
         .arg("--executable").arg(p.engine)
@@ -459,8 +465,8 @@ pub(super) async fn virage_start(app: AppHandle, config: Config, request: Reques
 }
 
 fn series(app: &AppHandle, config: &Config, request: &Request) -> Reply<String> {
-    // Shares AutoBench's guard: Play, updates and cache changes stay blocked, and Stop works.
-    let _guard = autobench::begin()?;
+    // Holds the guard: Play, updates and cache changes stay blocked, and Stop works.
+    let _guard = benchmark::begin()?;
     RUNNING.store(true, Ordering::Release);
     let _running = Running;
     let track = request.track.as_str();
@@ -491,17 +497,15 @@ fn series(app: &AppHandle, config: &Config, request: &Request) -> Reply<String> 
         if state.root.join("controls.ini").is_file() {
             fs::copy(state.root.join("controls.ini"), &controls_ini).map_err(err)?;
         }
-        let run = autobench::Run {
-            play: true, tile_queue: false, tiles80: false, shader79: 0, fence_mode: "off", gpu_timing: false, async_mode: "play",
-            data: place.join("data"), control: place.join("input.txt"), log: place.join("unused.log"), launch_ini: place.join("launch.ini"), controls_ini,
-            plan: Some(Mutex::new(None)),
+        let run = benchmark::Run {
+            data: place.join("data"), launch_ini: place.join("launch.ini"), controls_ini, plan: Mutex::new(None),
         };
-        launch_inner(app.clone(), &state, config.clone(), Some(false), None, None, Some(false), Some(&run))?;
-        let play = run.plan.and_then(|p| p.into_inner().ok().flatten()).ok_or("The Play command was not prepared")?;
+        launch_inner(app.clone(), &state, config.clone(), false, Some(&run))?;
+        let play = run.plan.into_inner().ok().flatten().ok_or("The Play command was not prepared")?;
         let game = play.get_args().nth(1).map(PathBuf::from).ok_or("The Play command has no game")?;
         let cache = play.get_envs().find(|(k, _)| *k == "LARP_CACHE_DIR").and_then(|(_, v)| v).map(PathBuf::from).ok_or("The Play command has no cache")?;
         for repeat in u8::from(!request.warmup)..=request.repeats {
-            if autobench::cancelled() {
+            if benchmark::cancelled() {
                 break;
             }
             number += 1;
@@ -518,7 +522,7 @@ fn series(app: &AppHandle, config: &Config, request: &Request) -> Reply<String> 
             };
             write_meta(&dir, &meta)?;
             let (out, prefix) = (app.clone(), label.clone());
-            let ended = supervise(cmd, &dir, move |line| say(&out, &format!("{prefix}: {line}")), autobench::cancelled);
+            let ended = supervise(cmd, &dir, move |line| say(&out, &format!("{prefix}: {line}")), benchmark::cancelled);
             let saved = report(&dir);
             let (status, message) = match &ended {
                 Ok(code) => outcome(*code, saved.as_ref()),
@@ -533,7 +537,7 @@ fn series(app: &AppHandle, config: &Config, request: &Request) -> Reply<String> 
                 _ => return Err(format!("{label} failed. {}", message.unwrap_or_default())),
             }
         }
-        if autobench::cancelled() {
+        if benchmark::cancelled() {
             return Ok("Benchmark stopped".into());
         }
     }
@@ -571,16 +575,28 @@ mod tests {
     fn the_runner_gets_plays_environment_and_arguments() {
         let mut play = Command::new("larp.exe");
         play.args(["run", "C:\\g\\game_scarlett_master.exe", "--execute", "--console", "series-x", "--", "-skipToIIS"]);
-        play.env("LARP_REFLEX", "boost").env_remove("LARP_AGILITY").env("VOID_AUTOBENCH_INPUT", "x");
+        play.env("LARP_REFLEX", "boost").env_remove("LARP_AGILITY");
         assert_eq!(engine_args(&play), ["--arg=--console", "--arg=series-x"]);
         let p = Path::new("p");
         let cmd = runner(&play, &Places { package: p, track: p, engine: p, game: p, settings: p, cache: p, mods: p, list: Path::new("list.txt") }, p);
         let env = |k: &str| cmd.get_envs().find(|(n, _)| *n == k).map(|(_, v)| v.and_then(OsStr::to_str));
         assert_eq!(env("LARP_REFLEX"), Some(Some("boost")));
         assert_eq!(env("LARP_AGILITY"), Some(None));
-        assert_eq!(env("VOID_AUTOBENCH_INPUT"), Some(None));
         assert_eq!(env("VOID_MOD_LIST"), Some(Some("list.txt")));
         assert!(cmd.get_args().any(|a| a == "--arg=series-x") && !cmd.get_args().any(|a| a == "-skipToIIS"));
+    }
+    #[test]
+    fn runs_of_older_releases_are_brought_over_once() {
+        let root = tempfile::tempdir().unwrap();
+        let old = root.path().join("forge/virage/runs/run-1");
+        fs::create_dir_all(&old).unwrap();
+        fs::write(old.join("meta.json"), "1").unwrap();
+        bring_runs(root.path());
+        assert_eq!(fs::read_to_string(history(root.path()).join("run-1/meta.json")).unwrap(), "1");
+        // An older release used again in between never overwrites the runs here.
+        fs::create_dir_all(&old).unwrap();
+        bring_runs(root.path());
+        assert!(old.is_dir() && history(root.path()).join("run-1/meta.json").is_file());
     }
     #[test]
     fn results_are_told_apart() {

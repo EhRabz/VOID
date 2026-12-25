@@ -51,7 +51,7 @@ pub(super) fn migrate(old:&Path,new:&Path)->Reply<()>{
     if !fs::symlink_metadata(&old_launcher).is_ok_and(|m|reparse(&m))&&!fs::symlink_metadata(&new_launcher).is_ok_and(|m|reparse(&m)){
         for name in ["settings.json","launch.ini"]{copy_missing(&old_launcher.join(name),&new_launcher.join(name))?;}
     }
-    for name in ["game-dir.txt","logs","forge","mfg"]{copy_missing(&old.join(name),&new.join(name))?;}
+    for name in ["game-dir.txt","logs","mfg"]{copy_missing(&old.join(name),&new.join(name))?;}
     fs::write(marker,b"Legacy user data copied; original files retained.").map_err(err)
 }
 pub(super) fn clear_runtime_cache(root:&Path)->Reply<()>{
@@ -101,13 +101,13 @@ pub(super) fn prepare_data(root:&Path,data:&Path,old:Option<&Path>)->Reply<()>{
     use super::*;
     #[test]fn clear_only_runtime_cache(){
         let root=tempfile::tempdir().unwrap();
-        for dir in ["cache","launcher","build-shader-cache","forge"]{
+        for dir in ["cache","launcher","build-shader-cache","benchmark"]{
             fs::create_dir_all(root.path().join(dir)).unwrap();
             fs::write(root.path().join(dir).join("keep"),b"test").unwrap();
         }
         clear_runtime_cache(root.path()).unwrap();
         assert!(fs::read_dir(root.path().join("cache")).unwrap().next().is_none());
-        for dir in ["launcher","build-shader-cache","forge"]{assert!(root.path().join(dir).join("keep").is_file());}
+        for dir in ["launcher","build-shader-cache","benchmark"]{assert!(root.path().join(dir).join("keep").is_file());}
         assert!(!root.path().join(".legacy-cache-imported-v1").exists());
         clear_runtime_cache(root.path()).unwrap();
     }

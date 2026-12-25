@@ -809,7 +809,7 @@ fn process_commands(on_script: bool) {
     }
 }
 
-// Shared by App Maker and AutoBench; execute in the same script context.
+// Executes in the script context App Maker calls from.
 pub(super) fn execute_command(command: &larp_core::phone_apps::Command, on_script: bool) -> String {
     use larp_core::phone_apps::Command;
     let b = base();
@@ -964,13 +964,6 @@ pub(crate) fn finish_banner(b: usize) {
 
 pub fn install(hash: &str, b: usize) {
     tracing::info!("VOID phone: App Maker runtime 1.0.5 initializing");
-    // The AFK environment bridge must work even with App Maker disabled.
-    if hash == "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93"
-        && native_calls::benchmark_enabled()
-    {
-        BASE.store(b, Ordering::Release);
-        native_calls::install(b);
-    }
     if std::env::var("VOID_PHONE_PROBE").ok().as_deref() == Some("0")
         || std::env::var("VOID_APPS").ok().as_deref() == Some("0")
     {

@@ -108,7 +108,7 @@ fn import(root:&Path,source:&Path)->Reply<Vec<ModEntry>> {
     Ok(list)
 }
 fn stopped(s:&Launcher)->Reply<()>{
-    if super::autobench::ACTIVE.load(std::sync::atomic::Ordering::Acquire){return Err("Stop AutoBench before changing mods".into())}
+    if super::benchmark::ACTIVE.load(std::sync::atomic::Ordering::Acquire){return Err("Stop the benchmark before changing mods".into())}
     if let Some(p)=s.child.lock().map_err(err)?.as_mut(){if p.try_wait().map_err(err)?.is_none(){return Err("Close the game before changing mods".into())}}
     if s.root.join(".void-update/pending").exists(){return Err("Finish the update first".into())}
     Ok(())

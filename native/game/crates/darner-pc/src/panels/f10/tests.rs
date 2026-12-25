@@ -38,6 +38,7 @@ fn f10_opens_pages_and_closes_the_menu() {
 #[ignore = "writes pictures; run alone with VOID_F10_SHOTS"]
 fn pictures() {
     let Some(folder) = std::env::var_os("VOID_F10_SHOTS").map(std::path::PathBuf::from) else { return };
+    crate::settings::load(folder.join("settings-native.ini"));
     load(&folder.join("settings-native.ini"));
     let write = |name: &str| {
         let pane = painted([1920, 1080]).unwrap();
@@ -57,9 +58,52 @@ fn pictures() {
         input_with_keys(0, false, &[]);
     };
     press(TOGGLE);
-    for page in 0..5 {
+    for page in 0..6 {
         write(&format!("page{page}.ppm"));
         press(NEXT_PAGE);
+    }
+    // The mouse on Exposure's slider, then another upscaler.
+    painted([1920, 1080]).unwrap();
+    look::void_mouse_click(730.0 / 1920.0, 643.0 / 1080.0);
+    input_with_keys(0, false, &[]);
+    write("clicked.ppm");
+    press(NEXT_PAGE);
+    press(NEXT_PAGE);
+    press(RIGHT);
+    write("fsr.ppm");
+    press(RIGHT);
+    write("own.ppm");
+    menu::set_value(state().as_mut().unwrap(), "quick_f10", "1");
+    press(0);
+    look::show(state().as_mut().unwrap());
+    write("own-narrow.ppm");
+    menu::set_value(state().as_mut().unwrap(), "quick_f10", "0");
+    for _ in 0..2 {
+        press(LEFT);
+    }
+    for _ in 0..4 {
+        press(NEXT_PAGE);
+    }
+    for _ in 0..4 {
+        press(NEXT_PAGE);
+    }
+    look::VOID_PAD_VIEW.store(false, std::sync::atomic::Ordering::Relaxed);
+    press(DOWN);
+    write("keys.ppm");
+    for _ in 0..3 {
+        press(NEXT_PAGE);
+    }
+    for (name, down) in [("lower1.ppm", 13), ("lower2.ppm", 0), ("lower3.ppm", 60)] {
+        for _ in 0..down {
+            press(DOWN);
+        }
+        write(name);
+        press(NEXT_PAGE);
+        if name == "lower2.ppm" {
+            for _ in 0..3 {
+                press(NEXT_PAGE);
+            }
+        }
     }
     menu::set_value(state().as_mut().unwrap(), "quick_f10", "1");
     press(DOWN);

@@ -211,7 +211,7 @@ pub(crate) fn newer_count(minor: u8) -> usize {
 
 /// The container used for a usable file: its compile at the shader model in use where there is
 /// one, else its own (6.6). Never one of a model between the two: a folder that changes a
-/// shader (Forge's) has it at 6.6 alone.
+/// shader has it at 6.6 alone.
 fn code(file: &File) -> &File {
     at_model(file, MODEL.get().copied().unwrap_or(6))
 }

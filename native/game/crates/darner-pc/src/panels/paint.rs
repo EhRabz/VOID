@@ -7,7 +7,7 @@ use windows_sys::Win32::Graphics::Gdi::*;
 use super::page::{Colour, EDGE, GROUND, How, Mark, Page, Side};
 
 /// How round its corners are, in the height of its text.
-const ROUND: f32 = 0.55;
+const ROUND: f32 = 0.4;
 
 /// Texels with room for words of Windows'.
 pub(super) struct Canvas {
@@ -16,8 +16,8 @@ pub(super) struct Canvas {
     before: HGDIOBJ,
     texels: *mut u32,
     size: [usize; 2],
-    /// The letters used so far: their height, whether they are bold.
-    fonts: Vec<(i32, bool, HFONT)>,
+    /// The letters used so far: their height, whether they are bold, and whether they are for VOID's name.
+    fonts: Vec<(i32, bool, bool, HFONT)>,
 }
 
 impl Canvas {
@@ -78,23 +78,23 @@ impl Canvas {
         }
     }
 
-    fn font(&mut self, height: i32, bold: bool) -> HFONT {
-        if let Some(&(.., font)) = self.fonts.iter().find(|f| (f.0, f.1) == (height, bold)) {
+    fn font(&mut self, height: i32, bold: bool, void: bool) -> HFONT {
+        if let Some(&(.., font)) = self.fonts.iter().find(|f| (f.0, f.1, f.2) == (height, bold, void)) {
             return font;
         }
-        let name: Vec<u16> = "Segoe UI\0".encode_utf16().collect();
-        let weight = if bold { FW_SEMIBOLD } else { FW_NORMAL } as i32;
+        let name: Vec<u16> = if void { "Segoe UI Black\0" } else { "Segoe UI\0" }.encode_utf16().collect();
+        let weight = if void { FW_BLACK } else if bold { FW_SEMIBOLD } else { FW_NORMAL } as i32;
         // SAFETY: a plain creation; the name ends with a nought.
         let font = unsafe {
             let (set, precision, clip) = (DEFAULT_CHARSET as u32, OUT_TT_PRECIS as u32, CLIP_DEFAULT_PRECIS as u32);
-            CreateFontW(-height, 0, 0, 0, weight, 0, 0, 0, set, precision, clip, ANTIALIASED_QUALITY as u32, u32::from(DEFAULT_PITCH), name.as_ptr())
+            CreateFontW(-height, 0, 0, 0, weight, u32::from(void), 0, 0, set, precision, clip, ANTIALIASED_QUALITY as u32, u32::from(DEFAULT_PITCH), name.as_ptr())
         };
-        self.fonts.push((height, bold, font));
+        self.fonts.push((height, bold, void, font));
         font
     }
 
     fn words(&mut self, from: [f32; 2], to: [f32; 2], text: &str, height: f32, how: &How) {
-        let font = self.font((height.round() as i32).max(1), how.bold);
+        let font = self.font((height.round() as i32).max(1), how.bold, how.name);
         let wide: Vec<u16> = text.encode_utf16().collect();
         let mut room = RECT { left: from[0].round() as i32, top: from[1].round() as i32, right: to[0].round() as i32, bottom: to[1].round() as i32 };
         let side = match how.side {
@@ -141,6 +141,14 @@ pub(super) fn paint(page: &Page, em: f32) -> Result<([u32; 2], Vec<u32>), String
     let size = page.size.map(|n| (n * em).ceil().clamp(1.0, 8192.0) as usize);
     let mut canvas = Canvas::new(size)?;
     canvas.texels().fill(texel(GROUND));
+    if page.stars {
+        for (i, t) in canvas.texels().iter_mut().enumerate() {
+            let [x, y] = [i % size[0], i / size[0]].map(|n| n as u32);
+            if (x.wrapping_mul(73_856_093) ^ y.wrapping_mul(19_349_663)) % 997 == 0 {
+                *t = texel([0x55; 3]);
+            }
+        }
+    }
     let px = |at: [f32; 2]| at.map(|n| n * em);
     let far = |at: [f32; 2], size: [f32; 2]| [(at[0] + size[0]) * em, (at[1] + size[1]) * em];
     for mark in &page.marks {

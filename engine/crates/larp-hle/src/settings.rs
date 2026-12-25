@@ -19,10 +19,13 @@
 //! (`larp_game::settings::When::Reset`).
 
 mod extra;
+mod extras;
 mod file;
 mod look;
 pub(crate) use look::{void_mouse_click,void_mouse_wheel,void_mouse_back};
 mod menu;
+#[rustfmt::skip]
+mod options;
 mod share;
 
 use std::path::{Path, PathBuf};

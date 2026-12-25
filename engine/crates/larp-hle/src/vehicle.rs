@@ -113,7 +113,7 @@ pub fn note_mouse_motion() {
     }
 }
 
-/// Whether the vehicle camera auto-center call hook is installed (`F8` cycling available).
+/// Whether the vehicle camera auto-center call hook is installed.
 pub fn auto_center_hook_active() -> bool {
     AC_HOOKED.load(Ordering::Relaxed)
 }
@@ -136,32 +136,6 @@ fn should_bypass_auto_center() -> bool {
 /// Updates the live vehicle camera auto-center mode (used by `F10 -> Controls`).
 pub fn set_auto_center_mode(mode: AutoCenterMode) {
     AUTO_CENTER_MODE.store(mode as u8, Ordering::Release);
-}
-
-/// Cycles vehicle camera auto-center mode live (`F8`: `auto -> off -> on -> auto`).
-pub fn cycle_auto_center() -> AutoCenterMode {
-    let mut cur = AUTO_CENTER_MODE.load(Ordering::Acquire);
-    let next = loop {
-        let next_mode = match AutoCenterMode::from_u8(cur) {
-            AutoCenterMode::Auto => AutoCenterMode::Off,
-            AutoCenterMode::Off => AutoCenterMode::Auto,
-            AutoCenterMode::On => AutoCenterMode::Auto,
-        };
-        match AUTO_CENTER_MODE.compare_exchange_weak(
-            cur,
-            next_mode as u8,
-            Ordering::AcqRel,
-            Ordering::Acquire,
-        ) {
-            Ok(_) => break next_mode,
-            Err(observed) => cur = observed,
-        }
-    };
-    tracing::info!(
-        mode = next.as_str(),
-        "vehicle controls: camera auto-center cycled (F8)"
-    );
-    next
 }
 
 thread_local! {
@@ -252,7 +226,7 @@ unsafe fn install_auto_center(base: usize, mode: AutoCenterMode) {
             AC_HOOKED.store(true, Ordering::Release);
             tracing::info!(
                 mode = mode.as_str(),
-                "vehicle controls: camera auto-center hook installed (F8 cycles auto/off/on)"
+                "vehicle controls: camera auto-center hook installed"
             );
         }
         Err(e) => {
@@ -731,10 +705,6 @@ mod tests {
             1_000_000,
             2_500_000
         ));
-        AUTO_CENTER_MODE.store(AutoCenterMode::On as u8, Ordering::SeqCst);
-        assert_eq!(cycle_auto_center(), AutoCenterMode::Auto);
-        assert_eq!(cycle_auto_center(), AutoCenterMode::Off);
-        assert_eq!(cycle_auto_center(), AutoCenterMode::Auto);
         void_set_auto_center_delay(3.0);
         assert!(should_bypass_auto_center_at(AutoCenterMode::Auto, 1_000_000, 3_999_999));
         assert!(!should_bypass_auto_center_at(AutoCenterMode::Auto, 1_000_000, 4_000_000));

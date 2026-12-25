@@ -1,4 +1,4 @@
-"""Shader models 6.6 to 6.10: compilers, engine folders, launcher choices and the Play settings test."""
+"""Shader models 6.6 to 6.10: compilers, engine folders and launcher choices."""
 import os, re, tempfile, unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -48,15 +48,5 @@ class ShaderModels(unittest.TestCase):
         # The engine is given the model itself, after the loop that passes the settings as they are.
         self.assertLess(main.index('for(k,d)in REQUIRED{cmd.env('), main.index('cmd.env("VOID_SHADER_MODEL",&shader_model)'))
         self.assertNotIn("VOID_SHADER_MODEL='6.6'", read('launcher/src/main.ts'))
-
-    def test_play_settings_test(self):
-        bench = (RS / 'autobench.rs').read_text(encoding='utf-8')
-        self.assertLess(bench.index('let play_config=config.clone();'), bench.index('("VOID_SHADER_MODEL","6.10")'))
-        self.assertIn('if play {play_config.clone()} else {config.clone()},Some(!play)', bench)
-        main = (RS / 'main.rs').read_text(encoding='utf-8')
-        for unforced in ('if auto.is_some_and(|r|!r.play){cmd.env("LARP_NO_MODS","1");}',
-                         'if let Some(r)=auto.filter(|r|!r.play) {',
-                         'if controlled || auto.is_some_and(|r|!r.play) { cmd.env("LARP_REFLEX","on"); }'):
-            self.assertIn(unforced, main)
 
 if __name__ == '__main__': unittest.main()

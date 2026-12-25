@@ -486,7 +486,7 @@ fn close_on(list: &ID3D12GraphicsCommandList, zones: &OnList) {
     // One close in so many measures what the read-back takes: the same
     // read-back first, into the buffer's second half, and a timestamp
     // behind it. The read-back that counts then takes that timestamp too.
-    let probed = times() && PROBES.fetch_add(1, Ordering::Relaxed) % probe_every() == 0;
+    let probed = times() && PROBES.fetch_add(1, Ordering::Relaxed) % PROBE_EVERY == 0;
     // SAFETY: an open list, its own heap and read-back buffer.
     unsafe {
         list.EndQuery(&stamps.heap, D3D12_QUERY_TYPE_TIMESTAMP, count);
@@ -503,13 +503,7 @@ fn close_on(list: &ID3D12GraphicsCommandList, zones: &OnList) {
 /// A list's read-back of its timestamps is on the card behind its last
 /// timestamp, in the time before the next list ([`between`]). One close in
 /// this many measures it, on lists as they come.
-fn probe_every() -> u64 {
-    static RATE: OnceLock<u64> = OnceLock::new();
-    *RATE.get_or_init(|| match std::env::var("VOID_FORGE_PROBES").ok().as_deref() {
-        Some("64") => 64,
-        _ => 8,
-    })
-}
+const PROBE_EVERY: u64 = 8;
 
 /// The closes since the start, for [`PROBE_EVERY`].
 static PROBES: AtomicU64 = AtomicU64::new(0);
@@ -1233,9 +1227,8 @@ pub(crate) fn report() {
         gap(gaps.unknown, format!("{BETWEEN}: when a submission was sent not read{tag}"));
         // What the read-backs of all the lists took, by those measured.
         let mut read = std::mem::take(&mut *READ_BACKS[queue].lock().unwrap_or_else(|e| e.into_inner()));
-        let probe_rate = probe_every();
-        (read.ticks, read.stretches) = (read.ticks * probe_rate, read.stretches * probe_rate);
-        gap(read, format!("{BETWEEN}: the lists' read-backs of their timestamps, by one in {probe_rate} measured{tag}"));
+        (read.ticks, read.stretches) = (read.ticks * PROBE_EVERY, read.stretches * PROBE_EVERY);
+        gap(read, format!("{BETWEEN}: the lists' read-backs of their timestamps, by one in {PROBE_EVERY} measured{tag}"));
         if queue == crate::queues::GRAPHICS {
             let mut after: Vec<(String, Sum)> = gaps.after.into_iter().collect();
             after.sort_by_key(|(_, s)| std::cmp::Reverse(s.ticks));

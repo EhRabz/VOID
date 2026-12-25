@@ -809,7 +809,7 @@ fn process_commands(on_script: bool) {
     }
 }
 
-// Shared by App Maker and AutoBench; execute in the same script context.
+// Executes in the script context App Maker calls from.
 pub(super) fn execute_command(command: &crate::phone::apps::Command, on_script: bool) -> String {
     use crate::phone::apps::Command;
     let b = base();

@@ -136,7 +136,7 @@ ${error?`<p class="alert" role="alert">${esc(error)}</p>`:''}${reason?`<p class=
   const i=Number(d.index),id=d.run??'';
   switch(d.bench){
    case 'start':await start();return
-   case 'stop':if(running&&!stopping){stopping=true;host.redraw();try{await invoke('autobench_cancel')}catch(e){stopping=false;error=String(e)}}break
+   case 'stop':if(running&&!stopping){stopping=true;host.redraw();try{await invoke('benchmark_stop')}catch(e){stopping=false;error=String(e)}}break
    case 'link':await invoke('virage_link');return
    case 'folder':await invoke('virage_open',{id});return
    case 'delete':{const r=view.runs.find(r=>r.id===id);if(!r||running||!await ask(`Delete the run of ${when(r.started)} and its files?`,{title:'Delete run',kind:'warning'}))return;await invoke('virage_delete',{id});await refresh();return}

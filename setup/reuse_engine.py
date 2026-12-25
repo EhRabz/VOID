@@ -15,7 +15,7 @@ def reuse(old):
     WORK.mkdir(parents=True,exist_ok=True);BACKUP.parent.mkdir(parents=True,exist_ok=True)
     for src,dst in [(backup,BACKUP),(engine,BIN),(marker,MARKER)]:
         tmp=dst.with_name(dst.name+'.reuse-tmp');shutil.copy2(src,tmp);tmp.replace(dst)
-    print('Verified prior engine reused. Run Build VOID.cmd normally; it will skip engine compilation. Then Build VOID.cmd forge.')
+    print('Verified prior engine reused. Run Build VOID.cmd normally; it will skip engine compilation.')
 
 if __name__=='__main__':
     try:

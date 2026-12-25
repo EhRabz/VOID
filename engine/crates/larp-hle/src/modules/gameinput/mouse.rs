@@ -1242,6 +1242,23 @@ pub(crate) fn set_context_sensitivity(context: usize, sens: f32) -> Result<PathB
     })
 }
 
+/// The launcher's and F10's slider for `ads_sensitivity`.
+pub(crate) fn aim_sensitivity() -> f32 {
+    let _ = load_config();
+    ads_multiplier()
+}
+
+pub(crate) fn set_aim_sensitivity(sens: f32) -> Result<PathBuf, String> {
+    if !sens.is_finite() { return Err("Invalid aim sensitivity".into()); }
+    let sens = sens.clamp(0.1, 2.0);
+    let val = format!("{sens:.2}");
+    ADS_SENS_BITS.store(sens.to_bits(), Ordering::Relaxed);
+    mutate_and_save(|s| {
+        s.entries.insert("ads_sensitivity".to_owned(), val.clone());
+        s.raw_text = upsert_ini_key(&s.raw_text, "ads_sensitivity", &[], &val);
+    })
+}
+
 pub(crate) fn set_sensitivity(sens: f32) -> Result<PathBuf, String> {
     let clamped = sens.clamp(MIN_SENS, MAX_SENS);
     mutate_and_save(|s| {
@@ -2599,8 +2616,7 @@ pub fn handle_window_message(
             false
         }
         wm::WM_KEYDOWN => {
-            // F10 releases mouse capture cleanly; F5 toggles force on-foot mode,
-            // F6 toggles cursor capture, and F8 cycles vehicle camera auto-center when hooked.
+            // F10 releases mouse capture cleanly; F6 toggles cursor capture.
             let is_repeat = (lparam & (1 << 30)) != 0;
             if wparam == 0x79 /* VK_F10 */ {
                 set_capture(hwnd, false);
@@ -2608,19 +2624,9 @@ pub fn handle_window_message(
                 && !crate::settings::is_open()
                 && !REBIND_CAPTURING.load(Ordering::Relaxed)
             {
-                if wparam == 0x74 /* VK_F5 */ {
-                    let next = !FORCE_ON_FOOT_MODE.fetch_xor(true, Ordering::SeqCst);
-                    tracing::info!(active = next, "mouse: force on-foot mode toggled (F5)");
-                    return true;
-                } else if wparam == 0x75 /* VK_F6 */ {
+                if wparam == 0x75 /* VK_F6 */ {
                     let next = !CAPTURED.load(Ordering::Relaxed);
                     set_capture(hwnd, next);
-                    return true;
-                } else if wparam == 0x77 /* VK_F8 */
-                    && crate::vehicle::auto_center_hook_active()
-                {
-                    let next = crate::vehicle::cycle_auto_center();
-                    let _ = set_vehicle_auto_center_mode(next);
                     return true;
                 }
             }
@@ -2724,10 +2730,6 @@ pub(super) fn phone_menu_buttons(keys: &[KeyState]) -> u32 {
 fn is_mouse_vk(vk: u8) -> bool {
     matches!(vk, 0x01 | 0x02 | 0x04 | 0x05 | 0x06)
 }
-
-/// `F5` temporarily overrides `keyboard_driving` back to on-foot bindings
-/// (useful in scripted vehicle seats where the game expects normal prompts).
-static FORCE_ON_FOOT_MODE: AtomicBool = AtomicBool::new(false);
 
 fn normalize_unit_circle(x: f32, y: f32) -> (f32, f32) {
     let len = x.hypot(y);
@@ -2996,9 +2998,7 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
     };
 
     // The camera context follows the actual seat independently of key mapping.
-    let actual_seat = crate::vehicle::seat();
-    let force_on_foot = FORCE_ON_FOOT_MODE.load(Ordering::Relaxed);
-    let seat = if force_on_foot { crate::vehicle::Seat::None } else { actual_seat };
+    let seat = crate::vehicle::seat();
     let driving = crate::vehicle::keyboard_driving() && seat == crate::vehicle::Seat::Driver;
     let flying = cfg.flight.any() && seat == crate::vehicle::Seat::AircraftPilot;
     let flight_mouse = flying && captured && !map_open && FLIGHT_MOUSE.load(Ordering::Relaxed);
@@ -3104,7 +3104,7 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
     // Weapon-aware extras (off unless asked): unarmed LMB melee, and the
     // aiming sensitivity. The weapon is read only when one of them is on.
     let weapon_extras = LMB_MELEE.load(Ordering::Relaxed) || ads_multiplier() != 1.0;
-    let on_foot = weapon_extras && actual_seat == crate::vehicle::Seat::None;
+    let on_foot = weapon_extras && seat == crate::vehicle::Seat::None;
     let unarmed = if weapon_extras && on_foot { crate::vehicle::is_unarmed() } else { None };
     apply_lmb_melee(on_foot, wheel_open, mb, LMB_MELEE.load(Ordering::Relaxed), unarmed, &mut buttons);
     ARMED_AIMING.store(
@@ -3115,7 +3115,7 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
     let dx = RAW_DX.swap(0, Ordering::Relaxed) as f32;
     let dy = RAW_DY.swap(0, Ordering::Relaxed) as f32;
     let puzzle = rs_mouse_held || left_drag_held || right_drag_held;
-    let sens = camera_sensitivity_for(mouse_context(actual_seat, puzzle));
+    let sens = camera_sensitivity_for(mouse_context(seat, puzzle));
     let invert_y = INVERT_Y.load(Ordering::Relaxed);
     let (left_drag, right_drag) = {
         let mut d = DRAG.lock().unwrap_or_else(|e| e.into_inner());
@@ -3950,15 +3950,4 @@ mod tests {
         assert_eq!(eval_buttons(&d, &[], MB_X2, false, false, true), RIGHT_SHOULDER);
     }
 
-}
-
-// AutoBench uses the title's Default pad scheme: L3 runs, A jumps.
-// Resolve the effective PC key from the same binding snapshot used by gameplay.
-pub(super) fn autobench_run_binding() -> (u32, String) {
-    let cfg = load_config();
-    let keys: Vec<String> = cfg.buttons.iter()
-        .filter(|(_, bit)| *bit == LEFT_STICK)
-        .map(|(vk, _)| vk_name(*vk)).collect();
-    let name = if keys.is_empty() { "unbound (native L3 fallback)".to_owned() } else { keys.join(", ") };
-    (LEFT_STICK, name)
 }

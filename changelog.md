@@ -1,3 +1,23 @@
+# VOID 2.0.1 — Screen Effects and more settings (2026-12-25)
+
+- **Screen Effects** — A new tab in Settings with vignette, aim and speed vignette, dark screen edges, screen overlay and their strength, lens flare, heat haze, depth of field, motion blur with its strength and limit, distant ray-traced shadows and water light.
+- **Display** — Exposure, gamma, shadow lift, HDR, upscaler sharpener and sharpening, supersampling, aspect ratio and stretch to fill.
+- **Upscaling & Frame Gen** — One tab in place of the two.
+- **Performance** — A new tab with NVIDIA Reflex, which no longer has a tab of its own, ray tracing, Ray Reconstruction, NVIDIA Frame Warp, texture sharpness, the game's own render scale and draw distance.
+- **Frame Warp reach** — Defaults to 4.0°, the furthest, so fast turns are followed further. Frame Warp itself is still off until you turn it on. Lower the reach if edges show holes or grain.
+- **Neural Rendering (DLSS 5)** — In Upscaling & Frame Gen, with its resolution. It needs a card and driver that have it, and NVIDIA's own `nvngx_dlssnr.dll` in `%LOCALAPPDATA%\VOID\bin\dlss`. Frame Warp needs `nvngx_latewarp.dll` in the same folder. VOID comes with neither file.
+- **Experimental** — 81 more of the game's own options for shadows, lighting, ray tracing, water, detail distance and textures. They are untested, and a few do nothing.
+- **F10** — Both engines have the same new tabs and options, and changes made there show in the launcher after the game ends. Each option says whether it changes live or needs a restart.
+- **Both engines** — An option both engines have is saved for both. One that only Native has is marked **Native engine** in Classic's F10 and is saved for Native.
+- **Aim sensitivity** — A slider in Controls → Keyboard and mouse → On foot, and in F10's Controls, for the mouse speed while you aim a gun on foot, in both engines.
+- **Game's own upscaler** — The upscaler's **Off** is now called **Game's own** and shows its real sizes, such as 1706x960 > 2560x1440. It never was off: the game draws at two thirds of the resolution and scales the picture up itself. The render scale for DLSS and FSR is hidden then, as it did nothing.
+- **DLSS preset** — Only shown while DLSS is the upscaler.
+- **F5 and F8** — No longer switch keyboard driving and camera recenter. Both are in Controls, in the launcher and in F10.
+- **F10 in Native** — The arrows step over DittoSR, which only Classic has. They stopped there before.
+- **Popups** — The native engine's shader popup and its other messages have VOID's look.
+- **Reset defaults** — Also resets the new options.
+- **Forge removed** — Its tab, its AFK queue, and its scripts and tests are gone. The Benchmark tab stays, and its earlier runs move to `%LOCALAPPDATA%\VOID\benchmark`. The shader caches of Forge's tests are deleted at the next start; its old logs are left alone.
+
 # VOID 2.0.0 — The native engine (2026-12-24)
 
 - **Native engine** — VOID can now run the game as a Windows program of its own instead of translating the console program while you play. It is made on your PC from your own game files. The engine is [Darner](https://git.gtahub.st/TrustNo1/Darner/) by TrustNo1, which is built on Hustler by CoinTosser.

@@ -19,7 +19,7 @@ use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_RETURN, VK_SPACE};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
-use super::page::{ACCENT, CHOSEN, EDGE, How, LINE, Page, QUIET, Side, TEXT};
+use super::page::{ACCENT, CHOSEN, EDGE, How, INK, LINE, Page, QUIET, Side, TEXT};
 use super::paint::{Canvas, paint};
 
 /// What the player wants.
@@ -160,7 +160,8 @@ fn page(now: &Now, over: Spot) -> Page {
     page.more(SIZE_OF[1]);
     // (A window of its own, over whatever there is.)
     page.covers = 1.0;
-    page.words([MARGIN, 1.0], [ROOM / 2.0, 1.4], "GRAND THEFT AUTO VI", How::of(ACCENT).em(0.8).bold());
+    page.stars = true;
+    page.words([MARGIN, 1.0], [ROOM / 2.0, 1.4], "VOID", How::of(TEXT).em(1.15).name());
     let mark = How::of(if over == Spot::Close { TEXT } else { QUIET }).em(1.4).at(Side::Middle);
     page.words(CLOSE[0], CLOSE[1], "\u{d7}", mark);
     page.words([MARGIN, 2.7], [ROOM, 2.4], "Preparing graphics programs", How::of(TEXT).em(1.6).bold());
@@ -182,7 +183,7 @@ fn page(now: &Now, over: Spot) -> Page {
     if over != Spot::Button {
         page.fill([x + 0.07, y + 0.07], [w - 0.14, h - 0.14], CHOSEN);
     }
-    page.words([x, y], [w, h], "Play now", How::of(TEXT).bold().at(Side::Middle));
+    page.words([x, y], [w, h], "Play now", How::of(if over == Spot::Button { INK } else { TEXT }).bold().at(Side::Middle));
     let then = "The game may stutter where it is new to you. The rest is prepared at the next start.";
     page.words([x + w + 1.2, y - 0.1], [ROOM - w - 1.2, h + 0.3], then, How::of(QUIET).em(0.88).wrap());
     page
@@ -359,6 +360,12 @@ mod tests {
         for part in ["43 %", "about 6 minutes left", "Play now"] {
             assert!(text.contains(part), "{part}: {text}");
         }
+        // (To be looked at.)
+        if let Ok(path) = std::env::var("HUSTLER_TEST_PICTURE") {
+            let ([w, h], texels) = paint(&page(&is, Spot::Button), 24.0).unwrap();
+            let rgb: Vec<u8> = texels.iter().flat_map(|t| [(t >> 16) as u8, (t >> 8) as u8, *t as u8]).collect();
+            std::fs::write(format!("{path}.waiting"), [format!("P6 {w} {h} 255\n").as_bytes(), &rgb].concat()).unwrap();
+        }
         let long = |s| how_long(Some(Duration::from_secs(s)));
         assert_eq!([long(0), long(59), long(60), long(61)], ["less than a minute left", "less than a minute left", "about 1 minute left", "about 2 minutes left"]);
         // Nothing to press when the game starts, and everything is done.
@@ -374,8 +381,7 @@ mod tests {
         assert_eq!(spot([100.0, 260.0], 20.0, true), Spot::None);
     }
 
-    /// The window itself, as Windows has it: what is pressed on it is heard, and it goes when it is told to. (With `HUSTLER_TEST_PICTURE` it is
-    /// written into that file, to be looked at.)
+    /// The window itself, as Windows has it: what is pressed on it is heard, and it goes when it is told to.
     #[test]
     fn the_window_hears_what_is_pressed_and_goes_when_it_is_told_to() {
         assert!(open());
@@ -386,11 +392,6 @@ mod tests {
         let middle = |[[x, y], [w, h]]: [[f32; 2]; 2]| (((y + h / 2.0) * em) as isize) << 16 | ((x + w / 2.0) * em) as isize;
         // SAFETY: messages for a window of this process; they are answered before this goes on.
         let send = |message, wparam, lparam| unsafe { SendMessageW(window, message, wparam, lparam) };
-        if let Ok(path) = std::env::var("HUSTLER_TEST_PICTURE") {
-            let ([w, h], texels) = paint(&page(&now().0, Spot::Button), em).unwrap();
-            let rgb: Vec<u8> = texels.iter().flat_map(|t| [(t >> 16) as u8, (t >> 8) as u8, *t as u8]).collect();
-            std::fs::write(path, [format!("P6 {w} {h} 255\n").as_bytes(), &rgb].concat()).unwrap();
-        }
         // Pressed beside the button and let go on it: that is nothing.
         send(WM_LBUTTONDOWN, 0, 0);
         send(WM_LBUTTONUP, 0, middle(BUTTON));

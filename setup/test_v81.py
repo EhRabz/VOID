@@ -1,4 +1,4 @@
-"""V81 full GPU pass log: nothing cut off, V77 only, and one launcher run."""
+"""V81 full GPU pass log: nothing cut off, and V77 only."""
 import unittest
 from pathlib import Path
 root=Path(__file__).resolve().parents[1]
@@ -16,11 +16,4 @@ class Passes81(unittest.TestCase):
         for name in ('fn waits(','fn groups(','fn title_program('):
             self.assertIn('if mrt77()',zones.split(name,1)[1].split('\n}\n',1)[0])
         self.assertEqual(zones.count('GRAPHICS && mrt77()'),2)
-    def test_launcher(self):
-        ui=read(root/'launcher/src/main.ts')
-        self.assertIn("['v81-gpu',",ui)
-        self.assertIn('data-action="${action}"',ui)
-        self.assertIn("autoCodes='V77'",ui)
-        self.assertIn('"V77" => Some(("V77","5-off"))',read(root/'launcher/src-tauri/src/autobench.rs'))
-        self.assertIn('line.contains("VOID81_TOTAL ")',read(root/'launcher/src-tauri/src/autobench.rs'))
 if __name__=='__main__':unittest.main()

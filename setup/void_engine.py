@@ -382,70 +382,11 @@ def mouse_lifecycle(s):
     # Do not let Alt+Enter change the game's display while the overlay owns input.
     return swap(s,'    if larp_gpu::alt_enter(hwnd, message, wparam, lparam) {','    if !crate::settings::is_open() && larp_gpu::alt_enter(hwnd, message, wparam, lparam) {')
 
-def forge_timing(s):
-    s=swap(s,'const PROBE_EVERY: u64 = 8;', 'fn probe_every() -> u64 {\n    static RATE: OnceLock<u64> = OnceLock::new();\n    *RATE.get_or_init(|| match std::env::var("VOID_FORGE_PROBES").ok().as_deref() {\n        Some("64") => 64,\n        _ => 8,\n    })\n}')
-    s=swap(s,'% PROBE_EVERY == 0','% probe_every() == 0')
-    s=swap(s,'(read.ticks, read.stretches) = (read.ticks * PROBE_EVERY, read.stretches * PROBE_EVERY);','let probe_rate = probe_every();\n        (read.ticks, read.stretches) = (read.ticks * probe_rate, read.stretches * probe_rate);')
-    s=swap(s,'by one in {PROBE_EVERY} measured','by one in {probe_rate} measured')
-    s=swap(s, "pub(crate) fn draws_by_pipeline() -> bool {\n    times()\n}", "pub(crate) fn draws_by_pipeline() -> bool {\n    static COARSE: OnceLock<bool> = OnceLock::new();\n    times() && !*COARSE.get_or_init(|| std::env::var(\"VOID_GPU_ZONES_COARSE\").as_deref()==Ok(\"1\"))\n}")
-    return s
-
 def restore():
     if not BACKUP.is_file() or sha(BACKUP) != ORIGINAL: raise RuntimeError('Verified original backup not found.')
     tmp=BIN.with_suffix('.restore'); shutil.copy2(BACKUP,tmp); os.replace(tmp,BIN)
     MARKER.unlink(missing_ok=True)
     print('Original VOID runtime restored.')
-
-def recall_audit(s):
-    s=swap(s, 'pub(crate) fn take() -> Vec<Op> {\n    std::mem::take(&mut *OPS.lock().unwrap_or_else(|e| e.into_inner()))\n}', 'pub(crate) fn take() -> Vec<Op> {\n    let ops = std::mem::take(&mut *OPS.lock().unwrap_or_else(|e| e.into_inner()));\n    recall_audit::observe(&ops);\n    ops\n}')
-    s=swap(s, 'fn add(i: usize, n: u64) {', 'fn add(i: usize, n: u64) {\n    recall_audit::note(i, n);')
-    s=swap(s, 'pub(crate) fn line(frames: f64) {', 'pub(crate) fn line(frames: f64) {\n    recall_audit::line();')
-    return s + '\n' + (ROOT/'setup'/'recall_audit.rs').read_text(encoding='utf-8')
-
-def adaptive_residency(s):
-    s=swap(s, '    by_name: HashMap<Name, Stored>,', '    by_name: HashMap<Name, Stored>,\n    recall_history: Option<recall_residency::History>,')
-    s=swap(s, '    fn find(&mut self, name: Name, key: &[u32; 14], texinfo: usize) -> Option<(Arc<Hosted>, Option<Arc<Hashes>>)> {\n        let Some(s) = self.by_name.get_mut(&name) else {', '    fn find(&mut self, name: Name, key: &[u32; 14], texinfo: usize) -> Option<(Arc<Hosted>, Option<Arc<Hashes>>)> {\n        let Some(s) = self.by_name.get_mut(&name) else {\n            if recall_residency::enabled() { self.recall_history.get_or_insert_with(recall_residency::History::new).request(name, crate::frame::current(), true); }')
-    s=swap(s, '        if s.users == 0 {\n            self.kept.remove(&s.since);', '        if recall_residency::enabled() { self.recall_history.get_or_insert_with(recall_residency::History::new).request(name, crate::frame::current(), false); }\n        if s.users == 0 {\n            self.kept.remove(&s.since);')
-    s=swap(s, '        let (_, name) = self.kept.pop_first()?;\n        let s = self.by_name.remove(&name)?;', '        // Choose only from the existing kept index. Preserve every ownership and budget rule.\n        let name = if recall_residency::enabled() {\n            let (&oldest, &first) = self.kept.first_key_value()?;\n            let mut chosen = (oldest, first);\n            let mut considered = 1;\n            let mut old_score = 0;\n            let mut best = 0;\n            if let (Some(history), Some(entry)) = (&self.recall_history, self.by_name.get(&first)) {\n                old_score = history.score(first, frame, entry.bytes);\n                best = old_score;\n                if recall_residency::adaptive() && entry.users == 0 && entry.since == oldest && best > 0 {\n                    for (&tick, &candidate) in self.kept.iter().skip(1).take(recall_residency::WINDOW - 1) {\n                        let Some(entry) = self.by_name.get(&candidate).filter(|s| s.users == 0 && s.since == tick) else {continue};\n                        considered += 1;\n                        let score = history.score(candidate, frame, entry.bytes);\n                        if score < best {chosen = (tick, candidate); best = score;}\n                        if best == 0 {break}\n                    }\n                }\n            }\n            recall_residency::decision(considered, chosen.0 != oldest, old_score, best);\n            self.kept.remove(&chosen.0)?;\n            chosen.1\n        } else { self.kept.pop_first()?.1 };\n        let s = self.by_name.remove(&name)?;\n        if recall_residency::enabled() { self.recall_history.get_or_insert_with(recall_residency::History::new).evict(name, frame, s.bytes); }')
-    s=swap(s, '    recall_audit::line();', '    recall_audit::line();\n    recall_residency::line();')
-    return s + '\n' + (ROOT/'setup'/'recall_residency.rs').read_text(encoding='utf-8')
-
-def schedule_host(s):
-    s=swap(s,'    waited: Mutex<[u64; 2]>,','    waited: Mutex<[u64; 2]>,\n    void_completed: [std::sync::atomic::AtomicU64; 2],')
-    s=swap(s,'            waited: Mutex::new([0; 2]),','            waited: Mutex::new([0; 2]),\n            void_completed: [const { std::sync::atomic::AtomicU64::new(0) }; 2],')
-    s=swap(s,'''        // SAFETY: a plain query.
-        if value <= waited[queue] || unsafe { self.fences[crate::queues::other(queue)].GetCompletedValue() } >= value {
-            return false;
-        }''','''        use void_schedule::{self as vs, Mode};
-        let mode = vs::mode();
-        if value <= waited[queue] {
-            vs::note(mode,queue,vs::ALREADY_WAITED,why);
-            return false;
-        }
-        let cached = if mode == Mode::Memo {self.void_completed[queue].load(Ordering::Relaxed)} else {0};
-        if mode == Mode::Memo && value <= cached {
-            vs::note(mode,queue,vs::MEMO,why);
-            return false;
-        }
-        // SAFETY: a plain query of the other queue's private monotonic fence.
-        let completed = unsafe { self.fences[crate::queues::other(queue)].GetCompletedValue() };
-        vs::note(mode,queue,vs::QUERIES,why);
-        if mode == Mode::Memo {
-            self.void_completed[queue].store(vs::remember(cached,completed),Ordering::Relaxed);
-        }
-        if completed >= value {
-            vs::note(mode,queue,vs::COMPLETED,why);
-            return false;
-        }''')
-    s=swap(s,'        waited[queue] = value;\n        crate::queues::waited(queue, why);','        waited[queue] = value;\n        void_schedule::note(mode,queue,void_schedule::WAIT,why);\n        crate::queues::waited(queue, why);')
-    s=swap(s,'        self.signalled[queue].store(value, Ordering::Release);\n        Ok(value)','        self.signalled[queue].store(value, Ordering::Release);\n        void_schedule::signalled(queue);\n        Ok(value)')
-    s=swap(s,'            self.with_queue(queue, |q| unsafe { q.ExecuteCommandLists(lists) });','            self.with_queue(queue, |q| unsafe { q.ExecuteCommandLists(lists) });\n            void_schedule::sent(queue,lists.len());')
-    s=swap(s,'                self.with_queue(queue, |q| unsafe { q.ExecuteCommandLists(&lists[start..end]) });','                self.with_queue(queue, |q| unsafe { q.ExecuteCommandLists(&lists[start..end]) });\n                void_schedule::sent(queue,end-start);')
-    return s + '\n' + (ROOT/'setup'/'schedule.rs').read_text(encoding='utf-8')
-
-def schedule_line(s):
-    return swap(s,'    recall_residency::line();','    recall_residency::line();\n    crate::host::void_schedule::line();')
-
 
 def void_perf(s):
     s=swap(s, '            let mut rows = vec![Row { band: Band::Head, spans: head }];', '''            let mut rows = vec![
@@ -638,7 +579,7 @@ def verify_app_maker_source(source):
     for name, declaration in required.items():
         path = source / name
         if not path.is_file() or declaration not in path.read_text(encoding='utf-8'):
-            raise RuntimeError(f'Incomplete App Maker source: {path} (missing {declaration}). Extract the complete 2.0.0 ZIP into a new folder.')
+            raise RuntimeError(f'Incomplete App Maker source: {path} (missing {declaration}). Extract the complete 2.0.1 ZIP into a new folder.')
     print('App Maker source check OK: core export, runtime, tick and renderer.', flush=True)
 
 
@@ -691,7 +632,7 @@ def install():
         BACKUP.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(BIN,BACKUP)
     tmp=BIN.with_suffix('.new'); shutil.copy2(new,tmp); os.replace(tmp,BIN)
-    MARKER.write_text(json.dumps({'binary':sha(BIN),'revision':revision,'recall_audit':1,'recall_residency':1,'schedule':1,'version':env['VOID_RELEASE_VERSION'],'original':ORIGINAL,'profile':profile,'shader_build_id':shader_id,'ports_vii':1,'ports_viii':1,'void69_backend':1,'void692_guard':1,'void64_backend':1,'void63_backend':1,'void62_backend':1,'void61_backend':1,'void6_backend':1,'void5_backend':1,'stock_shaders':identity(ROOT/'bin'/'shader-replace')}),encoding='utf-8')
+    MARKER.write_text(json.dumps({'binary':sha(BIN),'revision':revision,'version':env['VOID_RELEASE_VERSION'],'original':ORIGINAL,'profile':profile,'shader_build_id':shader_id,'ports_vii':1,'ports_viii':1,'void69_backend':1,'void692_guard':1,'void64_backend':1,'void63_backend':1,'void62_backend':1,'void61_backend':1,'void6_backend':1,'void5_backend':1,'stock_shaders':identity(ROOT/'bin'/'shader-replace')}),encoding='utf-8')
     print(f'Engine installed in {time.monotonic()-started:.1f}s. Original executable preserved.')
 
 if __name__=='__main__':

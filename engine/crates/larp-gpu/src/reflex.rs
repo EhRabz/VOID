@@ -418,25 +418,21 @@ fn sleep_enabled() -> bool {
     sleep_for_mode(GIVEN.load(Relaxed))
 }
 
-fn sleep_policy(mode: u8, sleep: bool, locked: bool) -> bool {
-    sleep || (mode == Mode::Boost as u8 && !locked)
+fn sleep_policy(mode: u8, sleep: bool) -> bool {
+    sleep || mode == Mode::Boost as u8
 }
 
 fn sleep_for_mode(mode: u8) -> bool {
-    static POLICY: OnceLock<(bool,bool)> = OnceLock::new();
-    let &(sleep,locked) = POLICY.get_or_init(|| (
-        parse_sleep_enabled(std::env::var("LARP_REFLEX_SLEEP").ok().as_deref()),
-        std::env::var("VOID_SETTINGS_LOCKED").as_deref() == Ok("1"),
-    ));
-    sleep_policy(mode,sleep,locked)
+    static SLEEP: OnceLock<bool> = OnceLock::new();
+    let sleep = *SLEEP.get_or_init(|| parse_sleep_enabled(std::env::var("LARP_REFLEX_SLEEP").ok().as_deref()));
+    sleep_policy(mode, sleep)
 }
 
 #[test]
-fn boost_sleep_keeps_benchmark_override() {
-    assert!(sleep_policy(2,false,false));
-    assert!(!sleep_policy(2,false,true));
-    assert!(!sleep_policy(1,false,false));
-    assert!(sleep_policy(1,true,false));
+fn boost_always_sleeps() {
+    assert!(sleep_policy(2,false));
+    assert!(!sleep_policy(1,false));
+    assert!(sleep_policy(1,true));
 }
 
 /// The title's update thread is about to run a game tick: the driver's

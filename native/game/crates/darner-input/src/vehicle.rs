@@ -6,8 +6,8 @@
 //!   `AircraftPilot` planes/helicopters/blimps, `Passenger`, `None`): read
 //!   purely from ECS component state so [`crate::mnk`] can apply per-seat
 //!   driving, boat-jump, and aircraft-yaw ergonomics.
-//! - Vehicle camera auto-center (`VehicleAutoCenter = auto | off | on`,
-//!   `F8` cycles live): hooks `0x1407c5ee1 -> 0x140b69900`; `auto` holds the
+//! - Vehicle camera auto-center (`VehicleAutoCenter = auto | off | on`):
+//!   hooks `0x1407c5ee1 -> 0x140b69900`; `auto` holds the
 //!   camera free for 1.5 s after mouse motion before letting the title center
 //!   behind the vehicle (GTA V PC feel).
 //! - Cinematic Camera detection (`camCinematicDirector` / dominant rendered
@@ -150,7 +150,7 @@ pub fn note_mouse_motion() {
     }
 }
 
-/// Whether the vehicle camera auto-center call hook is installed (`F8` cycling available).
+/// Whether the vehicle camera auto-center call hook is installed.
 pub fn auto_center_hook_active() -> bool {
     AC_HOOKED.load(Ordering::Relaxed)
 }
@@ -178,32 +178,6 @@ pub(crate) fn set_auto_center_delay(seconds: f32) {
 /// Updates the live vehicle camera auto-center mode.
 pub fn set_auto_center_mode(mode: AutoCenterMode) {
     AUTO_CENTER_MODE.store(mode as u8, Ordering::Release);
-}
-
-/// Cycles vehicle camera auto-center mode live (`F8`: `auto -> off -> on -> auto`).
-pub fn cycle_auto_center() -> AutoCenterMode {
-    let mut cur = AUTO_CENTER_MODE.load(Ordering::Acquire);
-    let next = loop {
-        let next_mode = match AutoCenterMode::from_u8(cur) {
-            AutoCenterMode::Auto => AutoCenterMode::Off,
-            AutoCenterMode::Off => AutoCenterMode::On,
-            AutoCenterMode::On => AutoCenterMode::Auto,
-        };
-        match AUTO_CENTER_MODE.compare_exchange_weak(
-            cur,
-            next_mode as u8,
-            Ordering::AcqRel,
-            Ordering::Acquire,
-        ) {
-            Ok(_) => break next_mode,
-            Err(observed) => cur = observed,
-        }
-    };
-    tracing::info!(
-        mode = next.as_str(),
-        "vehicle controls: camera auto-center cycled (F8)"
-    );
-    next
 }
 
 thread_local! {
@@ -246,7 +220,7 @@ pub(super) unsafe fn install(base: usize) {
     if cfg.keyboard_driving {
         KEYBOARD_DRIVING.store(true, Ordering::Relaxed);
         tracing::info!(
-            "vehicle controls: keyboard driving on (W/S gas/brake, Space handbrake / boat jump, Q/E aircraft yaw, F5 on-foot toggle)"
+            "vehicle controls: keyboard driving on (W/S gas/brake, Space handbrake / boat jump, Q/E aircraft yaw)"
         );
     }
     // SAFETY: the caller's promise.
@@ -276,7 +250,7 @@ unsafe fn install_auto_center(base: usize, mode: AutoCenterMode) {
             AC_HOOKED.store(true, Ordering::Release);
             tracing::info!(
                 mode = mode.as_str(),
-                "vehicle controls: camera auto-center hook installed (F8 cycles auto/off/on)"
+                "vehicle controls: camera auto-center hook installed"
             );
         }
         Err(e) => {
@@ -846,7 +820,7 @@ mod tests {
     }
 
     #[test]
-    fn auto_center_mode_delays_for_1_5s_and_cycles() {
+    fn auto_center_mode_delays_for_1_5s() {
         assert!(!should_bypass_auto_center_at(AutoCenterMode::On, 100, 200));
         assert!(should_bypass_auto_center_at(AutoCenterMode::Off, 0, 10_000_000));
         assert!(!should_bypass_auto_center_at(AutoCenterMode::Auto, 0, 500_000));
@@ -860,10 +834,6 @@ mod tests {
             1_000_000,
             2_500_000
         ));
-        AUTO_CENTER_MODE.store(AutoCenterMode::On as u8, Ordering::SeqCst);
-        assert_eq!(cycle_auto_center(), AutoCenterMode::Auto);
-        assert_eq!(cycle_auto_center(), AutoCenterMode::Off);
-        assert_eq!(cycle_auto_center(), AutoCenterMode::On);
     }
 
     #[test]

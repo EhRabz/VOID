@@ -114,6 +114,14 @@ mod tests {
         assert!(notices.page().is_none());
         assert!(notices.turn_with(&mut waiting, t));
         assert_eq!(notices.page().unwrap().text(), ["head", "first"]);
+        // (To be looked at.)
+        if let Ok(path) = std::env::var("HUSTLER_TEST_PICTURE") {
+            let one = Notice { head: "Graphics driver".into(), text: "Its room for shaders is small. Start the game as administrator once.".into() };
+            let page = Notices { now: Some((one, t)) }.page().unwrap();
+            let ([w, h], texels) = super::super::paint::paint(&page, 24.0).unwrap();
+            let rgb: Vec<u8> = texels.iter().flat_map(|t| [(t >> 16) as u8, (t >> 8) as u8, *t as u8]).collect();
+            std::fs::write(format!("{path}.notice"), [format!("P6 {w} {h} 255\n").as_bytes(), &rgb].concat()).unwrap();
+        }
         assert!(!notices.turn_with(&mut waiting, t + STAYS / 2));
         assert!(notices.turn_with(&mut waiting, t + STAYS));
         assert_eq!(notices.page().unwrap().text(), ["head", "second"]);

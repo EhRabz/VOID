@@ -1,0 +1,2880 @@
+[
+{
+"key": "exposure",
+"classic": "exposure",
+"tab": "Display",
+"section": "Picture",
+"label": "Exposure",
+"hint": "Makes the finished picture brighter or darker. The HUD stays the same.",
+"kind": "slider",
+"values": [
+"-2.0",
+"-1.5",
+"-1.0",
+"-0.75",
+"-0.5",
+"-0.25",
+"0.0",
+"+0.25",
+"+0.5",
+"+0.75",
+"+1.0",
+"+1.5",
+"+2.0"
+],
+"names": [
+"−2.0 EV",
+"−1.5 EV",
+"−1.0 EV",
+"−0.75 EV",
+"−0.5 EV",
+"−0.25 EV",
+"0 EV",
+"+0.25 EV",
+"+0.5 EV",
+"+0.75 EV",
+"+1.0 EV",
+"+1.5 EV",
+"+2.0 EV"
+],
+"default": "0.0",
+"rest": "0.0",
+"start": false
+},
+{
+"key": "gamma",
+"classic": "gamma",
+"tab": "Display",
+"section": "Picture",
+"label": "Gamma",
+"hint": "Lightens or darkens the middle tones. The game uses 15.",
+"kind": "slider",
+"values": [
+"0",
+"1",
+"2",
+"3",
+"4",
+"5",
+"6",
+"7",
+"8",
+"9",
+"10",
+"11",
+"12",
+"13",
+"14",
+"15",
+"16",
+"17",
+"18",
+"19",
+"20",
+"21",
+"22",
+"23",
+"24",
+"25",
+"26",
+"27",
+"28",
+"29",
+"30"
+],
+"names": [
+"0",
+"1",
+"2",
+"3",
+"4",
+"5",
+"6",
+"7",
+"8",
+"9",
+"10",
+"11",
+"12",
+"13",
+"14",
+"15",
+"16",
+"17",
+"18",
+"19",
+"20",
+"21",
+"22",
+"23",
+"24",
+"25",
+"26",
+"27",
+"28",
+"29",
+"30"
+],
+"default": "15",
+"rest": "15",
+"start": false
+},
+{
+"key": "shadow_lift",
+"classic": "",
+"tab": "Display",
+"section": "Picture",
+"label": "Shadow lift",
+"hint": "Brightens the dark parts of the picture. Not with HDR.",
+"kind": "slider",
+"values": [
+"off",
+"10%",
+"20%",
+"30%",
+"40%",
+"50%",
+"60%",
+"70%",
+"80%",
+"90%",
+"100%"
+],
+"names": [
+"Off",
+"10%",
+"20%",
+"30%",
+"40%",
+"50%",
+"60%",
+"70%",
+"80%",
+"90%",
+"100%"
+],
+"default": "off",
+"rest": "off",
+"start": false
+},
+{
+"key": "hdr",
+"classic": "",
+"tab": "Display",
+"section": "Picture",
+"label": "HDR",
+"hint": "Needs an HDR display, with HDR turned on in Windows.",
+"kind": "switch",
+"values": [
+"off",
+"on"
+],
+"names": [
+"Off",
+"On"
+],
+"default": "off",
+"rest": "off",
+"start": true
+},
+{
+"key": "upscaler_sharpener",
+"classic": "",
+"tab": "Display",
+"section": "Picture",
+"label": "Upscaler sharpener",
+"hint": "The filter that does the sharpening with DLSS.",
+"kind": "choice",
+"values": [
+"rcas",
+"cas",
+"nis"
+],
+"names": [
+"AMD RCAS",
+"AMD CAS",
+"NVIDIA NIS"
+],
+"default": "rcas",
+"rest": "rcas",
+"start": false
+},
+{
+"key": "upscaler_sharpening",
+"classic": "upscaler_sharpening",
+"tab": "Display",
+"section": "Picture",
+"label": "Upscaler sharpening",
+"hint": "Sharpens the picture after DLSS or FSR.",
+"kind": "slider",
+"values": [
+"off",
+"0.1",
+"0.2",
+"0.3",
+"0.4",
+"0.5",
+"0.6",
+"0.7",
+"0.8",
+"0.9",
+"1"
+],
+"names": [
+"Off",
+"10%",
+"20%",
+"30%",
+"40%",
+"50%",
+"60%",
+"70%",
+"80%",
+"90%",
+"100%"
+],
+"default": "",
+"rest": "0.2",
+"start": false
+},
+{
+"key": "supersampling",
+"classic": "",
+"tab": "Display",
+"section": "Picture",
+"label": "Supersampling",
+"hint": "Draws at 3840 × 2160 and shrinks it to your resolution. Use 1.5× at 2560 × 1440 or 2× at 1920 × 1080. Costs a lot of frame rate.",
+"kind": "choice",
+"values": [
+"off",
+"1.5",
+"2"
+],
+"names": [
+"Off",
+"1.5×",
+"2×"
+],
+"default": "off",
+"rest": "off",
+"start": true
+},
+{
+"key": "aspect_ratio",
+"classic": "",
+"tab": "Display",
+"section": "Picture",
+"label": "Aspect ratio",
+"hint": "Only at a resolution of 2560 × 1440, with the Series X profile. 21:9 is 3440 × 1440.",
+"kind": "choice",
+"values": [
+"16:9",
+"16:10",
+"21:9",
+"32:9",
+"4:3"
+],
+"names": [
+"16:9",
+"16:10",
+"21:9",
+"32:9",
+"4:3"
+],
+"default": "16:9",
+"rest": "16:9",
+"start": true
+},
+{
+"key": "stretch",
+"classic": "",
+"tab": "Display",
+"section": "Picture",
+"label": "Stretch to fill",
+"hint": "Fills a window of another shape with the picture, without black bars.",
+"kind": "switch",
+"values": [
+"off",
+"on"
+],
+"names": [
+"Off",
+"On"
+],
+"default": "off",
+"rest": "off",
+"start": false
+},
+{
+"key": "vignette",
+"classic": "",
+"tab": "Screen Effects",
+"section": "Edges and overlays",
+"label": "Vignette",
+"hint": "Darkens the corners of the picture.",
+"kind": "switch",
+"values": [
+"off",
+"on"
+],
+"names": [
+"Off",
+"On"
+],
+"default": "on",
+"rest": "on",
+"start": false
+},
+{
+"key": "aim_vignette",
+"classic": "",
+"tab": "Screen Effects",
+"section": "Edges and overlays",
+"label": "Aim and speed vignette",
+"hint": "Darkens the edges when you aim or move fast.",
+"kind": "switch",
+"values": [
+"off",
+"on"
+],
+"names": [
+"Off",
+"On"
+],
+"default": "on",
+"rest": "on",
+"start": true
+},
+{
+"key": "dark_edges",
+"classic": "",
+"tab": "Screen Effects",
+"section": "Edges and overlays",
+"label": "Dark screen edges",
+"hint": "Darkens the top, bottom and sides of the picture.",
+"kind": "switch",
+"values": [
+"off",
+"on"
+],
+"names": [
+"Off",
+"On"
+],
+"default": "on",
+"rest": "on",
+"start": false
+},
+{
+"key": "screen_overlay",
+"classic": "",
+"tab": "Screen Effects",
+"section": "Edges and overlays",
+"label": "Screen overlay",
+"hint": "The texture the game lays over the whole picture.",
+"kind": "switch",
+"values": [
+"off",
+"on"
+],
+"names": [
+"Off",
+"On"
+],
+"default": "on",
+"rest": "on",
+"start": false
+},
+{
+"key": "darkening_strength",
+"classic": "",
+"tab": "Screen Effects",
+"section": "Edges and overlays",
+"label": "Screen darkening strength",
+"hint": "How strong the dark edges and the overlay are. A strength set here counts in place of their two switches.",
+"kind": "slider",
+"values": [
+"custom",
+"0%",
+"25%",
+"50%",
+"75%",
+"100%"
+],
+"names": [
+"As switched",
+"0%",
+"25%",
+"50%",
+"75%",
+"100%"
+],
+"default": "custom",
+"rest": "custom",
+"start": false
+},
+{
+"key": "lens_flare",
+"classic": "",
+"tab": "Screen Effects",
+"section": "Lens and motion",
+"label": "Lens flare",
+"hint": "Flares from the sun and lamps.",
+"kind": "switch",
+"values": [
+"off",
+"on"
+],
+"names": [
+"Off",
+"On"
+],
+"default": "on",
+"rest": "on",
+"start": false
+},
+{
+"key": "heat_haze",
+"classic": "",
+"tab": "Screen Effects",
+"section": "Lens and motion",
+"label": "Heat haze",
+"hint": "Shimmering air over hot ground.",
+"kind": "switch",
+"values": [
+"off",
+"on"
+],
+"names": [
+"Off",
+"On"
+],
+"default": "on",
+"rest": "on",
+"start": false
+},
+{
+"key": "depth_of_field",
+"classic": "",
+"tab": "Screen Effects",
+"section": "Lens and motion",
+"label": "Depth of field",
+"hint": "Blurs what is out of focus.",
+"kind": "switch",
+"values": [
+"off",
+"on"
+],
+"names": [
+"Off",
+"On"
+],
+"default": "on",
+"rest": "on",
+"start": false
+},
+{
+"key": "motion_blur",
+"classic": "motion_blur",
+"tab": "Screen Effects",
+"section": "Lens and motion",
+"label": "Motion blur",
+"hint": "Blurs the picture when you move or turn. Default is what the game uses.",
+"kind": "choice",
+"values": [
+"off",
+"on"
+],
+"names": [
+"Off",
+"On"
+],
+"default": "",
+"rest": "",
+"start": false
+},
+{
+"key": "motion_blur_scale",
+"classic": "motion_blur_scale",
+"tab": "Screen Effects",
+"section": "Lens and motion",
+"label": "Motion blur strength",
+"hint": "How strong the blur is.",
+"kind": "slider",
+"values": [
+"0.25",
+"0.5",
+"0.75",
+"1",
+"1.5",
+"2"
+],
+"names": [
+"25%",
+"50%",
+"75%",
+"100%",
+"150%",
+"200%"
+],
+"default": "1",
+"rest": "1",
+"start": false
+},
+{
+"key": "motion_blur_limit",
+"classic": "motion_blur_limit",
+"tab": "Screen Effects",
+"section": "Lens and motion",
+"label": "Motion blur limit",
+"hint": "The longest the blur can get.",
+"kind": "slider",
+"values": [
+"4",
+"8",
+"12",
+"16",
+"24",
+"32"
+],
+"names": [
+"4",
+"8",
+"12",
+"16",
+"24",
+"32"
+],
+"default": "16",
+"rest": "16",
+"start": false
+},
+{
+"key": "distant_rt_shadows",
+"classic": "",
+"tab": "Screen Effects",
+"section": "Shadows and light",
+"label": "Distant ray-traced shadows",
+"hint": "Shadows from lights that are far away. Off is a little faster.",
+"kind": "switch",
+"values": [
+"off",
+"on"
+],
+"names": [
+"Off",
+"On"
+],
+"default": "on",
+"rest": "on",
+"start": false
+},
+{
+"key": "water_light",
+"classic": "",
+"tab": "Screen Effects",
+"section": "Shadows and light",
+"label": "Water light",
+"hint": "Light in deep water. Off is darker, bluer and a little faster.",
+"kind": "switch",
+"values": [
+"off",
+"on"
+],
+"names": [
+"Off",
+"On"
+],
+"default": "on",
+"rest": "on",
+"start": false
+},
+{
+"key": "ray_tracing",
+"classic": "",
+"tab": "Performance",
+"section": "Rendering",
+"label": "Ray tracing",
+"hint": "Off is faster, but rooms get darker.",
+"kind": "switch",
+"values": [
+"off",
+"hardware"
+],
+"names": [
+"Off",
+"On"
+],
+"default": "hardware",
+"rest": "hardware",
+"start": true
+},
+{
+"key": "ray_reconstruction",
+"classic": "",
+"tab": "Performance",
+"section": "Rendering",
+"label": "Ray Reconstruction",
+"hint": "DLSS cleans up ray-traced reflections and shadows. RTX cards, with DLSS as the upscaler.",
+"kind": "switch",
+"values": [
+"off",
+"on"
+],
+"names": [
+"Off",
+"On"
+],
+"default": "off",
+"rest": "off",
+"start": false
+},
+{
+"key": "rr_preset",
+"classic": "",
+"tab": "Performance",
+"section": "Rendering",
+"label": "Ray Reconstruction preset",
+"hint": "The model it uses. Default lets the driver choose.",
+"kind": "choice",
+"values": [
+"d",
+"e"
+],
+"names": [
+"D",
+"E"
+],
+"default": "",
+"rest": "",
+"start": false
+},
+{
+"key": "frame_warp",
+"classic": "",
+"tab": "Performance",
+"section": "Rendering",
+"label": "NVIDIA Frame Warp",
+"hint": "Turns each picture to where you look just before it is shown. Needs an RTX card and your own copy of nvngx_latewarp.dll in %LOCALAPPDATA%\\VOID\\bin\\dlss.",
+"kind": "switch",
+"values": [
+"off",
+"on"
+],
+"names": [
+"Off",
+"On"
+],
+"default": "off",
+"rest": "off",
+"start": false
+},
+{
+"key": "frame_warp_reach",
+"classic": "",
+"tab": "Performance",
+"section": "Rendering",
+"label": "Frame Warp reach",
+"hint": "How far it may turn a picture. If edges show holes or grain, lower it: they stay clean up to 1.9°.",
+"kind": "slider",
+"values": [
+"1.0°",
+"1.5°",
+"1.9°",
+"2.5°",
+"3.0°",
+"4.0°"
+],
+"names": [
+"1.0°",
+"1.5°",
+"1.9°",
+"2.5°",
+"3.0°",
+"4.0°"
+],
+"default": "4.0°",
+"rest": "4.0°",
+"start": false
+},
+{
+"key": "mip_bias",
+"classic": "",
+"tab": "Performance",
+"section": "Rendering",
+"label": "Texture sharpness",
+"hint": "Automatic matches the upscaler. Lower numbers are sharper and can flicker.",
+"kind": "choice",
+"values": [
+"off",
+"auto",
+"auto-soft",
+"-3",
+"-2.75",
+"-2.5",
+"-2.25",
+"-2",
+"-1.75",
+"-1.5",
+"-1.25",
+"-1",
+"-0.75",
+"-0.5",
+"-0.25",
+"0.25",
+"0.5",
+"0.75",
+"1"
+],
+"names": [
+"Off",
+"Automatic",
+"Automatic, softer",
+"−3",
+"−2.75",
+"−2.5",
+"−2.25",
+"−2",
+"−1.75",
+"−1.5",
+"−1.25",
+"−1",
+"−0.75",
+"−0.5",
+"−0.25",
+"0.25",
+"0.5",
+"0.75",
+"1"
+],
+"default": "off",
+"rest": "off",
+"start": true
+},
+{
+"key": "scaling_mode",
+"classic": "scaling_mode",
+"tab": "Performance",
+"section": "Rendering",
+"label": "Render scale of the game's own upscaler",
+"hint": "The size the game renders at when Upscaler is Game's own.",
+"kind": "slider",
+"values": [
+"1/2",
+"2/3",
+"3/4",
+"4/5",
+"5/6",
+"7/8",
+"9/10",
+"11/12",
+"14/15",
+"29/30",
+"1/1"
+],
+"names": [
+"1/2",
+"2/3",
+"3/4",
+"4/5",
+"5/6",
+"7/8",
+"9/10",
+"11/12",
+"14/15",
+"29/30",
+"Full"
+],
+"default": "",
+"rest": "2/3",
+"start": true
+},
+{
+"key": "draw_distance",
+"classic": "",
+"tab": "Performance",
+"section": "Rendering",
+"label": "Draw distance",
+"hint": "How far away objects and grass keep their detail. Lower is faster.",
+"kind": "slider",
+"values": [
+"20%",
+"30%",
+"40%",
+"50%",
+"60%",
+"70%",
+"80%",
+"90%",
+"100%",
+"125%",
+"150%"
+],
+"names": [
+"20%",
+"30%",
+"40%",
+"50%",
+"60%",
+"70%",
+"80%",
+"90%",
+"100%",
+"125%",
+"150%"
+],
+"default": "100%",
+"rest": "100%",
+"start": false
+},
+{
+"key": "neural_rendering",
+"classic": "",
+"tab": "Upscaling & Frame Gen",
+"section": "Neural Rendering",
+"label": "Neural Rendering (DLSS 5)",
+"hint": "Needs DLSS or FSR, a card and driver that have it, and NVIDIA's own nvngx_dlssnr.dll in %LOCALAPPDATA%\\VOID\\bin\\dlss.",
+"kind": "switch",
+"values": [
+"off",
+"on"
+],
+"names": [
+"Off",
+"On"
+],
+"default": "off",
+"rest": "off",
+"start": false
+},
+{
+"key": "neural_rendering_scale",
+"classic": "",
+"tab": "Upscaling & Frame Gen",
+"section": "Neural Rendering",
+"label": "Neural Rendering resolution",
+"hint": "Lower is faster and shows less fine detail.",
+"kind": "choice",
+"values": [
+"50%",
+"75%",
+"100%"
+],
+"names": [
+"50%",
+"75%",
+"100%"
+],
+"default": "100%",
+"rest": "100%",
+"start": false
+},
+{
+"key": "graphics_quality_preset",
+"classic": "graphics_quality_preset",
+"tab": "Experimental",
+"section": "General",
+"label": "Graphics quality preset",
+"hint": "The game's preset number. Nothing in the game seems to use it.",
+"kind": "choice",
+"values": [
+"0",
+"1",
+"2",
+"3"
+],
+"names": [
+"0",
+"1",
+"2",
+"3"
+],
+"default": "",
+"rest": "1",
+"start": false
+},
+{
+"key": "desired_fps",
+"classic": "desired_fps",
+"tab": "Experimental",
+"section": "General",
+"label": "Desired frame rate",
+"hint": "A second frame rate value beside the cap. Nothing in the game seems to use it.",
+"kind": "choice",
+"values": [
+"30",
+"40",
+"60"
+],
+"names": [
+"30",
+"40",
+"60"
+],
+"default": "",
+"rest": "40",
+"start": false
+},
+{
+"key": "timecycle_quality",
+"classic": "timecycle_quality",
+"tab": "Experimental",
+"section": "General",
+"label": "Time-of-day quality",
+"hint": "Quality of the time-of-day effects.",
+"kind": "choice",
+"values": [
+"low",
+"medium",
+"high",
+"ultra"
+],
+"names": [
+"Low",
+"Medium",
+"High",
+"Ultra"
+],
+"default": "",
+"rest": "high",
+"start": false
+},
+{
+"key": "damage_models_enabled",
+"classic": "damage_models_enabled",
+"tab": "Experimental",
+"section": "General",
+"label": "Damage models",
+"hint": "Damage models of vehicles and objects.",
+"kind": "choice",
+"values": [
+"off",
+"on"
+],
+"names": [
+"Off",
+"On"
+],
+"default": "",
+"rest": "on",
+"start": false
+},
+{
+"key": "directional_shadow_quality",
+"classic": "directional_shadow_quality",
+"tab": "Experimental",
+"section": "Shadows",
+"label": "Sun shadow quality",
+"hint": "Quality of the sun's shadows.",
+"kind": "choice",
+"values": [
+"low",
+"medium",
+"high",
+"ultra"
+],
+"names": [
+"Low",
+"Medium",
+"High",
+"Ultra"
+],
+"default": "",
+"rest": "high",
+"start": false
+},
+{
+"key": "local_shadow_quality",
+"classic": "local_shadow_quality",
+"tab": "Experimental",
+"section": "Shadows",
+"label": "Local shadow quality",
+"hint": "Quality of the shadows of local lights.",
+"kind": "choice",
+"values": [
+"low",
+"medium",
+"high",
+"ultra"
+],
+"names": [
+"Low",
+"Medium",
+"High",
+"Ultra"
+],
+"default": "",
+"rest": "high",
+"start": false
+},
+{
+"key": "directional_screen_space_shadow_quality",
+"classic": "directional_screen_space_shadow_quality",
+"tab": "Experimental",
+"section": "Shadows",
+"label": "Sun screen-space shadows",
+"hint": "Quality of the sun's screen-space shadows.",
+"kind": "choice",
+"values": [
+"0",
+"1",
+"2",
+"3"
+],
+"names": [
+"0",
+"1",
+"2",
+"3"
+],
+"default": "",
+"rest": "1",
+"start": false
+},
+{
+"key": "shadow_soft_shadows",
+"classic": "shadow_soft_shadows",
+"tab": "Experimental",
+"section": "Shadows",
+"label": "Soft shadows",
+"hint": "Quality of soft shadows.",
+"kind": "choice",
+"values": [
+"low",
+"medium",
+"high",
+"ultra"
+],
+"names": [
+"Low",
+"Medium",
+"High",
+"Ultra"
+],
+"default": "",
+"rest": "high",
+"start": false
+},
+{
+"key": "shadow_long_shadows",
+"classic": "shadow_long_shadows",
+"tab": "Experimental",
+"section": "Shadows",
+"label": "Long shadows",
+"hint": "Turns long shadows on or off.",
+"kind": "choice",
+"values": [
+"off",
+"on"
+],
+"names": [
+"Off",
+"On"
+],
+"default": "",
+"rest": "on",
+"start": false
+},
+{
+"key": "shadow_grass_shadows",
+"classic": "shadow_grass_shadows",
+"tab": "Experimental",
+"section": "Shadows",
+"label": "Grass shadows",
+"hint": "Quality of grass shadows.",
+"kind": "choice",
+"values": [
+"low",
+"medium",
+"high",
+"ultra"
+],
+"names": [
+"Low",
+"Medium",
+"High",
+"Ultra"
+],
+"default": "",
+"rest": "high",
+"start": false
+},
+{
+"key": "shadow_particle_shadows",
+"classic": "shadow_particle_shadows",
+"tab": "Experimental",
+"section": "Shadows",
+"label": "Particle shadows",
+"hint": "Shadows of particles.",
+"kind": "choice",
+"values": [
+"off",
+"on"
+],
+"names": [
+"Off",
+"On"
+],
+"default": "",
+"rest": "on",
+"start": false
+},
+{
+"key": "shadow_alpha_shadow_quality",
+"classic": "shadow_alpha_shadow_quality",
+"tab": "Experimental",
+"section": "Shadows",
+"label": "See-through shadow quality",
+"hint": "Quality of shadows of see-through surfaces.",
+"kind": "choice",
+"values": [
+"low",
+"medium",
+"high",
+"ultra"
+],
+"names": [
+"Low",
+"Medium",
+"High",
+"Ultra"
+],
+"default": "",
+"rest": "high",
+"start": false
+},
+{
+"key": "shadow_alpha_tinted_shadows",
+"classic": "shadow_alpha_tinted_shadows",
+"tab": "Experimental",
+"section": "Shadows",
+"label": "Tinted see-through shadows",
+"hint": "Tinted shadows of see-through surfaces.",
+"kind": "choice",
+"values": [
+"off",
+"on"
+],
+"names": [
+"Off",
+"On"
+],
+"default": "",
+"rest": "on",
+"start": false
+},
+{
+"key": "world_height_shadow_quality",
+"classic": "world_height_shadow_quality",
+"tab": "Experimental",
+"section": "Shadows",
+"label": "Height-map shadow quality",
+"hint": "Quality of the world height-map shadows.",
+"kind": "choice",
+"values": [
+"0",
+"1",
+"2",
+"3"
+],
+"names": [
+"0",
+"1",
+"2",
+"3"
+],
+"default": "",
+"rest": "1",
+"start": false
+},
+{
+"key": "global_illumination_quality",
+"classic": "global_illumination_quality",
+"tab": "Experimental",
+"section": "Lighting and reflections",
+"label": "Global illumination quality",
+"hint": "Quality of the global illumination.",
+"kind": "choice",
+"values": [
+"low",
+"medium",
+"high",
+"ultra"
+],
+"names": [
+"Low",
+"Medium",
+"High",
+"Ultra"
+],
+"default": "",
+"rest": "high",
+"start": false
+},
+{
+"key": "lighting_quality",
+"classic": "lighting_quality",
+"tab": "Experimental",
+"section": "Lighting and reflections",
+"label": "Lighting quality",
+"hint": "Quality of the lighting.",
+"kind": "choice",
+"values": [
+"low",
+"medium",
+"high",
+"ultra"
+],
+"names": [
+"Low",
+"Medium",
+"High",
+"Ultra"
+],
+"default": "",
+"rest": "high",
+"start": false
+},
+{
+"key": "reflection_quality",
+"classic": "reflection_quality",
+"tab": "Experimental",
+"section": "Lighting and reflections",
+"label": "Reflection quality",
+"hint": "Quality of reflections.",
+"kind": "choice",
+"values": [
+"low",
+"medium",
+"high",
+"ultra"
+],
+"names": [
+"Low",
+"Medium",
+"High",
+"Ultra"
+],
+"default": "",
+"rest": "high",
+"start": true
+},
+{
+"key": "mirror_quality",
+"classic": "mirror_quality",
+"tab": "Experimental",
+"section": "Lighting and reflections",
+"label": "Mirror quality",
+"hint": "Quality of mirror reflections.",
+"kind": "choice",
+"values": [
+"low",
+"medium",
+"high",
+"ultra"
+],
+"names": [
+"Low",
+"Medium",
+"High",
+"Ultra"
+],
+"default": "",
+"rest": "high",
+"start": false
+},
+{
+"key": "ssro_sample_count",
+"classic": "ssro_sample_count",
+"tab": "Experimental",
+"section": "Lighting and reflections",
+"label": "Screen-space samples",
+"hint": "Samples of the screen-space reflection and occlusion.",
+"kind": "choice",
+"values": [
+"1",
+"2",
+"4",
+"8"
+],
+"names": [
+"1",
+"2",
+"4",
+"8"
+],
+"default": "",
+"rest": "1",
+"start": false
+},
+{
+"key": "subsurface_scatter_quality",
+"classic": "subsurface_scatter_quality",
+"tab": "Experimental",
+"section": "Lighting and reflections",
+"label": "Subsurface scattering",
+"hint": "Quality of subsurface scattering (skin and the like).",
+"kind": "choice",
+"values": [
+"low",
+"medium",
+"high",
+"ultra"
+],
+"names": [
+"Low",
+"Medium",
+"High",
+"Ultra"
+],
+"default": "",
+"rest": "high",
+"start": false
+},
+{
+"key": "alpha_transmission",
+"classic": "alpha_transmission",
+"tab": "Experimental",
+"section": "Lighting and reflections",
+"label": "Light through thin surfaces",
+"hint": "Quality of light through thin surfaces (leaves, cloth).",
+"kind": "choice",
+"values": [
+"low",
+"medium",
+"high",
+"ultra"
+],
+"names": [
+"Low",
+"Medium",
+"High",
+"Ultra"
+],
+"default": "",
+"rest": "high",
+"start": false
+},
+{
+"key": "volumetrics_quality",
+"classic": "volumetrics_quality",
+"tab": "Experimental",
+"section": "Lighting and reflections",
+"label": "Volumetrics quality",
+"hint": "Quality of volumetric effects (fog, light shafts).",
+"kind": "choice",
+"values": [
+"low",
+"medium",
+"high",
+"ultra"
+],
+"names": [
+"Low",
+"Medium",
+"High",
+"Ultra"
+],
+"default": "",
+"rest": "high",
+"start": false
+},
+{
+"key": "volumetrics_lighting_quality",
+"classic": "volumetrics_lighting_quality",
+"tab": "Experimental",
+"section": "Lighting and reflections",
+"label": "Volumetric lighting quality",
+"hint": "Quality of the lighting of volumetric effects.",
+"kind": "choice",
+"values": [
+"low",
+"medium",
+"high",
+"ultra"
+],
+"names": [
+"Low",
+"Medium",
+"High",
+"Ultra"
+],
+"default": "",
+"rest": "high",
+"start": false
+},
+{
+"key": "volumetrics_raymarch_resolution_unclamped",
+"classic": "volumetrics_raymarch_resolution_unclamped",
+"tab": "Experimental",
+"section": "Lighting and reflections",
+"label": "Volumetric full resolution",
+"hint": "Ray marching of volumetric effects at an unclamped resolution.",
+"kind": "choice",
+"values": [
+"off",
+"on"
+],
+"names": [
+"Off",
+"On"
+],
+"default": "",
+"rest": "on",
+"start": false
+},
+{
+"key": "lens_flares_screen_res_div_exponent",
+"classic": "lens_flares_screen_res_div_exponent",
+"tab": "Experimental",
+"section": "Lighting and reflections",
+"label": "Lens flare resolution shift",
+"hint": "Resolution of lens flares, as a power-of-two division of the screen.",
+"kind": "slider",
+"values": [
+"0",
+"1",
+"2",
+"3",
+"4"
+],
+"names": [
+"0",
+"1",
+"2",
+"3",
+"4"
+],
+"default": "",
+"rest": "1",
+"start": false
+},
+{
+"key": "sharpen_intensity",
+"classic": "sharpen_intensity",
+"tab": "Experimental",
+"section": "Lighting and reflections",
+"label": "Second sharpening strength",
+"hint": "Nothing in the game seems to use it.",
+"kind": "slider",
+"values": [
+"0",
+"0.25",
+"0.5",
+"0.75",
+"1",
+"1.25",
+"1.5",
+"2"
+],
+"names": [
+"0",
+"0.25",
+"0.5",
+"0.75",
+"1",
+"1.25",
+"1.5",
+"2"
+],
+"default": "",
+"rest": "1",
+"start": false
+},
+{
+"key": "bvh_quality",
+"classic": "bvh_quality",
+"tab": "Experimental",
+"section": "Ray tracing",
+"label": "Ray-tracing structure quality",
+"hint": "Quality of the ray-tracing structures.",
+"kind": "choice",
+"values": [
+"low",
+"medium",
+"high",
+"ultra"
+],
+"names": [
+"Low",
+"Medium",
+"High",
+"Ultra"
+],
+"default": "",
+"rest": "high",
+"start": false
+},
+{
+"key": "rt_directional_shadows",
+"classic": "rt_directional_shadows",
+"tab": "Experimental",
+"section": "Ray tracing",
+"label": "Ray-traced sun shadows",
+"hint": "Ray-traced shadows of the sun.",
+"kind": "choice",
+"values": [
+"low",
+"medium",
+"high",
+"ultra"
+],
+"names": [
+"Low",
+"Medium",
+"High",
+"Ultra"
+],
+"default": "",
+"rest": "high",
+"start": false
+},
+{
+"key": "rt_local_shadows",
+"classic": "rt_local_shadows",
+"tab": "Experimental",
+"section": "Ray tracing",
+"label": "Ray-traced local shadows",
+"hint": "Ray-traced shadows of local lights.",
+"kind": "choice",
+"values": [
+"low",
+"medium",
+"high",
+"ultra"
+],
+"names": [
+"Low",
+"Medium",
+"High",
+"Ultra"
+],
+"default": "",
+"rest": "high",
+"start": false
+},
+{
+"key": "rt_lod_light_shadows",
+"classic": "rt_lod_light_shadows",
+"tab": "Experimental",
+"section": "Ray tracing",
+"label": "Ray-traced distant lights",
+"hint": "Ray-traced shadows of distant lights.",
+"kind": "choice",
+"values": [
+"off",
+"on"
+],
+"names": [
+"Off",
+"On"
+],
+"default": "",
+"rest": "on",
+"start": false
+},
+{
+"key": "rt_dynamic_shadows",
+"classic": "rt_dynamic_shadows",
+"tab": "Experimental",
+"section": "Ray tracing",
+"label": "Ray-traced moving shadows",
+"hint": "Ray-traced shadows of moving objects.",
+"kind": "choice",
+"values": [
+"off",
+"on"
+],
+"names": [
+"Off",
+"On"
+],
+"default": "",
+"rest": "on",
+"start": false
+},
+{
+"key": "water_quality",
+"classic": "water_quality",
+"tab": "Experimental",
+"section": "Water",
+"label": "Water quality",
+"hint": "Quality of water.",
+"kind": "choice",
+"values": [
+"low",
+"medium",
+"high",
+"ultra"
+],
+"names": [
+"Low",
+"Medium",
+"High",
+"Ultra"
+],
+"default": "",
+"rest": "high",
+"start": false
+},
+{
+"key": "water_lighting_quality",
+"classic": "water_lighting_quality",
+"tab": "Experimental",
+"section": "Water",
+"label": "Water lighting quality",
+"hint": "Quality of the lighting of water.",
+"kind": "choice",
+"values": [
+"low",
+"medium",
+"high",
+"ultra"
+],
+"names": [
+"Low",
+"Medium",
+"High",
+"Ultra"
+],
+"default": "",
+"rest": "high",
+"start": false
+},
+{
+"key": "water_reflection_res_x",
+"classic": "water_reflection_res_x",
+"tab": "Experimental",
+"section": "Water",
+"label": "Water reflection width",
+"hint": "Width of the water reflection.",
+"kind": "choice",
+"values": [
+"256",
+"512",
+"1024",
+"2048"
+],
+"names": [
+"256",
+"512",
+"1024",
+"2048"
+],
+"default": "",
+"rest": "1024",
+"start": false
+},
+{
+"key": "water_reflection_res_y",
+"classic": "water_reflection_res_y",
+"tab": "Experimental",
+"section": "Water",
+"label": "Water reflection height",
+"hint": "Height of the water reflection.",
+"kind": "choice",
+"values": [
+"128",
+"256",
+"512",
+"1024"
+],
+"names": [
+"128",
+"256",
+"512",
+"1024"
+],
+"default": "",
+"rest": "512",
+"start": false
+},
+{
+"key": "water_reflection_ssr",
+"classic": "water_reflection_ssr",
+"tab": "Experimental",
+"section": "Water",
+"label": "Water screen-space reflection",
+"hint": "Screen-space reflections on water.",
+"kind": "choice",
+"values": [
+"off",
+"on"
+],
+"names": [
+"Off",
+"On"
+],
+"default": "",
+"rest": "on",
+"start": false
+},
+{
+"key": "water_simulation_quality",
+"classic": "water_simulation_quality",
+"tab": "Experimental",
+"section": "Water",
+"label": "Water simulation quality",
+"hint": "Quality of the water simulation.",
+"kind": "choice",
+"values": [
+"low",
+"medium",
+"high",
+"ultra"
+],
+"names": [
+"Low",
+"Medium",
+"High",
+"Ultra"
+],
+"default": "",
+"rest": "high",
+"start": false
+},
+{
+"key": "water_surface_wave_sim_quality",
+"classic": "water_surface_wave_sim_quality",
+"tab": "Experimental",
+"section": "Water",
+"label": "Water wave simulation",
+"hint": "Quality of the water surface wave simulation.",
+"kind": "choice",
+"values": [
+"low",
+"medium",
+"high",
+"ultra"
+],
+"names": [
+"Low",
+"Medium",
+"High",
+"Ultra"
+],
+"default": "",
+"rest": "high",
+"start": false
+},
+{
+"key": "water_tessellation_quality",
+"classic": "water_tessellation_quality",
+"tab": "Experimental",
+"section": "Water",
+"label": "Water tessellation",
+"hint": "Tessellation of water.",
+"kind": "choice",
+"values": [
+"low",
+"medium",
+"high",
+"ultra"
+],
+"names": [
+"Low",
+"Medium",
+"High",
+"Ultra"
+],
+"default": "",
+"rest": "high",
+"start": false
+},
+{
+"key": "object_detail_distance",
+"classic": "lod_scale",
+"tab": "Experimental",
+"section": "Objects and world",
+"label": "Object detail distance",
+"hint": "Distance scale of object detail.",
+"kind": "slider",
+"values": [
+"0.25",
+"0.5",
+"0.75",
+"1",
+"1.5",
+"2",
+"4"
+],
+"names": [
+"0.25",
+"0.5",
+"0.75",
+"1",
+"1.5",
+"2",
+"4"
+],
+"default": "",
+"rest": "1",
+"start": false
+},
+{
+"key": "grass_lod",
+"classic": "grass_lod",
+"tab": "Experimental",
+"section": "Objects and world",
+"label": "Grass detail distance",
+"hint": "Distance scale of grass detail.",
+"kind": "slider",
+"values": [
+"0.25",
+"0.5",
+"0.75",
+"1",
+"1.5",
+"2",
+"4"
+],
+"names": [
+"0.25",
+"0.5",
+"0.75",
+"1",
+"1.5",
+"2",
+"4"
+],
+"default": "",
+"rest": "1",
+"start": false
+},
+{
+"key": "small_cull_threshold",
+"classic": "small_cull_threshold",
+"tab": "Experimental",
+"section": "Objects and world",
+"label": "Small object cull size",
+"hint": "Size under which small objects are not drawn.",
+"kind": "slider",
+"values": [
+"0",
+"0.5",
+"1",
+"2",
+"4"
+],
+"names": [
+"0",
+"0.5",
+"1",
+"2",
+"4"
+],
+"default": "",
+"rest": "1",
+"start": false
+},
+{
+"key": "imposter_quality",
+"classic": "imposter_quality",
+"tab": "Experimental",
+"section": "Objects and world",
+"label": "Imposter quality",
+"hint": "Quality of imposters (flat stand-ins for distant objects).",
+"kind": "choice",
+"values": [
+"low",
+"medium",
+"high",
+"ultra"
+],
+"names": [
+"Low",
+"Medium",
+"High",
+"Ultra"
+],
+"default": "",
+"rest": "high",
+"start": false
+},
+{
+"key": "vehicle_lod_bias",
+"classic": "vehicle_lod_bias",
+"tab": "Experimental",
+"section": "Objects and world",
+"label": "Vehicle detail bias",
+"hint": "Detail bias of vehicles.",
+"kind": "slider",
+"values": [
+"-1",
+"-0.5",
+"0",
+"0.5",
+"1"
+],
+"names": [
+"−1",
+"−0.5",
+"0",
+"0.5",
+"1"
+],
+"default": "",
+"rest": "1",
+"start": false
+},
+{
+"key": "vehicle_hd_count",
+"classic": "vehicle_hd_count",
+"tab": "Experimental",
+"section": "Objects and world",
+"label": "High-detail vehicles",
+"hint": "Vehicles in high detail at once.",
+"kind": "slider",
+"values": [
+"0",
+"1",
+"2",
+"3",
+"4",
+"6",
+"8"
+],
+"names": [
+"0",
+"1",
+"2",
+"3",
+"4",
+"6",
+"8"
+],
+"default": "",
+"rest": "1",
+"start": false
+},
+{
+"key": "tree_quality",
+"classic": "tree_quality",
+"tab": "Experimental",
+"section": "Objects and world",
+"label": "Tree quality",
+"hint": "Quality of trees.",
+"kind": "choice",
+"values": [
+"low",
+"medium",
+"high",
+"ultra"
+],
+"names": [
+"Low",
+"Medium",
+"High",
+"Ultra"
+],
+"default": "",
+"rest": "high",
+"start": false
+},
+{
+"key": "tree_tessellation_enabled",
+"classic": "tree_tessellation_enabled",
+"tab": "Experimental",
+"section": "Objects and world",
+"label": "Tree tessellation",
+"hint": "Tessellation of trees.",
+"kind": "choice",
+"values": [
+"off",
+"on"
+],
+"names": [
+"Off",
+"On"
+],
+"default": "",
+"rest": "on",
+"start": false
+},
+{
+"key": "tessellation",
+"classic": "tessellation",
+"tab": "Experimental",
+"section": "Objects and world",
+"label": "Tessellation",
+"hint": "Tessellation level.",
+"kind": "choice",
+"values": [
+"low",
+"medium",
+"high",
+"ultra"
+],
+"names": [
+"Low",
+"Medium",
+"High",
+"Ultra"
+],
+"default": "",
+"rest": "high",
+"start": false
+},
+{
+"key": "pom_quality",
+"classic": "pom_quality",
+"tab": "Experimental",
+"section": "Objects and world",
+"label": "Parallax occlusion quality",
+"hint": "Quality of parallax occlusion mapping.",
+"kind": "choice",
+"values": [
+"low",
+"medium",
+"high",
+"ultra"
+],
+"names": [
+"Low",
+"Medium",
+"High",
+"Ultra"
+],
+"default": "",
+"rest": "high",
+"start": false
+},
+{
+"key": "decal_quality",
+"classic": "decal_quality",
+"tab": "Experimental",
+"section": "Objects and world",
+"label": "Decal quality",
+"hint": "Quality of decals.",
+"kind": "choice",
+"values": [
+"low",
+"medium",
+"high",
+"ultra"
+],
+"names": [
+"Low",
+"Medium",
+"High",
+"Ultra"
+],
+"default": "",
+"rest": "high",
+"start": false
+},
+{
+"key": "deepsurface_quality",
+"classic": "deepsurface_quality",
+"tab": "Experimental",
+"section": "Objects and world",
+"label": "Deep surface quality",
+"hint": "Quality of deep surfaces (snow, mud, sand that deforms).",
+"kind": "choice",
+"values": [
+"low",
+"medium",
+"high",
+"ultra"
+],
+"names": [
+"Low",
+"Medium",
+"High",
+"Ultra"
+],
+"default": "",
+"rest": "high",
+"start": false
+},
+{
+"key": "particle_quality",
+"classic": "particle_quality",
+"tab": "Experimental",
+"section": "Objects and world",
+"label": "Particle quality",
+"hint": "Quality of particles.",
+"kind": "choice",
+"values": [
+"low",
+"medium",
+"high",
+"ultra"
+],
+"names": [
+"Low",
+"Medium",
+"High",
+"Ultra"
+],
+"default": "",
+"rest": "high",
+"start": false
+},
+{
+"key": "fur_display_quality",
+"classic": "fur_display_quality",
+"tab": "Experimental",
+"section": "Objects and world",
+"label": "Fur display quality",
+"hint": "Quality of fur.",
+"kind": "choice",
+"values": [
+"low",
+"medium",
+"high",
+"ultra"
+],
+"names": [
+"Low",
+"Medium",
+"High",
+"Ultra"
+],
+"default": "",
+"rest": "high",
+"start": false
+},
+{
+"key": "hair_simulation_quality",
+"classic": "hair_simulation_quality",
+"tab": "Experimental",
+"section": "Objects and world",
+"label": "Hair simulation quality",
+"hint": "Quality of the hair simulation.",
+"kind": "choice",
+"values": [
+"low",
+"medium",
+"high",
+"ultra"
+],
+"names": [
+"Low",
+"Medium",
+"High",
+"Ultra"
+],
+"default": "",
+"rest": "high",
+"start": false
+},
+{
+"key": "hair_gpu_memory_budget",
+"classic": "hair_gpu_memory_budget",
+"tab": "Experimental",
+"section": "Objects and world",
+"label": "Hair memory budget",
+"hint": "Memory budget of hair on the card.",
+"kind": "choice",
+"values": [
+"low",
+"medium",
+"high",
+"ultra"
+],
+"names": [
+"Low",
+"Medium",
+"High",
+"Ultra"
+],
+"default": "",
+"rest": "high",
+"start": false
+},
+{
+"key": "map_msaa",
+"classic": "map_msaa",
+"tab": "Experimental",
+"section": "Objects and world",
+"label": "Map multisampling",
+"hint": "Multisampling of the map.",
+"kind": "choice",
+"values": [
+"off",
+"on"
+],
+"names": [
+"Off",
+"On"
+],
+"default": "",
+"rest": "on",
+"start": false
+},
+{
+"key": "texture_quality",
+"classic": "texture_quality",
+"tab": "Experimental",
+"section": "Textures",
+"label": "Texture quality",
+"hint": "Nothing in the game seems to use it.",
+"kind": "choice",
+"values": [
+"low",
+"medium",
+"high",
+"ultra"
+],
+"names": [
+"Low",
+"Medium",
+"High",
+"Ultra"
+],
+"default": "",
+"rest": "high",
+"start": false
+},
+{
+"key": "texture_streaming_quality",
+"classic": "texture_streaming_quality",
+"tab": "Experimental",
+"section": "Textures",
+"label": "Texture streaming quality",
+"hint": "Quality of texture streaming.",
+"kind": "choice",
+"values": [
+"low",
+"medium",
+"high",
+"ultra"
+],
+"names": [
+"Low",
+"Medium",
+"High",
+"Ultra"
+],
+"default": "",
+"rest": "high",
+"start": false
+},
+{
+"key": "texture_upgrades_a_frame",
+"classic": "max_tex_upgrades_per_frame",
+"tab": "Experimental",
+"section": "Textures",
+"label": "Texture upgrades a frame",
+"hint": "Texture detail upgrades the streamer makes a frame at most.",
+"kind": "slider",
+"values": [
+"1",
+"2",
+"5",
+"10",
+"20",
+"40"
+],
+"names": [
+"1",
+"2",
+"5",
+"10",
+"20",
+"40"
+],
+"default": "",
+"rest": "1",
+"start": false
+},
+{
+"key": "texture_level_bias",
+"classic": "manual_mip_bias",
+"tab": "Experimental",
+"section": "Textures",
+"label": "Texture level bias",
+"hint": "Texture level bias added by hand (below 0 sharper, above 0 blurrier).",
+"kind": "slider",
+"values": [
+"-2",
+"-1",
+"-0.5",
+"0",
+"0.5",
+"1"
+],
+"names": [
+"−2",
+"−1",
+"−0.5",
+"0",
+"0.5",
+"1"
+],
+"default": "",
+"rest": "1",
+"start": false
+},
+{
+"key": "decoration_texture_shift",
+"classic": "decoration_resolution_shift",
+"tab": "Experimental",
+"section": "Textures",
+"label": "Decoration texture shift",
+"hint": "Resolution of decoration textures, as a power-of-two shift down.",
+"kind": "choice",
+"values": [
+"0",
+"1",
+"2",
+"3"
+],
+"names": [
+"0",
+"1",
+"2",
+"3"
+],
+"default": "",
+"rest": "1",
+"start": false
+},
+{
+"key": "people_texture_limit",
+"classic": "ped_max_texture_quality",
+"tab": "Experimental",
+"section": "Textures",
+"label": "People texture limit",
+"hint": "Highest texture quality of people.",
+"kind": "choice",
+"values": [
+"low",
+"medium",
+"high",
+"ultra"
+],
+"names": [
+"Low",
+"Medium",
+"High",
+"Ultra"
+],
+"default": "",
+"rest": "high",
+"start": false
+},
+{
+"key": "people_props_texture_limit",
+"classic": "ped_prop_max_texture_quality",
+"tab": "Experimental",
+"section": "Textures",
+"label": "People props texture limit",
+"hint": "Highest texture quality of people's props.",
+"kind": "choice",
+"values": [
+"low",
+"medium",
+"high",
+"ultra"
+],
+"names": [
+"Low",
+"Medium",
+"High",
+"Ultra"
+],
+"default": "",
+"rest": "high",
+"start": false
+},
+{
+"key": "vehicle_texture_limit",
+"classic": "vehicle_max_texture_quality",
+"tab": "Experimental",
+"section": "Textures",
+"label": "Vehicle texture limit",
+"hint": "Highest texture quality of vehicles.",
+"kind": "choice",
+"values": [
+"low",
+"medium",
+"high",
+"ultra"
+],
+"names": [
+"Low",
+"Medium",
+"High",
+"Ultra"
+],
+"default": "",
+"rest": "high",
+"start": false
+},
+{
+"key": "weapon_texture_limit",
+"classic": "weapon_max_texture_quality",
+"tab": "Experimental",
+"section": "Textures",
+"label": "Weapon texture limit",
+"hint": "Highest texture quality of weapons.",
+"kind": "choice",
+"values": [
+"low",
+"medium",
+"high",
+"ultra"
+],
+"names": [
+"Low",
+"Medium",
+"High",
+"Ultra"
+],
+"default": "",
+"rest": "high",
+"start": false
+},
+{
+"key": "texture_distance_all",
+"classic": "tex_lod_scale_global",
+"tab": "Experimental",
+"section": "Texture distance",
+"label": "Texture distance, all",
+"hint": "Texture detail distance scale, all textures.",
+"kind": "slider",
+"values": [
+"0.25",
+"0.5",
+"0.75",
+"1",
+"1.5",
+"2",
+"4"
+],
+"names": [
+"0.25",
+"0.5",
+"0.75",
+"1",
+"1.5",
+"2",
+"4"
+],
+"default": "",
+"rest": "1",
+"start": false
+},
+{
+"key": "texture_distance_high_mat",
+"classic": "tex_lod_scale_mat_high",
+"tab": "Experimental",
+"section": "Texture distance",
+"label": "Texture distance, high materials",
+"hint": "Texture detail distance scale, high-detail materials.",
+"kind": "slider",
+"values": [
+"0.0625",
+"0.125",
+"0.1875",
+"0.25",
+"0.375",
+"0.5",
+"1"
+],
+"names": [
+"0.0625",
+"0.125",
+"0.1875",
+"0.25",
+"0.375",
+"0.5",
+"1"
+],
+"default": "",
+"rest": "1",
+"start": false
+},
+{
+"key": "texture_distance_medium_mat",
+"classic": "tex_lod_scale_mat_med",
+"tab": "Experimental",
+"section": "Texture distance",
+"label": "Texture distance, medium materials",
+"hint": "Texture detail distance scale, medium-detail materials.",
+"kind": "slider",
+"values": [
+"0.125",
+"0.25",
+"0.375",
+"0.5",
+"0.75",
+"1",
+"2"
+],
+"names": [
+"0.125",
+"0.25",
+"0.375",
+"0.5",
+"0.75",
+"1",
+"2"
+],
+"default": "",
+"rest": "1",
+"start": false
+},
+{
+"key": "texture_distance_low_mat",
+"classic": "tex_lod_scale_mat_low",
+"tab": "Experimental",
+"section": "Texture distance",
+"label": "Texture distance, low materials",
+"hint": "Texture detail distance scale, low-detail materials.",
+"kind": "slider",
+"values": [
+"0.25",
+"0.5",
+"0.75",
+"1",
+"1.5",
+"2",
+"4"
+],
+"names": [
+"0.25",
+"0.5",
+"0.75",
+"1",
+"1.5",
+"2",
+"4"
+],
+"default": "",
+"rest": "1",
+"start": false
+},
+{
+"key": "texture_distance_buildings",
+"classic": "tex_lod_scale_buildings",
+"tab": "Experimental",
+"section": "Texture distance",
+"label": "Texture distance, buildings",
+"hint": "Texture detail distance scale, buildings.",
+"kind": "slider",
+"values": [
+"0.25",
+"0.5",
+"0.75",
+"1",
+"1.5",
+"2",
+"4"
+],
+"names": [
+"0.25",
+"0.5",
+"0.75",
+"1",
+"1.5",
+"2",
+"4"
+],
+"default": "",
+"rest": "1",
+"start": false
+},
+{
+"key": "texture_distance_objects",
+"classic": "tex_lod_scale_objects",
+"tab": "Experimental",
+"section": "Texture distance",
+"label": "Texture distance, objects",
+"hint": "Texture detail distance scale, objects.",
+"kind": "slider",
+"values": [
+"0.25",
+"0.5",
+"0.75",
+"1",
+"1.5",
+"2",
+"4"
+],
+"names": [
+"0.25",
+"0.5",
+"0.75",
+"1",
+"1.5",
+"2",
+"4"
+],
+"default": "",
+"rest": "1",
+"start": false
+},
+{
+"key": "texture_distance_hd_models",
+"classic": "tex_lod_scale_hd",
+"tab": "Experimental",
+"section": "Texture distance",
+"label": "Texture distance, HD models",
+"hint": "Texture detail distance scale, high-detail models.",
+"kind": "slider",
+"values": [
+"0.25",
+"0.5",
+"0.75",
+"1",
+"1.5",
+"2",
+"4"
+],
+"names": [
+"0.25",
+"0.5",
+"0.75",
+"1",
+"1.5",
+"2",
+"4"
+],
+"default": "",
+"rest": "1",
+"start": false
+},
+{
+"key": "texture_distance_lone_hd",
+"classic": "tex_lod_scale_orphan_hd",
+"tab": "Experimental",
+"section": "Texture distance",
+"label": "Texture distance, lone HD",
+"hint": "Texture detail distance scale, high-detail models without a parent.",
+"kind": "slider",
+"values": [
+"0.25",
+"0.5",
+"0.75",
+"1",
+"1.5",
+"2",
+"4"
+],
+"names": [
+"0.25",
+"0.5",
+"0.75",
+"1",
+"1.5",
+"2",
+"4"
+],
+"default": "",
+"rest": "1",
+"start": false
+},
+{
+"key": "texture_distance_distant",
+"classic": "tex_lod_scale_lod",
+"tab": "Experimental",
+"section": "Texture distance",
+"label": "Texture distance, distant",
+"hint": "Texture detail distance scale, distant models.",
+"kind": "slider",
+"values": [
+"0.5",
+"1",
+"1.5",
+"2",
+"3",
+"4",
+"8"
+],
+"names": [
+"0.5",
+"1",
+"1.5",
+"2",
+"3",
+"4",
+"8"
+],
+"default": "",
+"rest": "1",
+"start": false
+},
+{
+"key": "texture_distance_far_1",
+"classic": "tex_lod_scale_slod1",
+"tab": "Experimental",
+"section": "Texture distance",
+"label": "Texture distance, far 1",
+"hint": "Texture detail distance scale, far models, level 1.",
+"kind": "slider",
+"values": [
+"1",
+"2",
+"3",
+"4",
+"6",
+"8",
+"16"
+],
+"names": [
+"1",
+"2",
+"3",
+"4",
+"6",
+"8",
+"16"
+],
+"default": "",
+"rest": "1",
+"start": false
+},
+{
+"key": "texture_distance_far_2",
+"classic": "tex_lod_scale_slod2",
+"tab": "Experimental",
+"section": "Texture distance",
+"label": "Texture distance, far 2",
+"hint": "Texture detail distance scale, far models, level 2.",
+"kind": "slider",
+"values": [
+"2",
+"4",
+"6",
+"8",
+"12",
+"16",
+"32"
+],
+"names": [
+"2",
+"4",
+"6",
+"8",
+"12",
+"16",
+"32"
+],
+"default": "",
+"rest": "8",
+"start": false
+},
+{
+"key": "texture_distance_far_3",
+"classic": "tex_lod_scale_slod3",
+"tab": "Experimental",
+"section": "Texture distance",
+"label": "Texture distance, far 3",
+"hint": "Texture detail distance scale, far models, level 3.",
+"kind": "slider",
+"values": [
+"4",
+"8",
+"12",
+"16",
+"24",
+"32",
+"64"
+],
+"names": [
+"4",
+"8",
+"12",
+"16",
+"24",
+"32",
+"64"
+],
+"default": "",
+"rest": "16",
+"start": false
+},
+{
+"key": "texture_distance_far_4",
+"classic": "tex_lod_scale_slod4",
+"tab": "Experimental",
+"section": "Texture distance",
+"label": "Texture distance, far 4",
+"hint": "Texture detail distance scale, far models, level 4.",
+"kind": "slider",
+"values": [
+"8",
+"16",
+"24",
+"32",
+"48",
+"64",
+"128"
+],
+"names": [
+"8",
+"16",
+"24",
+"32",
+"48",
+"64",
+"128"
+],
+"default": "",
+"rest": "32",
+"start": false
+},
+{
+"key": "async_compute_enabled",
+"classic": "async_compute_enabled",
+"tab": "Experimental",
+"section": "Graphics card queues",
+"label": "Asynchronous compute",
+"hint": "Lets the title run work on its asynchronous compute queue.",
+"kind": "choice",
+"values": [
+"off",
+"on"
+],
+"names": [
+"Off",
+"On"
+],
+"default": "",
+"rest": "on",
+"start": false
+},
+{
+"key": "transfer_queues_enabled",
+"classic": "transfer_queues_enabled",
+"tab": "Experimental",
+"section": "Graphics card queues",
+"label": "Transfer queues",
+"hint": "Lets the title use its transfer queues.",
+"kind": "choice",
+"values": [
+"off",
+"on"
+],
+"names": [
+"Off",
+"On"
+],
+"default": "",
+"rest": "on",
+"start": false
+},
+{
+"key": "vrs_enabled",
+"classic": "vrs_enabled",
+"tab": "Experimental",
+"section": "Graphics card queues",
+"label": "Variable-rate shading",
+"hint": "Variable-rate shading.",
+"kind": "choice",
+"values": [
+"off",
+"on"
+],
+"names": [
+"Off",
+"On"
+],
+"default": "",
+"rest": "on",
+"start": false
+}
+]

@@ -7,19 +7,7 @@ ROOT=Path(__file__).resolve().parents[1]
 RS=ROOT/'launcher/src-tauri/src'
 GPU=ROOT/'engine/crates/larp-gpu/src'
 class Integrated69(unittest.TestCase):
-    def test_route(self):
-        profiles=json.loads((RS/'autobench_profiles.json').read_text())
-        main=(RS/'main.rs').read_text()
-        routes=(RS/'graph_checks.rs').read_text()
-        for key,timing in [('V69','false'),('V69P','true')]:
-            value=profiles[key]
-            self.assertEqual(list(profiles.values()).count(value),1)
-            self.assertIn(value,main)
-            self.assertIn(f'"{value}" => ("{profiles["V6"]}", "adaptive63", {timing})',routes)
-            self.assertIn('"'+key+'"',(RS/'autobench.rs').read_text())
-        self.assertIn('if play69',main)
-        self.assertIn('env("VOID_ASYNC_LAB","5-on")',main)
-        self.assertIn('env("LARP_ONE_QUEUE","0")',main)
+    def test_shader_switch(self):
         self.assertIn('LARP_VOID69',(ROOT/'engine/crates/larp-shader/src/lib.rs').read_text())
     def test_integer_model(self):
         rand=random.Random(69)
@@ -60,4 +48,4 @@ class Integrated69(unittest.TestCase):
         self.assertIn("'void69_backend':1",(ROOT/'setup/void_engine.py').read_text())
         self.assertIn('integrated69={} exact_folds69={}',(GPU/'frame63.rs').read_text())
         for f in [ROOT/'launcher/package.json',RS.parent/'tauri.conf.json']:
-            self.assertEqual(json.loads(f.read_text())['version'],'2.0.0')
+            self.assertEqual(json.loads(f.read_text())['version'],'2.0.1')

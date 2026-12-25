@@ -261,7 +261,7 @@ fn checkout_files(root:&Path,dir:&str,out:&mut Vec<String>)->Reply<()>{
 fn old_test(folder:&str)->bool{folder.strip_prefix("void").is_some_and(|n|n.len()==2&&n.bytes().all(|c|c.is_ascii_digit()))}
 fn retired(name:&str)->bool{name.strip_prefix("bin/").and_then(|n|n.split_once('/')).is_some_and(|(folder,_)|old_test(folder))}
 fn drop_retired(root:&Path){
-    let mut old=vec!["forge/pipelines/void711".to_owned(),"forge/pipelines/void75".to_owned(),"forge/pipelines/void76".to_owned()];
+    let mut old=vec!["forge/pipelines".to_owned(),"forge/variants".to_owned(),"forge/manifests".to_owned()];
     if let Ok(rows)=fs::read_dir(root.join("bin")){old.extend(rows.flatten().filter_map(|e|e.file_name().into_string().ok()).filter(|n|old_test(n)).map(|n|format!("bin/{n}")));}
     for n in old{if let Ok(p)=checked(root,&n)&&p.is_dir(){let _=fs::remove_dir_all(p);}}
 }
@@ -632,8 +632,8 @@ pub(super)fn worker_mode()->bool{
         assert_eq!(fs::read(root.join("update.json")).unwrap(),b"unrelated");
         write_local(&src.join("bin/larp.exe"),b"MZwrong").unwrap();
         assert!(prepare_current_runtime(&root,&exe).unwrap_err().contains("bin/larp.exe"));
-        // The shader copies of old Forge tests go, the shaders in use stay.
-        for n in ["bin/void51/a.dxil","bin/void68/heap-2097152/a.dxil","bin/void70/a.dxil","bin/void75/a.dxil","bin/void76/heap-2097152/a.dxil","forge/pipelines/void75/sm66/x/a.bin","forge/pipelines/void711/sm610/a.bin","forge/pipelines/void77/a.bin","bin/shader-replace/a.dxil"]{write_local(&root.join(n),b"x").unwrap();}
+        // The shader copies and caches of old tests go; the shaders in use and the logs stay.
+        for n in ["bin/void51/a.dxil","bin/void68/heap-2097152/a.dxil","bin/void70/a.dxil","bin/void75/a.dxil","bin/void76/heap-2097152/a.dxil","forge/pipelines/void75/sm66/x/a.bin","forge/pipelines/void711/sm610/a.bin","forge/pipelines/void77/a.bin","forge/logs/a.log","bin/shader-replace/a.dxil"]{write_local(&root.join(n),b"x").unwrap();}
         // Another version was built here: this executable was switched to and uses the installed runtime.
         let other=serde_json::to_vec(&json!({"version":"1.0.4","binary":sha256(b"MZwrong"),"original":sha256(original)})).unwrap();
         write_local(&src.join("setup/engine.json"),&other).unwrap();
@@ -641,8 +641,8 @@ pub(super)fn worker_mode()->bool{
         prepare_current_runtime(&root,&exe).unwrap();
         assert_eq!(fs::read(root.join("bin/SDL3.dll")).unwrap(),b"local");
         assert_eq!(fs::read(root.join("bin/larp.exe")).unwrap(),engine);
-        assert!(!root.join("bin/void51").exists()&&!root.join("bin/void68").exists()&&!root.join("bin/void70").exists()&&!root.join("bin/void75").exists()&&!root.join("bin/void76").exists()&&!root.join("forge/pipelines/void75").exists()&&!root.join("forge/pipelines/void711").exists());
-        assert!(root.join("forge/pipelines/void77/a.bin").is_file()&&root.join("bin/shader-replace/a.dxil").is_file());
+        assert!(!root.join("bin/void51").exists()&&!root.join("bin/void68").exists()&&!root.join("bin/void70").exists()&&!root.join("bin/void75").exists()&&!root.join("bin/void76").exists()&&!root.join("forge/pipelines").exists());
+        assert!(root.join("forge/logs/a.log").is_file()&&root.join("bin/shader-replace/a.dxil").is_file());
         // Releases that refuse to start there are not installed there.
         for (target,blocked) in [("1.0.3",true),("1.0.4",true),("1.0.5",false),("3.0.0",false)]{assert_eq!(blocked_in_checkout(&src,target).unwrap(),blocked);}
         assert!(!blocked_in_checkout(&root,"1.0.3").unwrap());

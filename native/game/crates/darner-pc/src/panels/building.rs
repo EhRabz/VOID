@@ -9,7 +9,7 @@ use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use darner_core::i18n;
-use super::page::{ACCENT, How, Page, QUIET, TEXT};
+use super::page::{ACCENT, How, LINE, Page, QUIET, Side, TEXT};
 use super::waiting;
 
 /// How often it is looked how far it is.
@@ -75,7 +75,7 @@ impl Looks {
     }
 }
 
-const SIZE_OF: [f32; 2] = [30.0, 7.4];
+const SIZE_OF: [f32; 2] = [30.0, 8.6];
 
 fn page(says: Says) -> Page {
     const MARGIN: f32 = 1.6;
@@ -83,10 +83,13 @@ fn page(says: Says) -> Page {
     let mut page = Page::wide(SIZE_OF[0]);
     page.more(SIZE_OF[1]);
     page.covers = 1.0;
+    page.stars = true;
     page.fill([0.0, 0.0], [0.3, SIZE_OF[1]], ACCENT);
-    page.words([MARGIN, 0.8], [ROOM, 1.8], i18n::text(if says.builds { "building.build" } else { "building.load" }), How::of(TEXT).em(1.25).bold());
-    page.words([MARGIN, 2.7], [ROOM, 2.7], i18n::text("building.why"), How::of(QUIET).em(0.92).wrap());
-    page.words([MARGIN, 5.5], [ROOM, 1.4], i18n::format("building.done", &[&says.done]), How::of(TEXT));
+    page.words([MARGIN, 0.7], [ROOM / 2.0, 1.4], "VOID", How::of(TEXT).em(1.05).name());
+    page.words([MARGIN + ROOM / 2.0, 0.7], [ROOM / 2.0, 1.4], i18n::format("building.done", &[&says.done]), How::of(TEXT).at(Side::Right));
+    page.fill([MARGIN, 2.4], [ROOM, 0.06], LINE);
+    page.words([MARGIN, 2.8], [ROOM, 1.8], i18n::text(if says.builds { "building.build" } else { "building.load" }), How::of(TEXT).em(1.25).bold());
+    page.words([MARGIN, 4.8], [ROOM, 2.9], i18n::text("building.why"), How::of(QUIET).em(0.92).wrap());
     page
 }
 

@@ -3,14 +3,17 @@
 /// Red, green, blue.
 pub(super) type Colour = [u8; 3];
 
-pub(super) const GROUND: Colour = [0x0d, 0x08, 0x18];
-pub(super) const CHOSEN: Colour = [0x2d, 0x1c, 0x50];
-pub(super) const LINE: Colour = [0x2f, 0x22, 0x49];
-pub(super) const EDGE: Colour = [0x45, 0x33, 0x6b];
-pub(super) const TEXT: Colour = [0xf4, 0xf0, 0xff];
-pub(super) const QUIET: Colour = [0xb4, 0xa9, 0xd2];
-pub(super) const ACCENT: Colour = [0xff, 0x2d, 0x95];
-pub(super) const VALUE: Colour = [0xff, 0x9a, 0xcd];
+// VOID's own: white on black, as in F10 and the launcher.
+pub(super) const GROUND: Colour = [0x08, 0x08, 0x08];
+pub(super) const CHOSEN: Colour = [0x1e, 0x1e, 0x23];
+pub(super) const LINE: Colour = [0x2a, 0x2a, 0x2e];
+pub(super) const EDGE: Colour = [0x5c, 0x5c, 0x60];
+pub(super) const TEXT: Colour = [0xf4, 0xf4, 0xf4];
+pub(super) const QUIET: Colour = [0x9c, 0x9c, 0xa2];
+pub(super) const ACCENT: Colour = [0xff, 0xff, 0xff];
+pub(super) const VALUE: Colour = [0xb4, 0xb4, 0xba];
+/// Words on [`ACCENT`].
+pub(super) const INK: Colour = [0x08, 0x08, 0x08];
 
 /// Where words stand in the room they have.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -30,11 +33,13 @@ pub(super) struct How {
     pub(super) side: Side,
     /// They go on in the next line. (Otherwise they are one line in the middle of their room, cut off where it ends.)
     pub(super) wrap: bool,
+    /// VOID's name, in the heavy slanted letters it has in the launcher.
+    pub(super) name: bool,
 }
 
 impl How {
     pub(super) const fn of(colour: Colour) -> How {
-        How { colour, em: 1.0, bold: false, side: Side::Left, wrap: false }
+        How { colour, em: 1.0, bold: false, side: Side::Left, wrap: false, name: false }
     }
 
     pub(super) const fn em(self, em: f32) -> How {
@@ -52,6 +57,10 @@ impl How {
     pub(super) const fn wrap(self) -> How {
         How { wrap: true, ..self }
     }
+
+    pub(super) const fn name(self) -> How {
+        How { name: true, ..self }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -68,12 +77,14 @@ const COVERS: f32 = 0.94;
 pub(super) struct Page {
     pub(super) size: [f32; 2],
     pub(super) covers: f32,
+    /// F10's stars lie on its ground.
+    pub(super) stars: bool,
     pub(super) marks: Vec<Mark>,
 }
 
 impl Page {
     pub(super) fn wide(width: f32) -> Page {
-        Page { size: [width, 0.0], covers: COVERS, marks: Vec::new() }
+        Page { size: [width, 0.0], covers: COVERS, stars: false, marks: Vec::new() }
     }
 
     /// Room as high as this below what there is: where it begins.

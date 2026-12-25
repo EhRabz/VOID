@@ -3,7 +3,6 @@ setlocal
 set "VOID_BUILD_ROOT=%~dp0"
 cd /d "%VOID_BUILD_ROOT%"
 if /i "%~1"=="original" goto original
-if /i "%~1"=="forge" goto forge
 if /i "%~1"=="reuse" goto reuse
 where node >nul 2>nul || (echo Node.js is required. & goto fail)
 where cargo >nul 2>nul || (echo Rust with the Windows MSVC toolchain is required. & goto fail)
@@ -70,16 +69,6 @@ if errorlevel 1 echo Desktop shortcut could not be created. Open VOID.exe direct
 echo Build complete. Open VOID.exe.
 pause
 exit /b 0
-:forge
-where py >nul 2>nul
-if errorlevel 1 (
-    python "%VOID_BUILD_ROOT%setup\forge_variant.py" %2 %3 %4
-) else (
-    py -3 "%VOID_BUILD_ROOT%setup\forge_variant.py" %2 %3 %4
-)
-set "RESULT=%ERRORLEVEL%"
-pause
-exit /b %RESULT%
 :reuse
 where py >nul 2>nul
 if errorlevel 1 (

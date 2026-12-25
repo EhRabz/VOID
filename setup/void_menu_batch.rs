@@ -101,10 +101,8 @@ fn batch_running(i: usize) -> String {
     if f.optional { return if std::env::var_os(f.key).is_some_and(|v| !v.is_empty()) { "1" } else { "0" }.to_owned(); }
     std::env::var(f.key).unwrap_or_else(|_| f.choices[f.default].to_owned())
 }
-fn batch_locked()->bool { std::env::var("VOID_SETTINGS_LOCKED").as_deref()==Ok("1") }
 fn batch_read() -> std::collections::BTreeMap<String, String> {
     let mut map: std::collections::BTreeMap<String, String> = BATCH.iter().enumerate().take(CONTROL_FIRST).map(|(i,f)| (f.key.to_owned(), if i==21||i==22 {std::env::var(f.key).unwrap_or_else(|_|f.choices[f.default].to_owned())}else{batch_running(i)})).collect();
-    if batch_locked(){return map;}
     if let Some(raw) = batch_path().and_then(|p| std::fs::read_to_string(p).ok()) {
         for line in raw.lines() {
             if let Some((k,v))=line.split_once('=') { if map.contains_key(k) && !v.is_empty() { map.insert(k.to_owned(), v.to_owned()); } }
@@ -152,7 +150,6 @@ fn batch_write(s:&mut State,map:&std::collections::BTreeMap<String,String>)->boo
     match result {Ok(())=>{s.menu.note=Some("Saved. Restart from the VOID launcher to apply.".into());true},Err(e)=>{s.menu.note=Some(format!("Settings could not be saved: {e}"));false}}
 }
 fn batch_set(s:&mut State,i:usize,to:usize) {
-    if batch_locked(){s.menu.note=Some("Forge capture: settings locked for a consistent benchmark.".into());return;}
     if i>=CONTROL_FIRST {if to==0 {menu::void_begin_rebind(s,i-CONTROL_FIRST);} else {batch_reset(s,&[Item::Batch(i)]);}return;}
     let mut map=batch_read();let choices=batch_choices(i,&map);
     if let Some(v)=choices.get(to){
@@ -161,7 +158,6 @@ fn batch_set(s:&mut State,i:usize,to:usize) {
         map.insert(BATCH[i].key.to_owned(),v.clone());if i==21&&v=="off"{map.insert("LARP_FRAME_GENERATION".into(),"off".into());}if batch_write(s,&map)&&batch_apply(i,v){s.menu.note=Some("Saved. Live change requested; applies at a safe render boundary.".into());}}
 }
 fn batch_reset(s:&mut State,items:&[Item]) {
-    if batch_locked(){s.menu.note=Some("Forge capture: settings locked for a consistent benchmark.".into());return;}
     if items.iter().all(|item|{let Item::Batch(i)=*item;i>=CONTROL_FIRST}) {
         if items.len()>1 {s.menu.note=Some(match void_controls::void_reset_custom(){Ok(_)=>"Custom reset to Classic PC.".into(),Err(e)=>format!("Could not save bindings: {e}")});return;}
         let mut edit=void_controls::ControlsImport::default();edit.profile=Some(void_controls::Profile::Custom);

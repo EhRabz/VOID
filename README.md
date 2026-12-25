@@ -1,4 +1,4 @@
-<!-- VOID 2.0.0: public release series; native updater. -->
+<!-- VOID 2.0.1: public release series; native updater. -->
 <div align="center">
 
 <img src="launcher/public/void.png" alt="VOID" width="340">
@@ -9,12 +9,12 @@
 
 · Developed by [EhRabz](https://github.com/EhRabz)
 
-![Version](https://img.shields.io/badge/version-2.0.0-white?style=flat-square)
+![Version](https://img.shields.io/badge/version-2.0.1-white?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-555555?style=flat-square)
 ![Status](https://img.shields.io/badge/status-experimental-orange?style=flat-square)
 ![License](https://img.shields.io/badge/license-GPL--3.0-555555?style=flat-square)
 
-[Features](#features) · [Engines](#engines) · [Installation](#installation) · [App Maker](#app-maker) · [Forge](#forge) · [Recall](#recall) · [Scheduling](#scheduling) · [Changelog](changelog.md)
+[Features](#features) · [Engines](#engines) · [Installation](#installation) · [App Maker](#app-maker) · [Changelog](changelog.md)
 
 </div>
 
@@ -34,18 +34,15 @@ VOID remains under active development. Experimental features are evaluated again
 - **Series X / Series S profiles** — select the console profile, resolution, display mode and frame-rate cap.
 - **Upscaling and frame generation** — DLSS, FSR, DittoSR and supported frame-generation backends, depending on hardware and installed runtimes.
 - **F9 performance HUD** — compact and detailed views of native FPS, frame generation, hardware, resolution, shader cache and frame-time graphs.
-- **F10 in-game menu** — quick and fullscreen layouts, graphics and performance settings and live control rebinding.
+- **F10 in-game menu** — quick and fullscreen layouts, the same tabs as the launcher's Settings and live control rebinding.
+- **Screen Effects** — switches and sliders for vignettes, dark edges, lens flare, heat haze, depth of field, motion blur and more.
 - **App Maker** — create native in-game phone apps with custom home-screen icons, menus, command parameters and live publishing.
 - **Control profiles** — keyboard, mouse and controller remapping, configurable keyboard driving and driving camera settings.
 - **Mod manager** — manage compatible external mods without bundling a VISE runtime.
 - **Save manager** — import existing saves and access the save folder.
 - **Release selector** — check for and select verified public releases directly in the launcher.
 - **Benchmark** — repeatable camera flights powered by [VIrage](https://github.com/VIrage-bench/VIrage), with variants, run history and a shareable picture.
-- **Automated benchmarking** — configurable runs and AFK queues in Forge.
 - **Performance controls** — recording workers, GPU detiling, heap preparation and optional engine settings.
-- **Forge** — shader experimentation, native benchmarking, GPU timing captures and session analysis.
-- **Recall** — texture reuse and residency research, with isolated baseline and adaptive eviction tests.
-- **Scheduling** — synchronization and submission diagnostics, fence-query experiments and recording-order tests.
 - **Shader cache controls** — full precompile by default, adaptive compilation workers, headless Warm Cache and confirmed Clear Cache.
 - **Live console** — default-on auto-scroll, Copy All and saved session logs.
 
@@ -59,9 +56,10 @@ Choose the engine on the Play screen or at the top of **Settings**.
 | In-game menu and performance panel | F10 and F9 | F10 and F9, the same |
 | Upscaling | DLSS, FSR | DLSS, FSR, DittoSR |
 | Frame generation | DLSS (RTX 40 and newer; RTX 20 and 30 with the MFG Unlocker), FSR and MVFG (any card) | DLSS, FSR, MVFG, DittoSR and the MFG options |
+| Screen Effects | All | Motion blur |
 | Mods | DLL, ASI, VISE and title script mods | DLL, ASI, VISE and title script mods |
 | App Maker, PC programs on the phone | Yes | Yes |
-| Forge, Recall, Scheduling, Benchmark | No | Yes |
+| Benchmark | No | Yes |
 
 **Native needs** Resizable BAR, a graphics card with mesh shaders and ray tracing (RTX 20, RX 6000 or newer) and a current driver. Its first start makes a file of about 1 GB from your game and then warms the shaders for your card, which needs about 7 GB of free space. A bar shows the time left, and **Stop** keeps what is ready. If your PC can't run it, VOID says why and offers Classic.
 
@@ -93,7 +91,7 @@ These are software prerequisites, not guaranteed minimum gaming specifications. 
 4. Select the folder containing your own `game_scarlett_master.exe` and complete first-run setup.
 5. Choose your console profile and graphics settings, then press **Play**.
 
-Both engines and the original backup are packed into the executable. The native updater retrieves verified runtime dependencies from the matching repository revision. Consumers do not need Python, Rust or a source checkout for normal installation and updates; optional developer and Forge analysis tools may require Python. Game files are not included.
+Both engines and the original backup are packed into the executable. The native updater retrieves verified runtime dependencies from the matching repository revision. Consumers do not need Python, Rust or a source checkout for normal installation and updates. Game files are not included.
 
 ### Updating an existing installation
 
@@ -116,7 +114,6 @@ The standard build now includes App Maker. No separate test launcher is required
 | `"Build VOID.cmd" launcher` | Rebuild launcher with a matching prepared engine |
 | `"Build VOID.cmd" clean` | Rebuild with a clean workspace cache |
 | `"Build VOID.cmd" reuse "PATH"` | Import a compatible, verified engine build |
-| `"Build VOID.cmd" forge` | Compile optional experimental shader variants |
 | `"Build VOID.cmd" original` | Restore the backed-up original engine |
 | `"Build VOID.cmd" shaders` | Recheck replacement shader inputs |
 
@@ -135,52 +132,13 @@ App Maker integrates user-created apps into the native in-game phone without mod
 
 Apps are stored in `%LOCALAPPDATA%\VOID\apps`. Some commands remain unavailable until the relevant native runtime implementation is added. Only supported commands are expected to execute.
 
-## Forge
+## Current version: 2.0.1
 
-Forge is VOID's profiling and shader optimization environment. It is designed to identify expensive workloads, evaluate controlled changes and compare results without confusing generated frames with native performance.
-
-- Native FPS captures and workload-matched comparisons.
-- Light and full GPU timing modes.
-- Independent shadow and foliage shader experiments.
-- Shared asset caches with isolated experimental pipeline caches.
-- FPS, frame-time, draw-call and CPU preparation graphs.
-- NVIDIA GPU temperature, graphics/memory clock, power and utilization monitoring when supported.
-- Session reports and CSV exports.
-
-Native benchmark is the default Forge mode and respects saved graphics and performance settings, while excluding external mods. Controlled timing, Recall and Scheduling captures disclose temporary overrides before launch, including eight subrender workers and disabled frame generation, MFG Unlocker and projection fallback. Scheduling also controls Reflex sleep and scheduling policies. Saved settings are preserved. Session logs record requested settings and explicit effective engine environment changes. GPU timestamp profiling introduces overhead, so traced runs should not be directly compared with native runs.
-
-## Recall
-
-Recall investigates unnecessary resource work and opportunities for texture reuse.
-
-The current implementation audits uploads, GPU copies, existing cache hits, misses, evictions and reloads. Adaptive Residency experiments with frequency-, recency- and size-aware texture eviction while preserving existing VRAM limits and resource lifetime rules.
-
-| Mode | Description |
-| --- | --- |
-| Recall baseline (LRU) | Original texture eviction policy with audit telemetry |
-| Recall adaptive residency | Experimental alternative eviction policy |
-
-Adaptive Residency has not demonstrated a reliable improvement in testing. Normal Play retains stock residency. Recall does not currently eliminate GPU copy commands.
-
-## Scheduling
-
-The scheduling subsystem investigates how CPU-recorded work reaches the GPU, including command-list gaps, submission overhead and synchronization.
-
-| Capture mode | Description |
-| --- | --- |
-| Scheduling baseline | Native baseline with scheduling telemetry |
-| Scheduling fence memo | Tests memoization of completed-fence queries |
-| Scheduling independent phases | Tests conservative recording-phase ordering |
-| Scheduling GPU trace (light) | Captures GPU timing and submission-gap information |
-| Scheduling Reflex sleep off | Tests disabling the pre-tick Reflex sleep while retaining its initialization and markers |
-
-## Current version: 2.0.0
-
-2.0.0 adds the native engine, which runs the game as a Windows program, and one loading bar with the time left while shaders are warmed. See the [public changelog](changelog.md) for details.
+2.0.1 adds the Screen Effects and Performance tabs in Settings, 81 more options in Experimental and the same tabs in F10. 2.0.0 added the native engine. See the [public changelog](changelog.md) for details.
 
 1.0.5 makes the first install much faster, with one progress bar. It fixes switching back to an older version, and removes shader folders and an experimental renderer that normal Play never used.
 
-1.0.4 brings a new launcher design, a shader model setting (Automatic or 6.6 to 6.10) and a Forge test that runs with your own Play settings. On NVIDIA, shader model 6.10 needs developer driver 635.05; without it, Automatic uses the next model down.
+1.0.4 brings a new launcher design and a shader model setting (Automatic or 6.6 to 6.10). On NVIDIA, shader model 6.10 needs developer driver 635.05; without it, Automatic uses the next model down.
 
 1.0.3 puts programs from your PC on the in-game phone, adds NVIDIA Reflex modes to the launcher and F10, and extends the AFK benchmark queue.
 
@@ -198,7 +156,7 @@ The first public version brought together the private development work through 8
 - Unified App Maker, phone icons, native display, supported commands and standard launch integration.
 - Improved command navigation and automatic draft parameter editing.
 - Renderer and shader optimization research through VOID 7.x, including native ray-tracing and mesh-shader work.
-- Six launcher themes, quick/fullscreen F10, configurable control profiles, save and mod management and Forge benchmarking.
+- Six launcher themes, quick/fullscreen F10, configurable control profiles, and save and mod management.
 - Build-cache relocation fixes, bundled libdeflate resolution and a cleaned source distribution.
 - Public release numbering, version validation and native updater compatibility.
 
@@ -212,8 +170,7 @@ The focus remains on native performance and visual correctness. Experimental opt
 | `%LOCALAPPDATA%\VOID\native` | The native engine's program and the file made from your game |
 | `%LOCALAPPDATA%\VOID\apps` | App Maker apps and registry |
 | `%LOCALAPPDATA%\VOID\logs` | Normal gameplay logs |
-| `%LOCALAPPDATA%\VOID\forge\logs` | Forge capture logs |
-| `%LOCALAPPDATA%\VOID\forge\virage` | VIrage and the runs of the Benchmark tab |
+| `%LOCALAPPDATA%\VOID\benchmark` | VIrage and the runs of the Benchmark tab |
 | `Documents\VOID\data` | Saves and player data (including redirected Documents) |
 
 **Save location:** All saved games and player data are stored in your Windows Documents folder under `Documents\VOID\data`, not in the launcher folder or LocalAppData. For the current game, saves are located under `Documents\VOID\data\7952987A\saves`. You can open the folder directly from the launcher's **Files** tab.
@@ -224,13 +181,13 @@ The focus remains on native performance and visual correctness. Experimental opt
 
 For meaningful comparisons, use the same console profile, resolution, upscaler, save, route and capture mode. Test cold startup separately with Clear Cache, then repeat with a populated cache for steady-state benchmarks. Keep frame generation disabled for native comparisons and repeat tests when possible.
 
-Logs are saved under `%LOCALAPPDATA%\VOID\logs` during normal gameplay and `%LOCALAPPDATA%\VOID\forge\logs` during Forge captures. Settings are stored in `%LOCALAPPDATA%\VOID\launcher\launch.ini`. Hardware telemetry is local; NVIDIA sampling may be unavailable on unsupported systems.
+Logs are saved under `%LOCALAPPDATA%\VOID\logs`. Settings are stored in `%LOCALAPPDATA%\VOID\launcher\launch.ini`. Hardware telemetry is local; NVIDIA sampling may be unavailable on unsupported systems.
 
 When opening an [issue](https://github.com/EhRabz/VOID/issues), include your VOID version, CPU, GPU, RAM, driver version, graphics settings, reproduction steps and relevant logs. Review logs for personal paths or other private information before sharing them.
 
 ## Project status
 
-VOID 2.0.0 continues public versioning while both engines remain experimental development projects. Rendering issues, instability and hardware-specific incompatibilities are possible. Performance gains are not guaranteed.
+VOID 2.0.1 continues public versioning while both engines remain experimental development projects. Rendering issues, instability and hardware-specific incompatibilities are possible. Performance gains are not guaranteed.
 
 The source package has passed local source, version, cache, packaging and App Maker checks. A final Windows build and gameplay regression test are still required before distributing the compiled public executable.
 

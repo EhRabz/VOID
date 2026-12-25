@@ -79,9 +79,8 @@ fn context_valid(thread: usize) -> Option<()> {
 }
 unsafe extern "win64" fn script_tick(thread: usize) {
     let original: unsafe extern "win64" fn(usize) = unsafe { core::mem::transmute(ORIGINAL.load(Ordering::Acquire)) };
-    if ((installed() && larp_core::phone_apps::commands_pending()) || super::icons::pending() || benchmark_due() || larp_hle::phone_hold::due()) &&
+    if ((installed() && larp_core::phone_apps::commands_pending()) || super::icons::pending() || larp_hle::phone_hold::due()) &&
         context_valid(thread).is_some() && !BUSY.swap(true,Ordering::AcqRel) {
-        if benchmark_due() { benchmark_tick(); }
         if super::icons::pending() { super::icons::tick(); }
         if larp_hle::phone_hold::due() { unsafe { larp_hle::phone_hold::step() }; }
         if installed() && larp_core::phone_apps::commands_pending() { super::tick_commands_on_script(); }
@@ -94,7 +93,7 @@ pub(super) fn installed() -> bool { ACTIVE.load(Ordering::Acquire) }
 pub(super) fn install(base: usize) {
     let commands = std::env::var("VOID_PHONE_NATIVE_CALLS").ok().as_deref() == Some("1");
     if script_installed() { return; }
-    if !commands && !super::icons::enabled() && !benchmark_enabled() { return; }
+    if !commands && !super::icons::enabled() { return; }
     let count = NATIVE_SPECS.iter().filter(|s| verified(base,s)).count();
     tracing::info!(verified=count,total=NATIVE_SPECS.len(),"VOID phone native bridge: handler verification");
     if read::<[u8;19]>(base+INTERP).as_ref().map(|b| b.as_slice()) != Some(ENTRY) {
@@ -106,56 +105,6 @@ pub(super) fn install(base: usize) {
         Err(e) => tracing::warn!("VOID phone native bridge: script hook refused: {e}"),
     }
 }
-// AutoBench uses a fresh process and isolated save copy. The launcher arms
-// this only after auto-continue and stable scene telemetry, never at the menu.
-// Reuse the fingerprinted script bridge rather than calling natives from a
-// launcher thread. No App Maker registry or command queue is involved.
-fn benchmark_path() -> Option<&'static std::path::PathBuf> {
-    static PATH: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
-    PATH.get_or_init(|| std::env::var_os("VOID_AUTOBENCH_ENVIRONMENT")
-        .filter(|p| !p.is_empty()).map(Into::into)).as_ref()
-}
-pub(super) fn benchmark_enabled() -> bool { benchmark_path().is_some() }
-// Cheap check before reading TLS/native script state: most interpreter
-// invocations do no benchmark work.
-static BENCH_NEXT_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-fn bench_ms() -> u64 {
-    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-    START.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64
-}
-fn benchmark_due() -> bool {
-    benchmark_enabled() && bench_ms() >= BENCH_NEXT_MS.load(Ordering::Relaxed)
-}
-
-
-// Apply the existing App Maker commands once per isolated benchmark process.
-fn benchmark_tick() {
-    static APPLIED: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
-    let Ok(mut applied) = APPLIED.try_lock() else { return };
-    BENCH_NEXT_MS.store(bench_ms().saturating_add(2000), Ordering::Relaxed);
-    if !benchmark_path().is_some_and(|p| p.is_file()) { return; }
-    if !*applied {
-        *applied = true;
-        for command in [
-            Command::SetTime { hour: 12, minute: 0, second: 0 },
-            Command::SetWeather("CLEAR".into()),
-        ] {
-            let status = super::execute_command(&command, true);
-            tracing::info!(command = %command.describe(), %status, "VOID AutoBench App Maker command result");
-        }
-    }
-    // Preserve existing movement evidence, independently of environment setup.
-    if std::env::var_os("VOID_AUTOBENCH_INPUT").and_then(|p| std::fs::read_to_string(p).ok())
-        .is_some_and(|v| v.trim()=="run-circle") {
-        if let Ok(h) = player() {
-            if let Ok(result) = call("ENTITY::GET_ENTITY_SPEED", &h) {
-                let speed = f32::from_bits(result[0] as u32);
-                tracing::info!("VOID AutoBench movement speed={speed:.3}");
-            }
-        }
-    }
-}
-
 #[repr(C,align(32))]
 struct Cells([u64; 16]);
 #[repr(C)]

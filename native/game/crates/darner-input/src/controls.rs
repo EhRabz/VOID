@@ -22,6 +22,9 @@ const CONTEXT_SENS_KEYS: [&str; 4] = [
 ];
 /// How far the mouse turns the camera there, in times of what is usual.
 static CONTEXT_SENS: [AtomicU32; 4] = [const { AtomicU32::new(0x3f80_0000) }; 4];
+/// Classic has the same key: the mouse speed while a gun is aimed on foot, times that of on foot.
+const AIM_SENS_KEY: &str = "ads_sensitivity";
+static AIM_SENS: AtomicU32 = AtomicU32::new(0x3f80_0000);
 
 #[derive(Clone, Copy, Debug)]
 pub struct ControlMeta {
@@ -575,6 +578,7 @@ fn apply(live: &LiveStore) {
     for (context, times) in CONTEXT_SENS.iter().enumerate() {
         times.store(sensitivity_of(&live.entries, context).to_bits(), Ordering::Relaxed);
     }
+    AIM_SENS.store(aim_sensitivity_of(&live.entries).to_bits(), Ordering::Relaxed);
     crate::vehicle::set_auto_center_delay(void_camera_delay_from(&live.entries));
     let keys = |name: &str| CONTROLS.iter().find(|m| m.key == name).map(|m| names(&row_keys(&live.entries, m)));
     crate::actions::bind(|name| keys(name).or_else(|| live.entries.get(name).cloned()));
@@ -588,6 +592,25 @@ fn sensitivity_of(entries: &HashMap<String, String>, context: usize) -> f32 {
         None if context == 3 => 1.0,
         None => legacy(),
     }
+}
+
+fn aim_sensitivity_of(entries: &HashMap<String, String>) -> f32 {
+    let own = entries.get(AIM_SENS_KEY).and_then(|v| v.parse::<f32>().ok()).filter(|v| v.is_finite());
+    own.unwrap_or(1.0).clamp(0.1, 2.0)
+}
+
+/// By how much the mouse is faster (or slower) while a gun is aimed on foot.
+pub fn aim_sensitivity() -> f32 {
+    f32::from_bits(AIM_SENS.load(Ordering::Relaxed))
+}
+
+pub fn set_aim_sensitivity(sens: f32) -> Result<PathBuf, String> {
+    if !sens.is_finite() { return Err("Invalid aim sensitivity".into()); }
+    let val = format!("{:.2}", sens.clamp(0.1, 2.0));
+    mutate_and_save(|s| {
+        s.entries.insert(AIM_SENS_KEY.to_owned(), val.clone());
+        s.raw_text = upsert_ini_key(&s.raw_text, AIM_SENS_KEY, &[], &val);
+    })
 }
 
 /// Mouse speed there: 0 on foot, 1 in a vehicle, 2 in an aircraft, 3 in puzzles.
@@ -1244,6 +1267,7 @@ mod tests {
     fn speeds_and_delay_are_read() {
         let live = of("sensitivity = 2\nsensitivity_driving = 0.5\nvehicle_auto_center = 0\nvehicle_auto_center_delay = 3.5\n");
         assert_eq!([0, 1, 2, 3].map(|c| sensitivity_of(&live.entries, c)), [2.0, 0.5, 2.0, 1.0]);
+        assert_eq!(["", "ads_sensitivity = 0.6\n", "ads_sensitivity = 9\n"].map(|t| aim_sensitivity_of(&of(t).entries)), [1.0, 0.6, 2.0]);
         assert_eq!((void_camera_delay_from(&live.entries), line(&live, "VehicleAutoCenter"), line(&live, "AimSensitivity")), (3.5, "off".into(), "0.003000".into()));
     }
 

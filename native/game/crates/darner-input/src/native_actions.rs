@@ -1738,7 +1738,6 @@ unsafe fn feed_slots(base: usize, cfg: mnk::NativeActionSettings, in_world: bool
         && !unlocked
         && !radial
         && !cinematic
-        && !mnk::force_on_foot_mode()
         && right_stick_context(crate::vehicle::seat) != StickContext::Minigame;
 
     let vehicle_aim = vehicle_aim_allowed && vk_down(cfg.vehicle_aim);
