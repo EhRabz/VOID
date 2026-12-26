@@ -17,11 +17,13 @@ export type Host={
  adapter():string
  /** The name and the choices of a setting. */
  field(key:string):{label:string;options:[string,string][]}
+ /** Whether the chosen engine has this choice of a setting. */
+ has(key:string,choice:string):boolean
 }
 const TRACKS:[string,string][]=[['virage-reference','VIrage Reference'],['atlantic','Atlantic, night'],['atlantic-day-night','Atlantic, day and night'],['abismo-key-road','Abismo Key Road'],['vice-city-downtown-1','Vice City Downtown'],['atlantic-coast','Atlantic Coast'],['port-gellhorn-road','Port Gellhorn Road'],['jason-house','Jason’s House'],['fast-drive','Fast Drive'],['emerald-spring','Emerald Spring']]
 const KEYS=['LARP_RESOLUTION','profile','LARP_UPSCALER','LARP_UPSCALER_SCALE','LARP_DLSS_PRESET']
-const SAVED=[...KEYS,'LARP_FRAME_RATE','LARP_REFLEX','LARP_DISPLAY_MODE']
-// VIrage 0.7.3 needs a place in the game's code that VOID uses at these sizes.
+const SAVED=['VOID_ENGINE',...KEYS,'LARP_FRAME_RATE','LARP_REFLEX','LARP_DISPLAY_MODE']
+// VIrage 0.7.3 needs a place in the game's code that the Classic engine uses at these sizes.
 const NO_SIZE=['3440x1440','5120x1440']
 const STATUS:Record<string,string>={running:'Running',complete:'Complete',contaminated:'Disturbed',failed:'Failed',cancelled:'Stopped',interrupted:'Interrupted'}
 const esc=(v:unknown)=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!))
@@ -50,17 +52,21 @@ export function createBenchmark(host:Host){
  const own=(key:string)=>key==='profile'?host.config().profile:host.config().values[key]??''
  const chosen=()=>selected.flatMap(id=>view.runs.find(r=>r.id===id)??[])
  const scaled=(v:string)=>v!=='off'
+ const native=()=>own('VOID_ENGINE')!=='classic'
+ const runs=(key:string,v:string)=>host.has(key,v)&&(native()||key!=='LARP_RESOLUTION'||!NO_SIZE.includes(v))
  function summary(v:Record<string,string>={}){
   const at=(k:string)=>v[k]??own(k),up=at('LARP_UPSCALER');
   return KEYS.filter(k=>(k!=='LARP_UPSCALER_SCALE'||scaled(up))&&(k!=='LARP_DLSS_PRESET'||up==='dlss')).map(k=>k==='LARP_DLSS_PRESET'?`Preset ${label(k,at(k))}`:label(k,at(k))).join(' · ')
  }
  function why(){
   const reason=host.blocked();if(reason)return reason;
-  return [{},...variants].some(v=>NO_SIZE.includes((v as Record<string,string>).LARP_RESOLUTION??own('LARP_RESOLUTION')))?'VIrage can’t run at 3440 × 1440 or 5120 × 1440 yet. Choose another resolution in Settings.':''
+  const bad=[{},...variants].flatMap(v=>['LARP_RESOLUTION','LARP_UPSCALER'].map(k=>[k,(v as Record<string,string>)[k]??own(k)])).find(([k,v])=>!runs(k,v));
+  if(!bad)return '';
+  return native()?`The Native engine doesn’t have ${label(bad[0],bad[1])}. Choose something else in Settings.`:'With the Classic engine, VIrage can’t run at 3440 × 1440 or 5120 × 1440. Choose another resolution in Settings.'
  }
  const sw=(name:string,text:string,hint:string,on:boolean)=>`<div class="row"><div><div class="name">${text}</div><div class="hint">${hint}</div></div><div class="ctl"><label class="tg"><input type="checkbox" aria-label="${text}" data-bench-field="${name}" ${on?'checked':''} ${running?'disabled':''}><span></span></label></div></div>`
  function select(key:string,v:Record<string,string>,i:number){
-  const f=host.field(key),options=f.options.filter(o=>key!=='LARP_RESOLUTION'||!NO_SIZE.includes(o[0]));
+  const f=host.field(key),options=f.options.filter(o=>runs(key,o[0]));
   return `<label>${esc(f.label)}<select class="pick" data-bench-field="variant" data-index="${i}" data-setting="${key}" ${running?'disabled':''}><option value="">Same as yours</option>${options.map(([a,b])=>`<option value="${esc(a)}" ${v[key]===a?'selected':''}>${esc(b)}</option>`).join('')}</select></label>`
  }
  function setup(){
@@ -70,9 +76,9 @@ export function createBenchmark(host:Host){
 ${sw('warmup','Warm-up run','One extra run first that isn’t counted, so shaders are ready.',warmup)}
 ${sw('uncapped','No frame rate cap','Ignores your frame rate cap during the benchmark.',uncapped)}
 <div class="row"><div><div class="name">Compare settings</div><div class="hint">Up to 3 variants run after your own settings. Your saved settings don’t change.</div></div><div class="ctl"><button class="bt" data-bench="add" ${running||variants.length>2?'disabled':''}>Add variant</button></div></div>
-<div class="card"><b>Your settings</b><p class="note">${esc(summary())}</p></div>
+<div class="card"><b>Your settings</b><p class="note">${esc(`${label('VOID_ENGINE',native()?'native':'classic')} engine · ${summary()}`)}</p></div>
 ${variants.map((v,i)=>`<div class="card variant"><div class="split"><div><b>Variant ${i+1}</b><p class="note">${esc(summary(v))}</p></div><button class="bt" data-bench="remove" data-index="${i}" aria-label="Remove variant ${i+1}" ${off}>Remove</button></div><div class="fields">${KEYS.map(k=>select(k,v,i)).join('')}</div></div>`).join('')}
-<p class="note">${total} ${total===1?'run':'runs'} in total. The game starts and closes for each one. Frame generation, mods and phone apps are off, and your saves aren’t used.</p>`
+<p class="note">${total} ${total===1?'run':'runs'} in total. The game starts and closes for each one. Frame generation, mods and phone apps are off, and your saves aren’t used.${native()?' If shaders are missing, they are prepared first.':''}</p>`
  }
  const table=(head:string[],rows:string)=>`<table class="nums"><thead><tr>${head.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table>`
  const cells=(n:Numbers|null)=>n?`<td>${num(n.fps)}</td><td>${num(n.p95)}</td><td>${num(n.p99)}</td>`:'<td>–</td><td>–</td><td>–</td>'

@@ -119,6 +119,7 @@ impl Recorder {
             } else {
                 title
             },
+            cpu: super::cpu::load(),
             counted: lows.is_some(),
 
             height,
@@ -269,6 +270,7 @@ mod tests {
                 low1_fps: 56.0,
                 generation: (2, false),
                 screen_fps: 120.0,
+                cpu: None,
                 counted: true,
                 height: h,
             };

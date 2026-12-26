@@ -53,6 +53,34 @@ fn is_empty(pool: &Pool) -> bool {
         && pool.room.iter().flatten().all(BTreeSet::is_empty)
 }
 
+/// The target after so many looks with so much free: `left` says it for a target.
+fn after(looks: u32, from: u64, top: u64, left: impl Fn(u64) -> i64) -> u64 {
+    (0..looks).fold(from, |target, _| next(target, top, left(target)))
+}
+
+#[test]
+fn the_engine_aims_lower_while_the_card_is_short_and_comes_back() {
+    let mib = |n: i64| n << 20;
+    let top = 6236 << 20;
+    // Enough, and between the two lines: as it was.
+    assert_eq!([mib(900), mib(4000), mib(600)].map(|left| next(top, top, left)), [top; 3]);
+    // The closer to the limit the more at once, and not all of it.
+    assert_eq!(next(top, top, mib(412)), top - (100 << 20));
+    assert_eq!(next(top, top, mib(-3000)), top - DOWN);
+    // Never below two fifths; a small card's own target is not cut below a gigabyte, nor raised to one.
+    assert_eq!(after(100, top, top, |_| mib(-500)), top / 5 * 2);
+    assert_eq!(after(100, 1365 << 20, 1365 << 20, |_| 0), 1 << 30);
+    assert_eq!(after(9, 700 << 20, 700 << 20, |_| 0), 700 << 20);
+    // Another program takes 1200 MiB, and what the engine lets go frees as much: it settles between the lines, and stays there.
+    let left = |taken: i64| move |target: u64| mib(926 - taken) + (top - target) as i64;
+    let settled = after(40, top, top, left(1200));
+    assert!((FREE..=PLENTY).contains(&left(1200)(settled)), "{settled}");
+    assert_eq!(next(settled, top, left(1200)(settled)), settled);
+    // It is closed again: slowly back, near to what it was.
+    let back = after(100, settled, top, left(0));
+    assert!(back > settled && top - back < 100 << 20);
+}
+
 #[test]
 fn chunks_have_memory_where_the_engine_expects_it() {
     let mut p = pool(64 * MB, 32 * MB);

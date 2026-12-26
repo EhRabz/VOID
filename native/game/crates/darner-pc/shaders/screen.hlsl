@@ -133,15 +133,17 @@ float4 texel(float4 pixel : SV_Position) : SV_Target {
 //
 // This runs for pixels beside the panel as well: they are drawn four at a time, and at its edge some of the four lie outside. Nobody sees what
 // comes of them, but they read too, and the card does not know how long the buffer is.
-cbuffer P : register(b0) {
-    uint2 begins, extent;
-    float nits;
-};
+//
+// Where it begins, how large it is and how bright white is lie in front of its texels (`HEAD` in src/render/screen.rs) and are no root constants. NVIDIA's
+// driver compiles a program again beside the game with those of its constants fixed that never changed so far, and it drew F9's large panel with the place
+// and the height of the small one, which had been there for minutes: its last row was repeated all the way down.
 ByteAddressBuffer sheet : register(t0);
 
 float4 pane(float4 at : SV_Position) : SV_Target {
-    uint2 p = min(uint2(at.xy) - begins, extent - 1);
-    uint c = sheet.Load(4 * (p.y * extent.x + p.x));
+    uint4 place = sheet.Load4(0);
+    float nits = asfloat(sheet.Load(16));
+    uint2 p = min(uint2(at.xy) - place.xy, place.zw - 1);
+    uint c = sheet.Load(32 + 4 * (p.y * place.z + p.x));
     float4 t = float4(c >> 16 & 255, c >> 8 & 255, c & 255, c >> 24) / 255.0;
     return nits > 0.0 ? brought(t, nits) : t;
 }

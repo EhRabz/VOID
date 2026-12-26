@@ -34,6 +34,9 @@ const LOOK: Duration = Duration::from_millis(200);
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x4000;
 
+/// Another one has everything looked at once more. (2: before 2.0.4 the finished half was not kept on PCs set up for developers.)
+const ROUND: &str = "2";
+
 /// What the pipelines are made for.
 fn name(card: &str, folder: &Path) -> String {
     let file = |name: &str| {
@@ -41,7 +44,7 @@ fn name(card: &str, folder: &Path) -> String {
         let time = is.as_ref().and_then(|m| m.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |t| t.as_nanos());
         format!("{} {time}", is.map_or(0, |m| m.len()))
     };
-    let of = [card, &folder.to_string_lossy(), &file("render.pack"), &file("render.pipelines"), &file("D3D12/D3D12Core.dll")].join("\n");
+    let of = [ROUND, card, &folder.to_string_lossy(), &file("render.pack"), &file("render.pipelines"), &file("D3D12/D3D12Core.dll")].join("\n");
     blake3::hash(of.as_bytes()).to_hex().to_string()
 }
 

@@ -1,5 +1,6 @@
 //! The small performance panel: one line in the style of the others, the frame rate (and with frame
-//! generation the rate shown), then unless hidden the frame time and the 1 % low.
+//! generation the rate shown), then unless hidden the frame time and the 1 % low, and how busy the
+//! processor and its busiest thread are.
 
 use super::super::panels::{self, Part};
 use super::canvas::{Align, Canvas};
@@ -35,6 +36,12 @@ pub(super) fn paint(s: &Snapshot, height: u32) -> Canvas {
         parts.push((format!("FG({}x)",s.generation.0),400,O_LABEL));
         parts.push((format!("{:.0} FPS",s.screen_fps),600,O_CYAN));
     }
+    if let Some(cpu) = s.cpu.filter(|_| panels::shows(Part::SmallDetail)) {
+        parts.push(("CPU".into(), 400, O_LABEL));
+        parts.push((format!("{:.0}%", cpu.all), 600, O_WHITE));
+        parts.push(("Thread".into(), 400, O_LABEL));
+        parts.push((format!("{:.0}%", cpu.most), 600, O_WHITE));
+    }
     let size = 16.0;
     let pad = 18.0;
     let gaps: Vec<f32> = parts
@@ -43,6 +50,10 @@ pub(super) fn paint(s: &Snapshot, height: u32) -> Canvas {
         .map(|(i, p)| {
             if i == 0 {
                 0.0
+            } else if p.0 == "CPU" || p.0 == "Thread" {
+                14.0
+            } else if parts[i - 1].0 == "CPU" || parts[i - 1].0 == "Thread" {
+                6.0
             } else if p.1 == 600
                 && parts[i - 1].1 == 400
                 && parts[i - 1].0 != "FG"

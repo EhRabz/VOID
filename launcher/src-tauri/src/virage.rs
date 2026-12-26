@@ -1,10 +1,11 @@
 //! VIrage: the same camera flight on every run, for numbers that can be compared.
 //!
 //! Downloads the official package (GPL-3.0-or-later, https://github.com/VIrage-bench/VIrage)
-//! once, then runs it with the environment the Play button would use. VIrage starts
-//! `larp.exe` itself, plays a new game in an empty data folder and writes `run.json`.
+//! once, then runs it with the environment the Play button would use. VIrage starts the
+//! chosen engine's program itself (Classic's `larp.exe`, Native's `void-game.exe`), plays a
+//! new game in an empty data folder and writes `run.json`.
 //! The way the launcher drives it follows VODKA's Benchmark page (GPL-3.0).
-use super::{AppHandle, Config, Emitter, Launcher, Manager, Reply, benchmark, err, launch_inner, updater, validate};
+use super::{AppHandle, Config, Emitter, Launcher, Manager, Reply, benchmark, err, launch_inner, native, updater, validate};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -32,7 +33,7 @@ const ZONES: &[&str] = &["abismo-key-road", "vice-city-downtown-1", "atlantic-co
 /// What a variant may change.
 const VARIANT_KEYS: &[&str] = &["LARP_RESOLUTION", "profile", "LARP_UPSCALER", "LARP_UPSCALER_SCALE", "LARP_DLSS_PRESET"];
 /// Kept with every run, to show what it measured.
-const SNAPSHOT: &[&str] = &["LARP_RESOLUTION", "LARP_UPSCALER", "LARP_UPSCALER_SCALE", "LARP_DLSS_PRESET", "LARP_FRAME_RATE", "LARP_REFLEX", "LARP_DISPLAY_MODE", "LARP_SUBRENDER_WORKERS"];
+const SNAPSHOT: &[&str] = &["VOID_ENGINE", "LARP_RESOLUTION", "LARP_UPSCALER", "LARP_UPSCALER_SCALE", "LARP_DLSS_PRESET", "LARP_FRAME_RATE", "LARP_REFLEX", "LARP_DISPLAY_MODE", "LARP_SUBRENDER_WORKERS"];
 
 static RUNNING: AtomicBool = AtomicBool::new(false);
 struct Running;
@@ -173,9 +174,13 @@ fn configuration(base: &Config, variant: Option<&BTreeMap<String, String>>, unca
         c.values.insert("LARP_FRAME_RATE".into(), "unlimited".into());
     }
     validate(&c)?;
-    // At these sizes VOID keeps code of its own where VIrage 0.7.3 needs to put some.
+    if native::chosen(&c) {
+        native::runs_with(&c)?;
+        return Ok(c);
+    }
+    // At these sizes Classic keeps code of its own where VIrage 0.7.3 needs to put some.
     if c.values.get("LARP_RESOLUTION").is_some_and(|r| matches!(r.as_str(), "3440x1440" | "5120x1440")) {
-        return Err("VIrage 0.7.3 can't run at an ultrawide resolution. Choose a 16:9 one for the benchmark.".into());
+        return Err("With the Classic engine, VIrage 0.7.3 can't run at an ultrawide resolution. Choose a 16:9 one for the benchmark.".into());
     }
     Ok(c)
 }
@@ -201,6 +206,62 @@ fn engine_args(play: &Command) -> Vec<String> {
         .collect()
 }
 
+/// The engine's program with Play's environment, and what VIrage has to know of it.
+struct Play {
+    cmd: Command,
+    game: PathBuf,
+    cache: PathBuf,
+    /// How the names of its variables begin.
+    prefix: &'static str,
+}
+fn variable(cmd: &Command, name: &str) -> Option<PathBuf> {
+    cmd.get_envs().find(|(k, _)| *k == name).and_then(|(_, v)| v).map(PathBuf::from)
+}
+fn classic(app: &AppHandle, state: &Launcher, config: &Config, run: &benchmark::Run) -> Reply<Play> {
+    launch_inner(app.clone(), state, config.clone(), false, Some(run))?;
+    let cmd = run.plan.lock().map_err(err)?.take().ok_or("The Play command was not prepared")?;
+    let game = cmd.get_args().nth(1).map(PathBuf::from).ok_or("The Play command has no game")?;
+    let cache = variable(&cmd, "LARP_CACHE_DIR").ok_or("The Play command has no cache")?;
+    Ok(Play { cmd, game, cache, prefix: "LARP_" })
+}
+/// `ready`: the shaders were prepared in this series already. Nothing: it was stopped meanwhile.
+fn native_engine(app: &AppHandle, state: &Launcher, config: &Config, run: &benchmark::Run, place: &Path, ready: bool) -> Reply<Option<Play>> {
+    let (warm, cmd) = native::for_benchmark(state, config, run, place)?;
+    if !ready {
+        say(app, "Preparing the Native engine…");
+        let why = std::sync::Arc::new(Mutex::new(None));
+        let (out, cannot) = (app.clone(), why.clone());
+        let line = move |line: &str| match (warmed(line), line.strip_prefix("VOID_NATIVE_CANNOT ")) {
+            (Some(text), _) => {
+                let _ = out.emit("void-virage-progress", text);
+            }
+            (_, Some(text)) => *cannot.lock().unwrap_or_else(|e| e.into_inner()) = Some(text.to_owned()),
+            _ => {
+                let _ = out.emit("void-log", line);
+            }
+        };
+        match supervise(warm, place, line, benchmark::cancelled)? {
+            None => return Ok(None),
+            Some(0) => {}
+            Some(code) => {
+                let why = why.lock().unwrap_or_else(|e| e.into_inner()).take();
+                return Err(format!("The Native engine could not be prepared: {}", why.unwrap_or_else(|| format!("it ended with {code}"))));
+            }
+        }
+    }
+    let game = PathBuf::from(config.game.trim().trim_matches('"')).join("game_scarlett_master.exe");
+    let cache = variable(&cmd, "DARNER_CACHE_DIR").ok_or("The Play command has no cache")?;
+    Ok(Some(Play { cmd, game, cache, prefix: "DARNER_" }))
+}
+/// `VOID_WARM step=1 steps=2 done=5 total=10`, in words.
+fn warmed(line: &str) -> Option<String> {
+    let line = line.strip_prefix("VOID_WARM ")?;
+    let of = |key: &str| line.split_whitespace().find_map(|part| part.strip_prefix(key)?.strip_prefix('=')?.parse::<u64>().ok());
+    let (step, steps, done, total) = (of("step")?, of("steps")?, of("done")?, of("total")?);
+    let step = if steps > 1 { format!(" (step {step} of {steps})") } else { String::new() };
+    Some(format!("Preparing shaders{step}: {} %", done * 100 / total.max(1)))
+}
+
 struct Places<'a> {
     package: &'a Path,
     track: &'a Path,
@@ -210,6 +271,7 @@ struct Places<'a> {
     cache: &'a Path,
     mods: &'a Path,
     list: &'a Path,
+    prefix: &'a str,
 }
 /// VIrage's command line, with the environment of `play`.
 fn runner(play: &Command, p: &Places, out: &Path) -> Command {
@@ -231,7 +293,7 @@ fn runner(play: &Command, p: &Places, out: &Path) -> Command {
         .arg("--runs").arg(out)
         .arg("--cache").arg(p.cache)
         .arg("--mods-dir").arg(p.mods)
-        .args(["--env-prefix", "LARP_", "--startup-timeout", "1800"])
+        .args(["--env-prefix", p.prefix, "--startup-timeout", "1800"])
         .args(engine_args(play));
     cmd
 }
@@ -318,7 +380,7 @@ mod job {
 #[cfg(windows)]
 fn supervise(mut cmd: Command, dir: &Path, line: impl Fn(&str) + Send + Sync + 'static, stop: impl Fn() -> bool) -> Reply<Option<i32>> {
     cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).env("PYTHONUNBUFFERED", "1");
-    let (mut child, job) = job::spawn(&mut cmd).map_err(|e| format!("VIrage did not start: {e}"))?;
+    let (mut child, job) = job::spawn(&mut cmd).map_err(|e| format!("{} did not start: {e}", Path::new(cmd.get_program()).file_name().unwrap_or_default().to_string_lossy()))?;
     let line = std::sync::Arc::new(line);
     let mut readers = Vec::new();
     let streams: [(Option<Box<dyn Read + Send>>, &str); 2] = [
@@ -484,7 +546,7 @@ fn series(app: &AppHandle, config: &Config, request: &Request) -> Reply<String> 
     let scratch = tempfile::Builder::new().prefix("void-virage-").tempdir_in(&state.root).map_err(err)?;
     let batch = now().to_string();
     let total = configs.len() * usize::from(request.repeats + u8::from(request.warmup));
-    let (mut number, mut finished, mut disturbed) = (0, 0, 0);
+    let (mut number, mut finished, mut disturbed, mut ready) = (0, 0, 0, false);
     for (variant, config) in configs.into_iter().enumerate() {
         // The run's own copies: nothing the player has is written to.
         let place = scratch.path().join(variant.to_string());
@@ -500,10 +562,13 @@ fn series(app: &AppHandle, config: &Config, request: &Request) -> Reply<String> 
         let run = benchmark::Run {
             data: place.join("data"), launch_ini: place.join("launch.ini"), controls_ini, plan: Mutex::new(None),
         };
-        launch_inner(app.clone(), &state, config.clone(), false, Some(&run))?;
-        let play = run.plan.into_inner().ok().flatten().ok_or("The Play command was not prepared")?;
-        let game = play.get_args().nth(1).map(PathBuf::from).ok_or("The Play command has no game")?;
-        let cache = play.get_envs().find(|(k, _)| *k == "LARP_CACHE_DIR").and_then(|(_, v)| v).map(PathBuf::from).ok_or("The Play command has no cache")?;
+        let Play { cmd: play, game, cache, prefix } = if native::chosen(&config) {
+            let Some(play) = native_engine(app, &state, &config, &run, &place, ready)? else { return Ok("Benchmark stopped".into()) };
+            ready = true;
+            play
+        } else {
+            classic(app, &state, &config, &run)?
+        };
         for repeat in u8::from(!request.warmup)..=request.repeats {
             if benchmark::cancelled() {
                 break;
@@ -515,7 +580,7 @@ fn series(app: &AppHandle, config: &Config, request: &Request) -> Reply<String> 
             // Fresh for each run: VIrage refuses a folder that still holds its DLL.
             let mods = mods.join(repeat.to_string());
             fs::create_dir_all(&mods).map_err(err)?;
-            let cmd = runner(&play, &Places { package: &package, track: &track_file, engine: Path::new(play.get_program()), game: &game, settings: &settings, cache: &cache, mods: &mods, list: &list }, &dir);
+            let cmd = runner(&play, &Places { package: &package, track: &track_file, engine: Path::new(play.get_program()), game: &game, settings: &settings, cache: &cache, mods: &mods, list: &list, prefix }, &dir);
             let mut meta = Meta {
                 batch: batch.clone(), variant, repeat, warmup: repeat == 0, started: now(), duration: None, track: track.into(), status: "running".into(), message: None,
                 settings: snapshot(&config), version: env!("CARGO_PKG_VERSION").into(), virage: VERSION.into(), adapter: request.adapter.clone(),
@@ -567,9 +632,19 @@ mod tests {
         let c = configuration(&base, Some(&variant), true).unwrap();
         assert_eq!((c.profile.as_str(), c.values["LARP_UPSCALER_SCALE"].as_str()), ("series-s", "balanced"));
         assert!(configuration(&base, Some(&BTreeMap::from([("LARP_LOG".to_owned(), "x".to_owned())])), true).is_err());
-        for size in ["3440x1440", "5120x1440"] {
-            assert!(configuration(&base, Some(&BTreeMap::from([("LARP_RESOLUTION".to_owned(), size.to_owned())])), true).is_err());
-        }
+        // Ultrawide is Native's alone.
+        let at = |engine: &str, size: &str| {
+            let mut c = base.clone();
+            c.values.insert(native::KEY.into(), engine.into());
+            configuration(&c, Some(&BTreeMap::from([("LARP_RESOLUTION".to_owned(), size.to_owned())])), true).is_ok()
+        };
+        assert_eq!([at("native", "3440x1440"), at("classic", "3440x1440"), at("native", "2560x1080"), at("classic", "2560x1080")], [true, false, false, true]);
+    }
+    #[test]
+    fn the_shaders_progress_is_said_in_words() {
+        assert_eq!(warmed("VOID_WARM step=2 steps=2 done=5 total=20").as_deref(), Some("Preparing shaders (step 2 of 2): 25 %"));
+        assert_eq!(warmed("VOID_WARM step=1 steps=1 done=3 total=3").as_deref(), Some("Preparing shaders: 100 %"));
+        assert_eq!([warmed("native         every shader is ready"), warmed("VOID_WARM step=1")], [None, None]);
     }
     #[test]
     fn the_runner_gets_plays_environment_and_arguments() {
@@ -578,7 +653,7 @@ mod tests {
         play.env("LARP_REFLEX", "boost").env_remove("LARP_AGILITY");
         assert_eq!(engine_args(&play), ["--arg=--console", "--arg=series-x"]);
         let p = Path::new("p");
-        let cmd = runner(&play, &Places { package: p, track: p, engine: p, game: p, settings: p, cache: p, mods: p, list: Path::new("list.txt") }, p);
+        let cmd = runner(&play, &Places { package: p, track: p, engine: p, game: p, settings: p, cache: p, mods: p, list: Path::new("list.txt"), prefix: "LARP_" }, p);
         let env = |k: &str| cmd.get_envs().find(|(n, _)| *n == k).map(|(_, v)| v.and_then(OsStr::to_str));
         assert_eq!(env("LARP_REFLEX"), Some(Some("boost")));
         assert_eq!(env("LARP_AGILITY"), Some(None));

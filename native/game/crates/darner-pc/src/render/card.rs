@@ -102,9 +102,13 @@ pub(super) fn memory_used() -> Option<[u64; 2]> {
 const SHORT: u64 = 768 << 20;
 static IS_SHORT: AtomicBool = AtomicBool::new(false);
 
-/// A frame ended: whether the card's memory is short is looked at anew.
+/// A frame ended: whether the card's memory is short is looked at anew, and the engine told how much there is.
 pub(super) fn look() {
-    IS_SHORT.store(memory_used().is_some_and(|[used, room]| used + SHORT > room), Relaxed);
+    let now = memory_used();
+    IS_SHORT.store(now.is_some_and(|[used, room]| used + SHORT > room), Relaxed);
+    if let Some([used, room]) = now {
+        crate::system::card_has(used, room);
+    }
 }
 
 /// Whether the card's memory is short: what is only kept for the next one who might want it goes back at once then.

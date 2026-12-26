@@ -20,15 +20,18 @@ assert(!selectable(runs[5],runs.slice(1,4)));assert(selectable(runs[2],runs.slic
 
 (async()=>{
   history={active:false,installed:false,version:'0.7.3',runs};
-  const values={LARP_RESOLUTION:'2560x1440',LARP_UPSCALER:'dlss',LARP_UPSCALER_SCALE:'quality',LARP_DLSS_PRESET:'L'};let blocked='';const locks=[];
+  const values={VOID_ENGINE:'classic',LARP_RESOLUTION:'2560x1440',LARP_UPSCALER:'dlss',LARP_UPSCALER_SCALE:'quality',LARP_DLSS_PRESET:'L'};let blocked='';const locks=[];
   const choices={LARP_RESOLUTION:[['2560x1440','2560 × 1440'],['3440x1440','3440 × 1440']],LARP_UPSCALER:[['dlss','DLSS'],['off','Off']]};
-  const b=createBenchmark({config:()=>({profile:'series-x',values}),blocked:()=>blocked,lock:on=>locks.push(on),persist:async()=>true,redraw(){},adapter:()=>'GPU',field:key=>({label:key,options:choices[key]??[]})});
+  const b=createBenchmark({config:()=>({profile:'series-x',values}),blocked:()=>blocked,lock:on=>locks.push(on),persist:async()=>true,redraw(){},adapter:()=>'GPU',field:key=>({label:key,options:choices[key]??[]}),has:(key,v)=>values.VOID_ENGINE==='classic'||v!=='dittosr'});
   await b.refresh();
   assert.match(b.render(),/first run downloads VIrage/);assert.match(b.render(),/2560 × 1440 · series-x · DLSS · quality · Preset L/);
   // An ultrawide size can't be chosen for a variant, and blocks a start when it is yours.
   await b.click({bench:'add'});assert(!/value="3440x1440"/.test(b.render()));
   values.LARP_RESOLUTION='3440x1440';assert.match(b.render(),/data-bench="start" disabled/);await b.click({bench:'start'});assert(!calls.some(c=>c[0]==='virage_start'));
-  values.LARP_RESOLUTION='2560x1440';
+  // Native has ultrawide, and doesn't have DittoSR.
+  values.VOID_ENGINE='native';assert(!/data-bench="start" disabled/.test(b.render()));assert.match(b.render(),/value="3440x1440"/);assert.match(b.render(),/native engine · 3440 × 1440/);
+  values.LARP_UPSCALER='dittosr';assert.match(b.render(),/Native engine doesn’t have dittosr/);
+  values.LARP_UPSCALER='dlss';values.VOID_ENGINE='classic';values.LARP_RESOLUTION='2560x1440';
   b.change({value:'off',dataset:{benchField:'variant',index:'0',setting:'LARP_UPSCALER'}});
   await b.click({bench:'start'});
   const request=calls.find(c=>c[0]==='virage_start')[1].request;

@@ -12,6 +12,8 @@ pub(super) struct Snapshot {
     pub(super) generation: (u32, bool),
     /// The frames a second the screen shows (generated ones included).
     pub(super) screen_fps: f64,
+    /// How busy the processor is, once that is known.
+    pub(super) cpu: Option<crate::overlay::cpu::Load>,
     /// Whether any frame counts yet (until then the figures show "--").
     pub(super) counted: bool,
     pub(super) height: u32,

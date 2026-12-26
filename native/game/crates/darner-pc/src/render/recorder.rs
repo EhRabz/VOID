@@ -98,6 +98,11 @@ impl Inbox {
     }
 }
 
+/// The program that adds up how bright the picture is, by its sum ([`super::created::hash`]). The engine dispatches it right behind the ones that empty
+/// the numbers it adds to, and says no barrier between them: where the two overlap, the brightness is wrong for a frame. (The Classic engine waits there
+/// too: `larp-gpu/src/pipeline/host.rs`, `exposure_wait`.)
+const ADDS_UP_BRIGHTNESS: u64 = 0x214c_ae4f_6e1e_f745;
+
 /// The barriers that wait in the engine's block at `b`; they are taken out of it.
 ///
 /// # Safety
@@ -1130,6 +1135,9 @@ impl Recorder {
                 r.counts.left_out.fetch_add(1, Relaxed);
                 self.write_down(pipe, "LEFT OUT (arguments)", None, None, None);
                 return;
+            }
+            if self.hashes()[0] == Some(ADDS_UP_BRIGHTNESS) {
+                self.tracker.memory();
             }
             self.tracker.emit(&list);
             let role = self.role();

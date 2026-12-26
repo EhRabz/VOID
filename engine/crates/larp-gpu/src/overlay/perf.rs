@@ -553,6 +553,11 @@ mod sampler {
                     Tone::Value,
                 ));
             }
+            // The processor's last second: all of it, and its busiest thread.
+            if let Some(cpu) = super::super::cpu::load() {
+                rows.push(line("CPU", format!("{:.0}%", cpu.all), Tone::Value));
+                rows.push(line("Highest CPU thread", format!("{:.0}%", cpu.most), Tone::Value));
+            }
             // Memory: the process's committed private memory, labelled
             // Commit, not RAM: it counts pages committed whether in the PC's
             // physical memory or not, so it reads above the resident figure

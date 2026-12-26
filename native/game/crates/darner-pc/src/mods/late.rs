@@ -7,6 +7,7 @@
 //! - `VOID_MOD_VISE_ROOT`: the folder of a VISE bundle with its scripts and plugins; `VOID_VISE_LEGACY=1`: one from before 0.7.
 //! - `VOID_MOD_TITLE_LIST`: a file with the path of a title plugin in each line (they export `bbc_mod_init`).
 //! - `VOID_MOD_LAST`: a library that comes behind all of them.
+//! - `VOID_BENCHMARK=1`: the Benchmark tab's run. VIrage's library, the only mod there is then, is handed the program first ([`measured`]).
 use std::ffi::{CStr, OsStr};
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
@@ -152,6 +153,37 @@ fn title(list: &Path, base: usize) -> Result<(), String> {
     if failed.is_empty() { Ok(()) } else { Err(failed.join("; ")) }
 }
 
+/// What VIrage's library is told of the program (its `TitleInfo`).
+#[repr(C)]
+#[allow(dead_code)] // (It is read over there.)
+struct TitleInfo {
+    size: u32,
+    version: u32,
+    base: usize,
+    image: u64,
+    path: *const u16,
+}
+
+const _: () = assert!(size_of::<TitleInfo>() == 32);
+
+/// Hands the program to VIrage's library, which starts the game in the world, flies the camera and counts the frames. [`super::load_mods`] loaded it from
+/// `VOID_MOD_LIST`, and it is waiting: it would look for the game by the size of the file, and would change it while the game runs already.
+fn measured(base: usize, size: u32) -> Result<(), String> {
+    let list = std::env::var_os("VOID_MOD_LIST").ok_or("the launcher named no library")?;
+    let text = std::fs::read_to_string(&list).map_err(|e| format!("{}: {e}", Path::new(&list).display()))?;
+    for path in super::listed(&text) {
+        let module = library(&path)?;
+        let Some(begin) = export(module, c"victory_on_title_mapped") else { continue };
+        let title = TitleInfo { size: size_of::<TitleInfo>() as u32, version: 1, base, image: size.into(), path: std::ptr::null() };
+        // SAFETY: the export as VIrage describes it; the structure lives through the call, and nothing of the game has run yet.
+        return match unsafe { std::mem::transmute::<usize, unsafe extern "C" fn(*const TitleInfo) -> i32>(begin)(&title) } {
+            0 => Ok(()),
+            n => Err(format!("{} does not take this program ({n})", path.display())),
+        };
+    }
+    Err("VIrage's library is not among the mods".into())
+}
+
 /// Starts all of them, in order: VISE, the title plugins, the last one. What fails leaves out what comes behind it; the game begins all the same.
 ///
 /// The program's size is put right even if there is none of them: a mod of [`super::load_mods`] may be waiting for the game it knows.
@@ -163,6 +195,17 @@ pub(crate) unsafe fn start(base: usize, size: u32) {
         return;
     }
     let named = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
+    // (Before the size is put right: VIrage's library looks for a program of that size, and is to have this one from here.)
+    if super::benchmark() {
+        match measured(base, size) {
+            Ok(()) => tracing::info!("mods: VIrage has the game"),
+            Err(why) => {
+                // (Nothing would ever fly the route: the run is to end now and not half an hour later.)
+                tracing::error!("mods: the benchmark cannot start: {why}");
+                crate::system::gone(1);
+            }
+        }
+    }
     // SAFETY: by contract.
     if let Err(why) = unsafe { as_large_as_the_game(base, size) } {
         tracing::warn!("mods: {why}");

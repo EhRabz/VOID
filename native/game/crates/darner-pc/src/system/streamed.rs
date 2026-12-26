@@ -9,7 +9,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering::Relaxed};
 use std::sync::{Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::memory::{self, PAGE};
 
@@ -555,6 +555,71 @@ fn lowered(share: u64, target: u64, pool: u64) -> u64 {
     ((u128::from(share) * u128::from(target) / u128::from(pool)) as u64) & !(PAGE as u64 - 1)
 }
 
+// ---- What the engine aims for while the game plays -----------------------------------------------------------------------------------------
+
+/// So much of the card's memory is to stay free. With less the engine aims lower, before Windows puts away what the picture is made of.
+const FREE: i64 = 512 << 20;
+/// With more than this it may aim higher again. (Well above the other, or it would go up and down for ever.)
+const PLENTY: i64 = 896 << 20;
+/// How often that is looked at, and how far it goes at once: down fast, up slowly. (What the engine lets go takes it a moment.)
+const LOOK: Duration = Duration::from_secs(3);
+const DOWN: u64 = 384 << 20;
+const UP: u64 = 64 << 20;
+/// It is said again after so much.
+const SAID: u64 = 512 << 20;
+
+/// The next target after `target`, with `left` bytes of the card's memory free (below nought: over what Windows gives). `top`: that of the start.
+fn next(target: u64, top: u64, left: i64) -> u64 {
+    // (Below this the streets themselves would come late.)
+    let least = (top / 5 * 2).max(1 << 30).min(top);
+    if left < FREE {
+        target.saturating_sub((left.abs_diff(FREE)).min(DOWN)).max(least)
+    } else if left > PLENTY {
+        (target + left.abs_diff(PLENTY).min(UP)).min(top)
+    } else {
+        target
+    }
+}
+
+struct Follows {
+    /// The engine's ten budgets as they were at the start, and what they add up to for us ([`lowered`]).
+    shares: [u64; 10],
+    top: u64,
+    target: u64,
+    said: u64,
+    looked: Instant,
+}
+
+static FOLLOWS: Mutex<Option<Follows>> = Mutex::new(None);
+
+/// The renderer says after each frame how much of the card's memory is `used` and what Windows gives us of it, `room`. Other programs take their part while
+/// the game plays, so what fitted at the start need not fit an hour later: the engine aims for less then, and for as much as before when it fits again.
+pub(super) fn follow(used: u64, room: u64) {
+    let Ok(mut all) = FOLLOWS.try_lock() else { return };
+    let Some(f) = all.as_mut().filter(|f| room != 0 && f.looked.elapsed() >= LOOK) else { return };
+    f.looked = Instant::now();
+    let left = room as i64 - used as i64;
+    let target = next(f.target, f.top, left);
+    if target == f.target {
+        return;
+    }
+    f.target = target;
+    for (i, &share) in f.shares.iter().enumerate() {
+        // SAFETY: the engine's budgets, which it reads word by word whenever it compares what it has with them, and writes at its start alone.
+        unsafe { AtomicU64::from_ptr((super::base() + place::SHARES + 8 * i) as *mut u64) }.store(lowered(share, target, f.top), Relaxed);
+    }
+    if target == f.top || target.abs_diff(f.said) >= SAID || f.said == f.top {
+        f.said = target;
+        tracing::info!(
+            "streamed memory: the engine aims for {} MiB now, of {} at the start: {left_mib} MiB of the {} the card has for us are free",
+            target >> 20,
+            f.top >> 20,
+            room >> 20,
+            left_mib = left >> 20
+        );
+    }
+}
+
 /// Sets the pool up, after the engine has set its budgets.
 extern "system" fn begin(bytes: usize, _memory: usize) -> bool {
     let word = |rva: usize| (super::base() + rva) as *mut u64;
@@ -587,6 +652,11 @@ extern "system" fn begin(bytes: usize, _memory: usize) -> bool {
                 share.store(lowered(share.load(Relaxed), target, budget), Relaxed);
             }
             tracing::info!("streamed memory: the engine aims for {} MiB, in a pool of {} MiB", target >> 20, budget >> 20);
+        }
+        let top = asked.and_then(|asked| asked.target).map_or(budget, |target| target.min(budget));
+        if top != 0 && !std::env::var("DARNER_STREAM_FOLLOW").is_ok_and(|v| v.trim() == "0") {
+            let shares = std::array::from_fn(|i| figure(place::SHARES + 8 * i).load(Relaxed));
+            *FOLLOWS.lock().unwrap_or_else(PoisonError::into_inner) = Some(Follows { shares, top, target: top, said: top, looked: Instant::now() });
         }
         let awaited = asked.map_or((|_, _| false) as fn(usize, usize) -> bool, |asked| asked.awaited);
         POOL.set(Mutex::new(Pool::new(at, bytes, figures, awaited))).is_ok()
@@ -638,9 +708,10 @@ extern "system" fn nothing_to_write_back(_list: usize) {}
 pub(super) fn line() -> String {
     let Some(mut pool) = pool() else { return "streamed memory: none yet".into() };
     let counts = std::mem::take(&mut pool.counts);
+    let aims = FOLLOWS.lock().unwrap_or_else(PoisonError::into_inner).as_ref().filter(|f| f.target < f.top).map_or_else(String::new, |f| format!(", {} aimed for", f.target >> 20));
     let mb = |bytes: &AtomicU64| bytes.load(Relaxed) >> 20;
     format!(
-        "streamed memory: {} of {} MiB in use, {} at the most, {} MiB more kept; since the last line {} lists out, {} back, {} refused for the budget and {} for want \
+        "streamed memory: {} of {} MiB in use{aims}, {} at the most, {} MiB more kept; since the last line {} lists out, {} back, {} refused for the budget and {} for want \
          of room, {} blocks came back before their data had arrived",
         mb(pool.figures.used),
         mb(pool.figures.budget),

@@ -133,6 +133,11 @@ fn listed(text: &str) -> Vec<PathBuf> {
     text.lines().map(str::trim).filter(|line| !line.is_empty()).map(PathBuf::from).filter(|p| has_ext(p, "dll") || has_ext(p, "asi")).collect()
 }
 
+/// This start is one of the Benchmark tab's (`VOID_BENCHMARK=1`): VIrage's library is all that is loaded ([`late`]).
+pub(crate) fn benchmark() -> bool {
+    std::env::var("VOID_BENCHMARK").is_ok_and(|v| v.trim() == "1")
+}
+
 /// Loads the `.dll` and `.asi` mods ([`listed`], [`dirs_of`], [`load_folders`]), unless `DARNER_NO_MODS=1`.
 pub fn load_mods() {
     let program = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.to_owned()));
@@ -142,7 +147,7 @@ pub fn load_mods() {
         tracing::info!("mods: off (DARNER_NO_MODS=1)");
         return;
     }
-    let dirs = dirs_of(folder("DARNER_MODS_DIR"), program.as_deref());
+    let dirs = if benchmark() { Vec::new() } else { dirs_of(folder("DARNER_MODS_DIR"), program.as_deref()) };
     let managed = folder("VOID_MOD_LIST").and_then(|list| std::fs::read_to_string(list).ok()).map(|text| listed(&text)).unwrap_or_default();
     let there: Vec<String> = dirs.iter().filter(|dir| dir.is_dir()).map(|dir| dir.display().to_string()).collect();
     tracing::info!("mods: folders read: {}", if there.is_empty() { "none is there".to_owned() } else { there.join(", ") });

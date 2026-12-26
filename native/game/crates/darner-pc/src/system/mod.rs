@@ -195,6 +195,11 @@ fn small_card(bytes: u64) -> Option<u64> {
     (bytes != 0 && bytes < 10 << 30).then_some(bytes / 3)
 }
 
+/// So much of the card's memory is in use, of what Windows gives us: what the engine streams goes by it ([`streamed::follow`]).
+pub(crate) fn card_has(used: u64, room: u64) {
+    streamed::follow(used, room);
+}
+
 /// How the game's memory stands, for the log; nothing if it is not ours.
 pub(crate) fn line() -> Option<String> {
     let trap = heap_check::line().or_else(heap_watch::line).map_or_else(String::new, |trap| format!("; {trap}"));

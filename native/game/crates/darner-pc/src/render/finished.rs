@@ -4,6 +4,9 @@
 //! it in a folder that belongs to the path of the program ([`Place`]) and says nowhere what it has. So the names of those that are finished are written
 //! down here, one file for each such folder. It begins with the card, its driver and the time Windows' file was made: if somebody empties the folder,
 //! as Windows offers when it tidies up, there is another file afterwards, and everything is finished once more.
+//!
+//! Up to VOID 2.0.3 Windows' file was switched off on PCs set up for developers, and names were written down of which it had nothing. A list from then
+//! counts only if the file is as large as so many pipelines make it ([`EACH_THERE`]).
 use std::collections::HashSet;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -13,7 +16,10 @@ use std::sync::{Mutex, PoisonError};
 use super::compiled::{HEAD, Name};
 use super::driver::Place;
 
-const TAG: &[u8; 8] = b"HPCDONE1";
+const TAG: &[u8; 8] = b"HPCDONE2";
+/// A list from before (see the module), and what a pipeline takes in Windows' file at the very least, on the average.
+const OLD: &[u8; 8] = b"HPCDONE1";
+const EACH_THERE: u64 = 1 << 10;
 const EACH: usize = size_of::<Name>();
 
 /// See the module.
@@ -29,6 +35,16 @@ impl Finished {
         let mut file = OpenOptions::new().read(true).write(true).create(true).truncate(false).open(folder.join(format!("finished-{}.bin", place.name)))?;
         let (mut have, mut known) = (Vec::new(), HashSet::new());
         file.read_to_end(&mut have)?;
+        if have.starts_with(OLD) {
+            let names = (have.len().saturating_sub(begins.len()) / EACH) as u64;
+            if place.bytes >= names * EACH_THERE {
+                have[..TAG.len()].copy_from_slice(TAG);
+                file.seek(SeekFrom::Start(0))?;
+                file.write_all(TAG)?;
+            } else {
+                tracing::info!("PC renderer: {names} pipelines were taken for finished, but Windows has only {} MiB of them: they are finished now", place.bytes >> 20);
+            }
+        }
         if let Some(names) = have.strip_prefix(&begins[..]) {
             known.extend(names.as_chunks::<EACH>().0.iter().map(|name| Name::from_le_bytes(*name)));
             // (The last one may have been cut short.)
@@ -87,6 +103,17 @@ mod tests {
         let again = open(1, &here);
         assert!(again.has(8) && again.has(9));
         drop(again);
+        // A list from before 2.0.4 counts if Windows' file can have what it names, and stays then.
+        let old = || {
+            let mut bytes = std::fs::read(&file).unwrap();
+            bytes[..8].copy_from_slice(OLD);
+            std::fs::write(&file, bytes).unwrap();
+        };
+        let large = |bytes| Place { bytes, ..place("5b2c", 100) };
+        old();
+        assert!(open(1, &large(3 * EACH_THERE)).has(9) && open(1, &here).has(9));
+        old();
+        assert!(!open(1, &large(3 * EACH_THERE - 1)).has(9) && !open(1, &large(1 << 30)).has(9));
         // Another driver, or the folder was emptied: nothing is.
         assert!(!open(2, &here).has(7));
         open(2, &here).add(7);

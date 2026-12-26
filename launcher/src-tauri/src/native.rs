@@ -174,7 +174,7 @@ pub(super) fn launch(app:AppHandle,state:&Launcher,config:Config,warm:bool)->Rep
  }
  mod_manager::configure(&state.root,"native",&mut cmd,!warm)?;
  app_maker::configure_launch(&mut cmd,!warm);
- let log=if config.logging||warm{let (_,file)=session_log(&state.root)?;if let Ok(mut f)=file.lock(){let _=writeln!(f,"[VOID] Session {:?} | {} | Native engine",SystemTime::now(),config.profile);}Some(file)}else{None};
+ let log=if config.logging||warm{let (path,file)=session_log(&state.root)?;crate::reports::begins(&state.root,&config.reports,&path);if let Ok(mut f)=file.lock(){let _=writeln!(f,"[VOID] Session {:?} | {} | Native engine{}",SystemTime::now(),config.profile,if warm{crate::reports::WARMING}else{""});}Some(file)}else{None};
  cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).stdin(Stdio::null());
  #[cfg(windows)] {use std::os::windows::process::CommandExt;cmd.creation_flags(0x08000000);}
  say(format!("[VOID {}] Native engine",env!("CARGO_PKG_VERSION")));
@@ -185,6 +185,60 @@ pub(super) fn launch(app:AppHandle,state:&Launcher,config:Config,warm:bool)->Rep
  if !warm{phone_windows::after(state.root.clone(),pid);}
  if config.discord_presence&&!warm{discord_presence::start(app.clone(),pid);}
  Ok(())
+}
+
+/// Why the native engine cannot run with these settings, though Classic can. (Play leaves such a value out; a benchmark would measure something else.)
+pub(super) fn runs_with(c:&Config)->Reply<()>{
+ for (key,what) in [("LARP_RESOLUTION","this resolution"),("LARP_UPSCALER","this upscaler")]{
+  let known=SHARED.iter().find(|s|s.0==key).is_some_and(|s|c.values.get(key).is_none_or(|v|s.2.iter().any(|p|p.0==v)));
+  if !known{return Err(format!("The Native engine doesn't have {what}. Choose another one, or the Classic engine, for the benchmark."))}
+ }
+ Ok(())
+}
+
+/// For the Benchmark tab: what prepares the native engine as Warm does, to be run once and first, and the game's program itself, which VIrage starts. (Not
+/// `void-native.exe`, which starts it for Play: VIrage counts the load of every program but the one it started.) That one gets the environment
+/// `void-native.exe` gives it (`native/apps/void-native`, `Places::around`), with the run's own folders in the place of the player's.
+///
+/// `place`: a folder of the benchmark's own. The player's native settings are copied into its [`folder`], and `config` is written over them there.
+pub(super) fn for_benchmark(state:&Launcher,config:&Config,run:&benchmark::Run,place:&Path)->Reply<(Command,Command)>{
+ validate(config)?;runs_with(config)?;
+ if state.root.join(".void-update/pending").exists(){return Err("An update is pending. Finish the update first.".into())}
+ let bin=state.root.join("bin");let exe=bin.join("void-native.exe");
+ if !exe.is_file(){return Err("The native engine is not in this build. Run Build VOID.cmd, or choose the Classic engine in Settings.".into())}
+ let game=PathBuf::from(config.game.trim().trim_matches('"'));if !game_ok(&game){return Err("Select your game folder first.".into())}
+ let home=state.root.join("native");let logs=state.root.join("logs").join("native");
+ let cache=storage::runtime_cache(&state.root)?.join("native");
+ for dir in [&home,&logs,&cache,&run.data]{fs::create_dir_all(dir).map_err(err)?;}
+ benchmark_settings(&state.data,place,config)?;run.write_ini(config)?;
+ let mut warm=Command::new(exe);
+ warm.arg("warm").arg(game.join("game_scarlett_master.exe")).arg(&home).arg(&run.data).arg(&cache).arg(&bin).arg(logs.join("game.log")).current_dir(&bin);
+ warm.env_remove("VOID_NATIVE_THREADS");
+ if let Some(n)=config.values.get("LARP_PRELOAD_THREADS").filter(|v|*v!="auto"){warm.env("VOID_NATIVE_THREADS",n);}
+ let mut play=Command::new(home.join("void-game.exe"));
+ play.env("DARNER_GAME_DIR",&game).env("DARNER_DATA_DIR",&run.data).env("DARNER_CACHE_DIR",&cache).env("DARNER_HOME",&home)
+  .env("DARNER_DLSS_PATH",bin.join("dlss")).env("DARNER_FSR_PATH",bin.join("fsr")).env("VOID_STREAMLINE_PATH",bin.join("streamline"));
+ for (key,value) in menus(&state.root,config){play.env(key,value);}
+ play.env("VOID_LAUNCH_INI",&run.launch_ini).env("DARNER_CONTROLS_INI",&run.controls_ini);
+ play.env("VOID_BENCHMARK","1").env("VOID_BENCHMARK_SETTINGS",folder(place));
+ for cmd in [&mut warm,&mut play]{
+  for key in ["VOID_MFG_DLL","DARNER_NO_MODS","DARNER_MODS_DIR","DARNER_PROFILE","DARNER_LOG_FILE"]{cmd.env_remove(key);}
+  mod_manager::configure(&state.root,"native",cmd,false)?;
+  app_maker::configure_launch(cmd,false);
+ }
+ Ok((warm,play))
+}
+
+/// The settings a run is measured with: the player's own native ones, and all that the launcher knows from `config`.
+fn benchmark_settings(data:&Path,place:&Path,config:&Config)->Reply<()>{
+ let (from,to)=(folder(data),folder(place));fs::create_dir_all(&to).map_err(err)?;
+ for name in [SETTINGS,MENU]{if from.join(name).is_file(){fs::copy(from.join(name),to.join(name)).map_err(err)?;}}
+ // (From an engine that was not chosen before, everything both know is written.)
+ let mut before=config.clone();before.values.insert(KEY.into(),"classic".into());
+ write_from(place,config,&before)?;
+ // (VIrage leaves out what comes before the game itself, as with Classic.)
+ let path=to.join(SETTINGS);let text=text_of(&path)?.unwrap_or_default();
+ write(&path,&put(&text,"skip_intro","off",Some(SECTION)))
 }
 
 #[cfg(test)]
@@ -270,6 +324,23 @@ mod tests{
   write_from(t.path(),&c,&c).unwrap();
   let text=fs::read_to_string(folder(t.path()).join(SETTINGS)).unwrap();
   assert_eq!([value(&text,"upscaler"),value(&text,"resolution")],[Some("dlss"),None]);
+ }
+ #[test]fn a_benchmark_has_the_players_settings_and_changes_none(){
+  let t=tempfile::tempdir().unwrap();let (data,place)=(t.path().join("data"),t.path().join("place"));
+  let c=config(&[("LARP_FRAME_GENERATION","3x"),("LARP_FRAME_GENERATOR","mvfg")]);write_from(&data,&c,&c).unwrap();
+  let own=folder(&data).join(SETTINGS);fs::write(&own,put(&fs::read_to_string(&own).unwrap(),"hdr","on",Some(SECTION))).unwrap();
+  let before=fs::read(&own).unwrap();
+  let mut run=c.clone();run.profile="series-s".into();
+  for (k,v) in [("LARP_FRAME_GENERATION","off"),("LARP_FRAME_GENERATOR","off"),("LARP_UPSCALER","fsr")]{run.values.insert(k.into(),v.into());}
+  benchmark_settings(&data,&place,&run).unwrap();
+  let text=fs::read_to_string(folder(&place).join(SETTINGS)).unwrap();
+  for (k,v) in [("hdr","on"),("frame_generation","off"),("upscaler","fsr"),("skip_intro","off"),("resolution","2560x1440")]{assert_eq!(value(&text,k),Some(v),"{k}");}
+  assert_eq!(value(&fs::read_to_string(folder(&place).join(MENU)).unwrap(),"console"),Some("series-s"));
+  assert_eq!(fs::read(&own).unwrap(),before);
+ }
+ #[test]fn a_benchmark_wants_what_native_has(){
+  assert!(runs_with(&config(&[("LARP_RESOLUTION","3440x1440")])).is_ok());
+  for (k,v) in [("LARP_RESOLUTION","2560x1080"),("LARP_UPSCALER","dittosr")]{assert!(runs_with(&config(&[(k,v)])).is_err(),"{v}");}
  }
  #[test]fn a_file_that_is_no_text_is_left_alone(){
   let t=tempfile::tempdir().unwrap();let title=folder(t.path());fs::create_dir_all(&title).unwrap();

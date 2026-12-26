@@ -224,6 +224,7 @@ what was in it, for it is often asked for again.
 - A place a read is still going to rests until the read has landed (`reads::into`).
 - When nothing is left the engine asks again next frame. After 16 refusals in a row we wait up to a millisecond for something to come back.
 
+While the game plays the engine's budgets go by what is free of the card's memory (`streamed::follow`; `DARNER_STREAM_FOLLOW=0`: they stay).
 How much the engine aims for (its *budget*) is the console's. A card with less than 10 GiB, or a figure of the player's, lowers it by the same ratio
 for every category.
 

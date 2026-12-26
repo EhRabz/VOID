@@ -403,8 +403,8 @@ impl State {
             barrier(&list, buffer, Use::Shown, Use::Target);
             self.pass.draw(&self.device, &list, n as u32, *view, frame.canvas, pictures.of.0, chain.format, &laid)?;
             for pane in &frame.panes {
-                let sheet = Sheet::of(&mut self.sheets, &self.device, pane, self.air.fence.GetCompletedValue());
-                if let Err(why) = sheet.and_then(|at| self.pass.lay(&self.device, &list, chain.format, pane, at, chain.white)) {
+                let sheet = Sheet::of(&mut self.sheets, &self.device, pane, chain.white, self.air.fence.GetCompletedValue());
+                if let Err(why) = sheet.and_then(|at| self.pass.lay(&self.device, &list, chain.format, pane, at)) {
                     note(&mut self.whys, format!("a panel: {why}"));
                 }
             }

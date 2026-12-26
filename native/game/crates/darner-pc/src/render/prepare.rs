@@ -81,8 +81,9 @@ struct Ready {
 }
 
 impl Ready {
-    /// (2 did not know which pipelines fade in a first start: [`super::ahead::in_order`].)
-    const TAG: &[u8; 8] = b"HPCDONE3";
+    /// (2 did not know which pipelines fade in a first start: [`super::ahead::in_order`]. 3 could be said though Windows kept nothing:
+    /// [`driver::without_its_own`].)
+    const TAG: &[u8; 8] = b"HPCDONE4";
 
     /// `head`: names the card and what belongs to it ([`compiled::card`]). `files`: a file that is another one has another length or time.
     fn new(folder: &Path, program: &Path, head: &[u8], files: &[PathBuf]) -> Ready {
@@ -493,7 +494,7 @@ impl ByGame {
 /// Compiles everything that is missing. This is all such a process does; behind [`super::card`].
 pub fn compile_everything(places: &Places, threads: usize) -> Result<(), String> {
     let card::Card { device, graphics, .. } = card::get().ok_or("PC renderer: there is no device")?;
-    let (compiled, _, drawn) = kept(device, graphics, folder(places).as_deref());
+    let (compiled, _, drawn) = kept(device, graphics, folder(places).as_deref(), false);
     let compiled = compiled.ok_or("PC renderer: pipelines cannot be kept")?;
     let finished = finished(device, folder(places).as_deref());
     let pack = Pack::open(&places.programs)?.with_others(std::env::var_os("DARNER_PC_RENDER_SWAP").map(Into::into));
@@ -515,6 +516,7 @@ fn finished(device: &ID3D12Device, folder: Option<&Path>) -> Option<Finished> {
         tracing::info!("PC renderer: Windows keeps nothing for this driver");
         return None;
     };
+    tracing::info!("PC renderer: Windows' file for this driver is {} MiB (D3DSCache\\{})", place.bytes >> 20, place.name);
     let opened = compiled::card(device).and_then(|head| Finished::open(folder, &head, &place).map_err(|e| e.to_string()));
     opened.inspect_err(|why| tracing::warn!(why, "PC renderer: what is finished cannot be written down")).ok()
 }

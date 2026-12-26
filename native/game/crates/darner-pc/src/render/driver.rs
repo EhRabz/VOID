@@ -29,9 +29,13 @@ const WAKE: &[u8] = include_bytes!("../../shaders/wake.dxil");
 /// Where such files are, below the user's `AppData\Local`.
 const FOLDERS: [&str; 5] = [r"NVIDIA\DXCache\", r"D3DSCache\", r"AMD\DxCache\", r"AMD\DxcCache\", r"Intel\ShaderCache\"];
 
-/// Windows lets a program switch those copies off where the PC is set up for developers. What came of it, for the log.
+/// Windows lets a program switch the driver's own copies off where the PC is set up for developers. What came of it, for the log. For play alone: whoever
+/// compiles before it leaves them on, for what the driver has just had it does not compile twice, and they are deleted behind that ([`forget`]).
+///
+/// (Windows' file for the driver, `IMPLICIT_D3D_CACHE_FOR_DRIVER`, is never switched off with them: it has the finished half of every pipeline. Up to 2.0.3
+/// it was, and on such a PC all that was compiled before play took up to 700 ms once more when it was first drawn with.)
 pub(super) fn without_its_own(device: &ID3D12Device) -> &'static str {
-    let kinds = D3D12_SHADER_CACHE_KIND_FLAG_IMPLICIT_D3D_CACHE_FOR_DRIVER | D3D12_SHADER_CACHE_KIND_FLAG_IMPLICIT_DRIVER_MANAGED;
+    let kinds = D3D12_SHADER_CACHE_KIND_FLAG_IMPLICIT_DRIVER_MANAGED;
     // SAFETY: a plain call.
     match device.cast::<ID3D12Device9>().and_then(|d| unsafe { d.ShaderCacheControl(kinds, D3D12_SHADER_CACHE_CONTROL_FLAG_DISABLE) }) {
         Ok(()) => "is off",

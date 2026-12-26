@@ -1,5 +1,6 @@
 //! The small panel, 1.0.5's `overlay/painted/small.rs`: one line in the style of the others, the frame rate (and with frame
-//! generation the rate shown), then unless hidden the frame time and the 1 % low.
+//! generation the rate shown), then unless hidden the frame time and the 1 % low; since 2.0.4 how busy the processor and its
+//! busiest thread are.
 
 use super::canvas::{Align, Canvas};
 use super::{Counts, version};
@@ -37,6 +38,12 @@ pub(super) fn paint(s: &Counts, height: u32) -> Canvas {
         parts.push((format!("FG({times}x)"),400,O_LABEL));
         parts.push((format!("{:.0} FPS",s.screen_fps),600,O_CYAN));
     }
+    if let Some(cpu) = s.cpu {
+        parts.push(("CPU".into(), 400, O_LABEL));
+        parts.push((format!("{:.0}%", cpu.all), 600, O_WHITE));
+        parts.push(("Thread".into(), 400, O_LABEL));
+        parts.push((format!("{:.0}%", cpu.most), 600, O_WHITE));
+    }
     let size = 16.0;
     let pad = 18.0;
     let gaps: Vec<f32> = parts
@@ -45,6 +52,10 @@ pub(super) fn paint(s: &Counts, height: u32) -> Canvas {
         .map(|(i, p)| {
             if i == 0 {
                 0.0
+            } else if p.0 == "CPU" || p.0 == "Thread" {
+                14.0
+            } else if parts[i - 1].0 == "CPU" || parts[i - 1].0 == "Thread" {
+                6.0
             } else if p.1 == 600
                 && parts[i - 1].1 == 400
                 && parts[i - 1].0 != "FG"

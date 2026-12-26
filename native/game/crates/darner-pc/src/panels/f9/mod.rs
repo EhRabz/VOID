@@ -1,10 +1,11 @@
 //! The performance panel in the upper left corner: the one of 1.0.5 (`larp-gpu/src/overlay`). F9 goes through its sizes: small (one line: VOID's
-//! version, the frame rate, the frame time and the 1 % low, and what frame generation makes of it), medium ([`medium`]) and off.
+//! version, the frame rate, the frame time and the 1 % low, what frame generation makes of it, and how busy the processor is), medium ([`medium`]) and off.
 //!
 //! How it is drawn is 1.0.5's own source ([`small`] with [`canvas`], [`text`] with [`font`]). The numbers are the native engine's: rows of 1.0.5 that
 //! count how the Classic engine translates (what a frame copies, where its memory's limit is) have nothing to say here and are left out.
 #[rustfmt::skip]
 mod canvas;
+mod cpu;
 #[rustfmt::skip]
 mod font;
 mod medium;
@@ -96,12 +97,14 @@ struct Counts {
     generation: Option<(u32, &'static str)>,
     /// The frames a second the screen shows.
     screen_fps: f64,
+    /// How busy the processor is, once that is known.
+    cpu: Option<cpu::Load>,
 }
 
 impl Counts {
     /// `times`: of the last minute's frames, the oldest first. The rate is that of the last `over` milliseconds.
     fn now(times: &[f32], over: f32) -> Counts {
-        let mut counts = Counts::of(times, over);
+        let mut counts = Counts { cpu: cpu::load(), ..Counts::of(times, over) };
         if let Some((generated, who)) = render::generate::making() {
             counts.generation = Some((generated + 1, who));
             counts.screen_fps = render::frames::with_generated().map_or(counts.fps, f64::from);
@@ -118,7 +121,7 @@ impl Counts {
             (n, sum) = (n + 1, sum + ms);
         }
         let (fps, frame_ms) = if sum > 0.0 { (f64::from(n) * 1000.0 / f64::from(sum), f64::from(sum) / f64::from(n)) } else { (0.0, 0.0) };
-        Counts { fps, frame_ms, lows: lows(times), generation: None, screen_fps: fps }
+        Counts { fps, frame_ms, lows: lows(times), generation: None, screen_fps: fps, cpu: None }
     }
 }
 
@@ -198,6 +201,8 @@ mod tests {
         assert!(line(&counts, [60, 40]).is_none());
         let alone = line(&Counts::of(&[20.0; 200], 500.0), [2560, 1440]).unwrap();
         assert!(alone.size[0] < pane.size[0]);
+        let busy = Counts { cpu: Some(cpu::Load { all: 34.0, most: 78.0 }), ..counts };
+        assert!(line(&busy, [2560, 1440]).unwrap().size[0] > pane.size[0]);
     }
 
     /// The small panel's texels in `VOID_F9_SHOT` (a .ppm file) over a grey picture, to compare with 1.0.5's.
@@ -205,7 +210,7 @@ mod tests {
     #[ignore = "writes a picture; run with VOID_F9_SHOT"]
     fn picture() {
         let Some(path) = std::env::var_os("VOID_F9_SHOT") else { return };
-        let counts = Counts { fps: 60.0, frame_ms: 16.7, lows: Some([1000.0 / 56.0; 3]), generation: Some((2, "MVFG")), screen_fps: 120.0 };
+        let counts = Counts { fps: 60.0, frame_ms: 16.7, lows: Some([1000.0 / 56.0; 3]), generation: Some((2, "MVFG")), screen_fps: 120.0, cpu: Some(cpu::Load { all: 34.0, most: 78.0 }) };
         let pane = line(&counts, [2560, 1440]).unwrap();
         let mut ppm = b"P6 2560 1440 255\n".to_vec();
         for y in 0..1440 {

@@ -16,3 +16,7 @@ __pycache__/
 /setup/native.json
 /bin/void-native.exe
 /bin/void-native.new
+# Made by wrangler, with the account in it
+/reports-service/.wrangler/
+/reports-service/node_modules/
+/reports-service/.dev.vars

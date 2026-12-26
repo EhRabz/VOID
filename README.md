@@ -1,4 +1,4 @@
-<!-- VOID 2.0.3: public release series; native updater. -->
+<!-- VOID 2.0.4: public release series; native updater. -->
 <div align="center">
 
 <img src="launcher/public/void.png" alt="VOID" width="340">
@@ -9,7 +9,7 @@
 
 · Developed by [EhRabz](https://github.com/EhRabz)
 
-![Version](https://img.shields.io/badge/version-2.0.3-white?style=flat-square)
+![Version](https://img.shields.io/badge/version-2.0.4-white?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-555555?style=flat-square)
 ![Status](https://img.shields.io/badge/status-experimental-orange?style=flat-square)
 ![License](https://img.shields.io/badge/license-GPL--3.0-555555?style=flat-square)
@@ -33,7 +33,7 @@ VOID remains under active development. Experimental features are evaluated again
 - **Native Windows launcher** — Rust and Tauri, with six visual themes, automatic settings persistence and first-run setup.
 - **Series X / Series S profiles** — select the console profile, resolution, display mode and frame-rate cap.
 - **Upscaling and frame generation** — DLSS, FSR, DittoSR and supported frame-generation backends, depending on hardware and installed runtimes.
-- **F9 performance HUD** — compact and detailed views of native FPS, frame generation, hardware, resolution, shader cache and frame-time graphs.
+- **F9 performance HUD** — compact and detailed views of native FPS, frame generation, processor and busiest thread, hardware, resolution, shader cache and frame-time graphs.
 - **F10 in-game menu** — quick and fullscreen layouts, the same tabs as the launcher's Settings and live control rebinding.
 - **Screen Effects** — switches and sliders for vignettes, dark edges, lens flare, heat haze, depth of field, motion blur and more.
 - **App Maker** — create native in-game phone apps with custom home-screen icons, menus, command parameters and live publishing.
@@ -44,7 +44,7 @@ VOID remains under active development. Experimental features are evaluated again
 - **Benchmark** — repeatable camera flights powered by [VIrage](https://github.com/VIrage-bench/VIrage), with variants, run history and a shareable picture.
 - **Performance controls** — recording workers, GPU detiling, heap preparation and optional engine settings.
 - **Shader cache controls** — full precompile by default, adaptive compilation workers, headless Warm Cache and confirmed Clear Cache.
-- **Live console** — default-on auto-scroll, Copy All and saved session logs.
+- **Live console** — default-on auto-scroll, Copy log for Discord and saved session logs.
 
 ## Engines
 
@@ -59,7 +59,7 @@ Choose the engine on the Play screen or at the top of **Settings**.
 | Screen Effects | All | Motion blur |
 | Mods | DLL, ASI, VISE and title script mods | DLL, ASI, VISE and title script mods |
 | App Maker, PC programs on the phone | Yes | Yes |
-| Benchmark | No | Yes |
+| Benchmark | Yes | Yes |
 
 **Native needs** Resizable BAR, a graphics card with mesh shaders and ray tracing (RTX 20, RX 6000 or newer) and a current driver. Its first start makes a file of about 1 GB from your game and then warms the shaders for your card, which needs about 7 GB of free space. A bar shows the time left, and **Stop** keeps what is ready. If your PC can't run it, VOID says why and offers Classic.
 
@@ -133,7 +133,9 @@ App Maker integrates user-created apps into the native in-game phone without mod
 
 Apps are stored in `%LOCALAPPDATA%\VOID\apps`. Some commands remain unavailable until the relevant native runtime implementation is added. Only supported commands are expected to execute.
 
-## Current version: 2.0.3
+## Current version: 2.0.4
+
+2.0.4 runs the Benchmark tab with the native engine too, keeps the shaders it warms on PCs with Windows' Developer Mode on, and lowers streamed detail before the graphics card runs out of memory. It fixes the flashing screen and the smeared large F9 panel in Native, shows processor use in F9, and adds Copy log, Send log and reports that are only sent if you allow them.
 
 2.0.3 puts the native engine's trainer into App Maker, with a ready-made Trainer app, gives Jason his own sideways phone hold, and fixes App Maker's command search and Villain Wear in Native.
 
@@ -186,13 +188,13 @@ The focus remains on native performance and visual correctness. Experimental opt
 
 For meaningful comparisons, use the same console profile, resolution, upscaler, save, route and capture mode. Test cold startup separately with Clear Cache, then repeat with a populated cache for steady-state benchmarks. Keep frame generation disabled for native comparisons and repeat tests when possible.
 
-Logs are saved under `%LOCALAPPDATA%\VOID\logs`. Settings are stored in `%LOCALAPPDATA%\VOID\launcher\launch.ini`. Hardware telemetry is local; NVIDIA sampling may be unavailable on unsupported systems.
+Logs are saved under `%LOCALAPPDATA%\VOID\logs`. **Copy log** in the Console copies the last one without your Windows user name. VOID sends reports only if you allow it when it asks, or when you press **Send log**; the service that takes them is in [`reports-service`](reports-service/README.md). Settings are stored in `%LOCALAPPDATA%\VOID\launcher\launch.ini`. Hardware telemetry stays on your PC, apart from what a report you allowed says; NVIDIA sampling may be unavailable on unsupported systems.
 
 When opening an [issue](https://github.com/EhRabz/VOID/issues), include your VOID version, CPU, GPU, RAM, driver version, graphics settings, reproduction steps and relevant logs. Review logs for personal paths or other private information before sharing them.
 
 ## Project status
 
-VOID 2.0.3 continues public versioning while both engines remain experimental development projects. Rendering issues, instability and hardware-specific incompatibilities are possible. Performance gains are not guaranteed.
+VOID 2.0.4 continues public versioning while both engines remain experimental development projects. Rendering issues, instability and hardware-specific incompatibilities are possible. Performance gains are not guaranteed.
 
 The source package has passed local source, version, cache, packaging and App Maker checks. A final Windows build and gameplay regression test are still required before distributing the compiled public executable.
 

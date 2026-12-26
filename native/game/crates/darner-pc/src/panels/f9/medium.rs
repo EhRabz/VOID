@@ -213,6 +213,10 @@ impl Facts {
             rows.push(line(i18n::text(key), self.counts.lows.map_or("-".into(), |lows| rate_and_time(lows[i])), tone));
         }
         rows.extend(self.busy.map(|busy| line("GPU", format!("{busy:.0}%"), Tone::Value)));
+        if let Some(cpu) = self.counts.cpu {
+            rows.push(line("CPU", format!("{:.0}%", cpu.all), Tone::Value));
+            rows.push(line("Highest CPU thread", format!("{:.0}%", cpu.most), Tone::Value));
+        }
         if let Some(m) = self.memory {
             rows.push(line("RAM used/free", format!("{:.1}/{:.1} GB", gb(m.used), gb(m.free)), Tone::Value));
             rows.push(line("Commit", format!("{:.1} GB", gb(m.committed)), Tone::Value));
@@ -281,7 +285,7 @@ pub(super) mod tests {
     fn facts() -> Facts {
         let times: Vec<f32> = (0..2000).map(|i| if i % 90 == 0 { 34.0 } else { 20.0 + (i % 7) as f32 * 0.4 }).collect();
         Facts {
-            counts: Counts { generation: Some((2, "MVFG")), screen_fps: 94.0, ..Counts::of(&times, 1000.0) },
+            counts: Counts { generation: Some((2, "MVFG")), screen_fps: 94.0, cpu: Some(super::super::cpu::Load { all: 34.0, most: 78.0 }), ..Counts::of(&times, 1000.0) },
             times,
             card: "NVIDIA GeForce RTX 3080 Ti".into(),
             processor: "12th Gen Intel(R) Core(TM) i9-12900K".into(),
@@ -305,7 +309,7 @@ pub(super) mod tests {
         let panel = facts().panel(0);
         let all = says(&panel);
         for line in [
-            "Resolution|2560 x 1440", "Upscaling|DLSS Quality", "Frame generation|MVFG 2x", "GPU|97%", "RAM used/free|21.0/10.0 GB", "Commit|14.0 GB",
+            "Resolution|2560 x 1440", "Upscaling|DLSS Quality", "Frame generation|MVFG 2x", "GPU|97%", "CPU|34%", "Highest CPU thread|78%", "RAM used/free|21.0/10.0 GB", "Commit|14.0 GB",
             "VRAM|9.0 / 11.0 GB", "shared|1.0 / 15.0 GB", "Shader cache H/M|9000/41", "Compile jobs/s|3.5", "Compile workers|8/8",
             "RAM/commit free MiB|10240/30720", "pipelines|9041", "compiling|8 now, 4 queued",
         ] {
@@ -314,7 +318,7 @@ pub(super) mod tests {
         assert!(panel.columns > COLUMNS, "the processor's name is longer than that");
         // What nobody knows yet has no number, and nothing is divided by nought.
         let none = says(&Facts::default().panel(0));
-        assert!(none.contains("1% low|-") && none.contains("-|fps") && !none.contains("VRAM"), "{none}");
+        assert!(none.contains("1% low|-") && none.contains("-|fps") && !none.contains("VRAM") && !none.contains("thread"), "{none}");
     }
 
     #[test]

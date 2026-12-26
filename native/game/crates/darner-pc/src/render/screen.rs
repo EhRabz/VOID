@@ -296,8 +296,8 @@ impl State {
             };
             self.pass.draw(&self.device, &list, n as u32, *view, canvas, picture_is, shown, &laid)?;
             for pane in &panes {
-                let sheet = Sheet::of(&mut self.sheets, &self.device, pane, self.air.fence.GetCompletedValue());
-                let laid = sheet.and_then(|at| self.pass.lay(&self.device, &list, shown, pane, at, chain.white));
+                let sheet = Sheet::of(&mut self.sheets, &self.device, pane, chain.white, self.air.fence.GetCompletedValue());
+                let laid = sheet.and_then(|at| self.pass.lay(&self.device, &list, shown, pane, at));
                 // (The picture is shown without it, then.)
                 if let Err(why) = laid {
                     note(&mut self.whys, format!("a panel: {why}"));
@@ -452,6 +452,8 @@ struct Sheet {
     at: *mut u32,
     texels: usize,
     has: Arc<Pane>,
+    /// As [`Laid::white`], as it stands in front of the texels.
+    white: f32,
     /// The present that read it last ([`Air`]); [`u64::MAX`]: the one that is made now.
     until: u64,
 }
@@ -459,15 +461,20 @@ struct Sheet {
 // SAFETY: `at` is the buffer's own memory, which anybody may write who has the sheet.
 unsafe impl Send for Sheet {}
 
+/// Words in front of a panel's texels: where it begins, how large it is, how bright white is ([`Laid::white`]), and three that say nothing. (Why they are
+/// there and not constants of the list: `pane` in `shaders/screen.hlsl`.)
+const HEAD: usize = 8;
+
 impl Sheet {
-    /// Where the card finds `pane`; the card is through with every present up to `done`. A sheet has a panel for as long as that is shown; then
+    /// Where the card finds `pane` (for a screen as `white` says); the card is through with every present up to `done`. A sheet has a panel for as long as
+    /// that is shown; then
     /// another gets it.
-    fn of(all: &mut Vec<Sheet>, device: &ID3D12Device, pane: &Arc<Pane>, done: u64) -> Result<u64, String> {
+    fn of(all: &mut Vec<Sheet>, device: &ID3D12Device, pane: &Arc<Pane>, white: f32, done: u64) -> Result<u64, String> {
         // (The card reads as many as the size says, whether they are there or not.)
         if pane.texels.len() != pane.size.iter().map(|&n| n as usize).product::<usize>() {
             return Err(format!("{} texels for {:?}", pane.texels.len(), pane.size));
         }
-        let i = match all.iter().position(|s| Arc::ptr_eq(&s.has, pane)) {
+        let i = match all.iter().position(|s| Arc::ptr_eq(&s.has, pane) && s.white == white) {
             Some(i) => i,
             None => {
                 let texels = pane.texels.len();
@@ -481,9 +488,14 @@ impl Sheet {
                         all.len() - 1
                     }
                 };
-                // SAFETY: there is room for as many; nobody reads it now.
-                unsafe { std::ptr::copy_nonoverlapping(pane.texels.as_ptr(), all[i].at, texels) };
-                all[i].has = pane.clone();
+                let ([x, y], [width, height]) = (pane.at, pane.size);
+                let head: [u32; HEAD] = [x, y, width, height, white.to_bits(), 0, 0, 0];
+                // SAFETY: there is room for the head and as many; nobody reads it now.
+                unsafe {
+                    std::ptr::copy_nonoverlapping(head.as_ptr(), all[i].at, HEAD);
+                    std::ptr::copy_nonoverlapping(pane.texels.as_ptr(), all[i].at.add(HEAD), texels);
+                }
+                (all[i].has, all[i].white) = (pane.clone(), white);
                 i
             }
         };
@@ -495,7 +507,7 @@ impl Sheet {
     fn new(device: &ID3D12Device, texels: usize, has: Arc<Pane>) -> Result<Sheet, String> {
         let desc = D3D12_RESOURCE_DESC {
             Dimension: D3D12_RESOURCE_DIMENSION_BUFFER,
-            Width: 4 * texels.max(1) as u64,
+            Width: 4 * (HEAD + texels.max(1)) as u64,
             Height: 1,
             DepthOrArraySize: 1,
             MipLevels: 1,
@@ -512,7 +524,7 @@ impl Sheet {
                 .map_err(err("memory for a panel"))?;
             let buffer = buffer.ok_or("no memory for a panel")?;
             buffer.Map(0, Some(&D3D12_RANGE::default()), Some(&mut at)).map_err(err("memory for a panel"))?;
-            Ok(Sheet { buffer, at: at.cast(), texels, has, until: 0 })
+            Ok(Sheet { buffer, at: at.cast(), texels, has, white: 0.0, until: 0 })
         }
     }
 }
@@ -880,7 +892,7 @@ impl Pass {
         Ok(made)
     }
 
-    /// Lays a panel over what [`Self::draw`] has drawn; its texels are at `sheet` for the card. `white`: as [`Laid::white`].
+    /// Lays a panel over what [`Self::draw`] has drawn; it is at `sheet` for the card ([`Sheet::of`]).
     ///
     /// # Safety
     /// The list [`Self::draw`] was called with last, still open; the sheet lives until it has run.
@@ -891,16 +903,13 @@ impl Pass {
         format: DXGI_FORMAT,
         pane: &Pane,
         sheet: u64,
-        white: f32,
     ) -> Result<(), String> {
         let pipeline = self.pipeline(device, format, true)?;
         let ([x, y], [width, height]) = (pane.at, pane.size);
-        let constants = [x, y, width, height, white.to_bits()];
         let room = RECT { left: x as i32, top: y as i32, right: (x + width) as i32, bottom: (y + height) as i32 };
         // SAFETY: the caller's.
         unsafe {
             list.SetPipelineState(&pipeline);
-            list.SetGraphicsRoot32BitConstants(0, constants.len() as u32, constants.as_ptr().cast(), 0);
             list.SetGraphicsRootShaderResourceView(1, sheet);
             list.RSSetScissorRects(&[room]);
             list.DrawInstanced(3, 1, 0, 0);

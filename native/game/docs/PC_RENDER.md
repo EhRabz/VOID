@@ -350,6 +350,10 @@ A texture's change of layout names exactly what is done in the layout it is writ
 sides such a change costs the card 2.6 us, with the use named 0.5 us, whatever else is in the call (`barriers_cost.rs` measures it). With 2,000 to
 3,000 changes a frame that was 1 to 1.6 ms.
 
+One wait is ours alone: the program that adds up the picture's brightness (`ADDS_UP_BRIGHTNESS` in `recorder.rs`) runs right behind the ones that empty
+its numbers, and the engine says no barrier between them. A barrier of memory goes before it, as in the Classic engine. (Without it the
+whole picture flashed when the player was out of breath.)
+
 ## The recorder
 
 `recorder.rs`: one for each context of the engine. It opens a list at the first command, compares the context with what the list has, and sets
@@ -662,6 +666,9 @@ hears of neither then.
 
 Pixels are drawn four at a time, and at a panel's edge some of the four lie outside of it. Nobody sees what comes of those, but they read too, and
 memory given by its address alone has no length the card could hold them to: the first version lost the device. The shader keeps them inside.
+
+Where a panel lies and how large it is stands in front of its texels and not in the list's constants. NVIDIA's driver compiles programs again with constants
+fixed that never changed; with 621.47 F9's large panel was drawn with the small one's place and height, its last row repeated down to the end.
 
 ## Long frames
 

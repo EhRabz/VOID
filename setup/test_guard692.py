@@ -13,7 +13,7 @@ class Guard692(unittest.TestCase):
         versions=[json.loads(source(p))['version'] for p in [ROOT/'launcher/package.json',TAURI/'tauri.conf.json']]
         versions.append(re.search(r'^version = "([^"]+)"',source(TAURI/'Cargo.toml'),re.M)[1])
         versions.extend(re.findall(r'name = "void-launcher"\s+version = "([^"]+)"',source(TAURI/'Cargo.lock')))
-        self.assertEqual(versions,['2.0.3']*4)
+        self.assertEqual(versions,['2.0.4']*4)
 
     def test_full_build_marker(self):
         engine=source(ROOT/'setup/void_engine.py')

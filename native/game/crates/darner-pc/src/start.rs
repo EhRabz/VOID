@@ -6,7 +6,7 @@
 //!
 //! The order counts. What aims the engine's instructions elsewhere comes before what copies some of them; the settings before whom they concern;
 //! the card before the renderer; and last the system, which fills in what the program asks others for.
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use darner_core::Config;
 use windows_sys::Win32::System::Console::{GetStdHandle, STD_ERROR_HANDLE};
@@ -139,12 +139,54 @@ fn asks_for_room(mut arguments: impl Iterator<Item = String>) -> Option<u32> {
     arguments.next().filter(|_| asked)?.parse().ok().filter(|mib| [1024, 2048].contains(mib))
 }
 
+/// A run of the Benchmark tab plays in an empty folder, which VIrage makes: the settings it is to be measured with are in the one that
+/// `VOID_BENCHMARK_SETTINGS` names. The player's own are never in use then.
+fn settings_of_the_run(data: &Path) -> Result<(), String> {
+    let from = variable("VOID_BENCHMARK_SETTINGS").map(PathBuf::from).ok_or("the benchmark's settings are not named")?;
+    for name in ["settings-native.ini", "menu-native.ini"] {
+        let (from, to) = (from.join(name), data.join(name));
+        std::fs::copy(&from, &to).map_err(|e| format!("the benchmark's settings, {}: {e}", from.display()))?;
+    }
+    Ok(())
+}
+
+/// The engine reads the program's arguments too. A benchmark's are VIrage's (`run <game> --execute`), and are no more once we have read ours: the
+/// game begins as it does when it is played.
+fn without_arguments() {
+    use windows_sys::Win32::System::Environment::{GetCommandLineA, GetCommandLineW};
+    // SAFETY: the process's own two texts, which have an end and may be written; it has one thread that reads them yet.
+    unsafe {
+        let (wide, narrow) = (GetCommandLineW().cast_mut(), GetCommandLineA().cast_mut());
+        let end = program_ends((0..).map(|i| u32::from(*wide.add(i))));
+        *wide.add(end) = 0;
+        let end = program_ends((0..).map(|i| u32::from(*narrow.add(i))));
+        *narrow.add(end) = 0;
+    }
+}
+
+/// Where the program's name ends in a command line: behind its second quote, or before the first space.
+fn program_ends(line: impl Iterator<Item = u32>) -> usize {
+    let mut quoted = false;
+    for (i, c) in line.enumerate() {
+        match c {
+            0 => return i,
+            0x22 => quoted = !quoted,
+            0x20 | 0x09 if !quoted => return i,
+            _ => {}
+        }
+    }
+    0
+}
+
 /// Where the game begins; nothing: this process is not for playing.
 fn set_up() -> Result<Option<usize>, String> {
     if let Some(mib) = asks_for_room(std::env::args().skip(1)) {
         render::keep_room(mib)?;
         tracing::info!("the driver keeps {mib} MiB for this program's programs from the next start on");
         return Ok(None);
+    }
+    if mods::benchmark() {
+        without_arguments();
     }
     system::after_the_one_before();
     system::process();
@@ -171,6 +213,9 @@ fn set_up() -> Result<Option<usize>, String> {
         return Ok(None);
     }
     tracing::info!("the PC: {}", panels::pc());
+    if mods::benchmark() {
+        settings_of_the_run(&at.data)?;
+    }
     at.own = player::begins(&at.data, &at.game);
     render::begins_again(&places);
     // (Before anything of Direct3D, and before a mod that may look for it.)
@@ -271,6 +316,13 @@ fn crashes(at: &Folders, base: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_command_line_ends_behind_the_program() {
+        let ends = |line: &str| program_ends(line.bytes().map(u32::from).chain([0]));
+        assert_eq!(ends(r#""C:\a b\void-game.exe" run "C:\g\game.exe" --execute"#), 22);
+        assert_eq!([ends(r"C:\void-game.exe run x"), ends(r"C:\void-game.exe"), ends("")], [16, 16, 0]);
+    }
 
     #[test]
     fn an_error_is_said_with_its_causes() {
