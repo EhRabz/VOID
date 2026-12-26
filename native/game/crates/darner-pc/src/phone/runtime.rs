@@ -782,7 +782,8 @@ pub(crate) fn tick_commands() {
             {
                 let status = trainer_calls::execute(action).unwrap_or_else(|e| e);
                 tracing::info!(?action, %status, "VOID trainer: command result");
-                crate::phone::apps::set_status(status);
+                // (Empty: the trainer says how it went itself, once it has run.)
+                if !status.is_empty() { crate::phone::apps::set_status(status); }
             }
         }
     }

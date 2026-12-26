@@ -1,8 +1,13 @@
 import { nativeCatalog } from './app-native-catalog'
 import { vehicleModels } from './app-vehicle-models'
 import { trainerCatalogs } from './app-trainer-catalog'
-export function trainerCatalog(name:string){const types:Record<string,string>={SPAWN_VEHICLE:'vehicles',SPAWN_NPC:'peds',GIVE_ITEM:'items',GIVE_WEAPON:'weapons',GIVE_AMMO:'weapons'};return trainerCatalogs[types[name.replace('VOID::TRAINER_','')]]??[]}
-export type Command = {name:string,label:string,category:string,hash:string,sig:string,note:string,values?:string[],labels?:string[],custom?:'spawnPed'|'spawnVehicle'|'manual'}
+import { moreWeapons, trainerClasses } from './app-trainer-classes'
+import { loadouts, trainerOptions } from './app-trainer-options'
+const giveable=[...trainerCatalogs.weapons,...moreWeapons]
+export function trainerCatalog(name:string){if(name==='VOID::TRAINER_GIVE_WEAPON')return giveable;const types:Record<string,string>={SPAWN_VEHICLE:'vehicles',SPAWN_NPC:'peds',GIVE_ITEM:'items',GIVE_WEAPON:'weapons',GIVE_AMMO:'weapons'};return trainerCatalogs[types[name.replace('VOID::TRAINER_','')]]??[]}
+// The classes a command's list of names is sorted into, where it has any.
+export function trainerGroups(name:string){return name==='VOID::TRAINER_SPAWN_VEHICLE'?trainerClasses.vehicles:/^VOID::TRAINER_GIVE_(WEAPON|AMMO)$/.test(name)?trainerClasses.weapons:[]}
+export type Command = {name:string,label:string,category:string,hash:string,sig:string,note:string,values?:string[],labels?:string[],custom?:'spawnPed'|'spawnVehicle'|'manual',picks?:readonly (readonly [string,string])[],hint?:string}
 const pretty=(s:string)=>s.replace(/^_+/,'').toLowerCase().split('_').map(w=>w? w[0].toUpperCase()+w.slice(1):'').join(' ')
 const indexed=new Map(nativeCatalog.map(r=>[r[0],r]))
 function preset(category:string,label:string,name:string,sig:string,values:string[],labels:string[],note='Trainer preset using the validated native calling convention.'):Command {
@@ -35,6 +40,14 @@ export const trainerPresets:Command[]=[
  trainer('Weapons','Give weapon ammunition','GIVE_AMMO','u32,u32->',[trainerCatalogs.weapons[0].hash,'100'],['Weapon','Quantity']),
  trainer('World','Clock speed (ms per game minute)','CLOCK_RATE','u32->',['2000'],['Milliseconds (100–600000)']),
 ]
+// The options of the native engine's own trainer. A switch is asked for as toggle, on or off; a list by the number of its pick.
+const switchPicks=[['toggle','Switch on / off'],['on','On'],['off','Off']] as const
+const numbered=(names:readonly string[])=>names.map((n,i)=>[String(i),n] as const)
+export const optionPresets:Command[]=trainerOptions.map(([key,category,label,kind,note])=>{
+ const picks=kind==='switch'?switchPicks:kind==='once'?undefined:numbered(kind)
+ return {...trainer(category,label,'OPTION_'+key.toUpperCase(),picks?'pick->':'->',picks?[picks[0][0]]:[],picks?[kind==='switch'?'What it does':'Set to']:[]),picks,hint:['Native engine only.',note].filter(Boolean).join(' ')}
+})
+trainerPresets.push({...trainer('Weapons','Give a set of weapons','GIVE_LOADOUT','pick->',['0'],['Set']),picks:numbered(loadouts),hint:'Native engine only.'},...optionPresets)
 const trainerBounds:Record<string,readonly (readonly [number,number,boolean])[]>={
  WORLD_GRAVITY:[[0.02,3,false]], PLAYER_ALPHA:[[0,255,true]], VEHICLE_ALPHA:[[0,255,true]],
  VEHICLE_STOP:[], VEHICLE_GRAVITY:[[0,35,false]], VEHICLE_REFUEL:[],
@@ -136,7 +149,9 @@ case'i32':{const n=num(value);if(!Number.isInteger(n)||n<(t==='i32'?-2147483648:
 export function commandCode(c:Command,values:string[]){
  if(c.name.startsWith('VOID::TRAINER_')){
    const key=c.name.slice('VOID::TRAINER_'.length),bounds=trainerBounds[key];
-   if(bounds){if(values.length!==bounds.length)throw Error('Incorrect number of trainer parameters');
+   if(c.picks){if(values.length!==1||!c.picks.some(([v])=>v===values[0]))throw Error('Choose one from the list')
+   }else if(key.startsWith('OPTION_')){if(values.length)throw Error('Incorrect number of trainer parameters')
+   }else if(bounds){if(values.length!==bounds.length)throw Error('Incorrect number of trainer parameters');
      bounds.forEach(([lo,hi,integer],i)=>{const n=num(values[i]);if(n<lo||n>hi||(integer&&!Number.isInteger(n)))throw Error('Parameter '+(i+1)+' must be '+(integer?'an integer ':'')+'between '+lo+' and '+hi)});
    }else{
      const types=fields(c);if(values.length!==types.length)throw Error('Incorrect number of parameters');

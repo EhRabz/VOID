@@ -1,4 +1,4 @@
-<!-- VOID 2.0.2: public release series; native updater. -->
+<!-- VOID 2.0.3: public release series; native updater. -->
 <div align="center">
 
 <img src="launcher/public/void.png" alt="VOID" width="340">
@@ -9,7 +9,7 @@
 
 · Developed by [EhRabz](https://github.com/EhRabz)
 
-![Version](https://img.shields.io/badge/version-2.0.2-white?style=flat-square)
+![Version](https://img.shields.io/badge/version-2.0.3-white?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-555555?style=flat-square)
 ![Status](https://img.shields.io/badge/status-experimental-orange?style=flat-square)
 ![License](https://img.shields.io/badge/license-GPL--3.0-555555?style=flat-square)
@@ -126,13 +126,16 @@ App Maker integrates user-created apps into the native in-game phone without mod
 - **App editor:** create and manage apps, import custom icons and organize nested menus.
 - **Native phone integration:** custom home-screen tiles, phone display and supported command execution.
 - **Command browser:** supported commands appear directly in their categories. Unavailable commands are grouped at the bottom under **Not implemented yet**.
+- **Trainer app:** **Add the Trainer app** adds a finished app with the native engine's trainer: every option, vehicles and weapons by category. Each option is also a command for your own apps. Most of them work in the native engine only.
 - **Parameters:** changes apply to the draft automatically; no separate Apply Parameters button.
 - **PC programs:** **Add a PC program** in the **Phone** tab puts a program of your PC on the phone. Its window is drawn on the phone and hidden everywhere else, and mouse, keyboard or controller go to it. Esc, F12 or B goes back. **Project sideways** has your character hold the phone sideways, with the program in widescreen on its screen. Programs that run as administrator and most PC games can't be used this way. Only add programs you trust: they run with your normal Windows rights.
 - **Live Push:** publish changes to the running runtime, or save the app locally.
 
 Apps are stored in `%LOCALAPPDATA%\VOID\apps`. Some commands remain unavailable until the relevant native runtime implementation is added. Only supported commands are expected to execute.
 
-## Current version: 2.0.2
+## Current version: 2.0.3
+
+2.0.3 puts the native engine's trainer into App Maker, with a ready-made Trainer app, gives Jason his own sideways phone hold, and fixes App Maker's command search and Villain Wear in Native.
 
 2.0.2 brings the VOID menu row to the native engine's pause menu, removes the Achievements page, fixes the mouse stutter with VISF, and checks NVIDIA's shader heap.
 
@@ -189,7 +192,7 @@ When opening an [issue](https://github.com/EhRabz/VOID/issues), include your VOI
 
 ## Project status
 
-VOID 2.0.2 continues public versioning while both engines remain experimental development projects. Rendering issues, instability and hardware-specific incompatibilities are possible. Performance gains are not guaranteed.
+VOID 2.0.3 continues public versioning while both engines remain experimental development projects. Rendering issues, instability and hardware-specific incompatibilities are possible. Performance gains are not guaranteed.
 
 The source package has passed local source, version, cache, packaging and App Maker checks. A final Windows build and gameplay regression test are still required before distributing the compiled public executable.
 

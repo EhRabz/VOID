@@ -122,27 +122,43 @@ unsafe fn grant_ammo(b:usize,p:usize,hash:u32,qty:u32)->Result<&'static str,&'st
     let inv=unsafe{inventory(b,p)}?;
     if unsafe{add_ammo(b,inv,hash,qty)}{Ok("Ammunition transaction accepted")}else{Err("Ammunition rejected")}
 }
+/// Whether the character has weapon `hash` at `place`: 1 is on them (the weapon wheel), 2 is put away
+/// (owned, but not carried). The title's own look-up; its add asks it with the same two.
+unsafe fn has_weapon(b:usize,inv:usize,hash:u32,place:u32)->bool{
+    let find:unsafe extern "win64" fn(usize,*const u32,*const u32,*const u32)->usize=unsafe{core::mem::transmute(b+0x1aeeb20)};
+    let any=u32::MAX;
+    valid_ptr(unsafe{find(inv+0x190,&hash,&any,&place)})
+}
 unsafe fn grant_weapon(b:usize,p:usize,hash:u32,ammo:u32,equip:bool)->Result<&'static str,&'static str>{
     let inv=unsafe{inventory(b,p)}?;
-    let vt=read::<usize>(inv).ok_or("Inventory vtable unavailable")?;
-    let get_id=read::<usize>(vt+8).filter(|a|*a>=b&&*a<b+184995840).ok_or("Inventory ID function not in title")?;
-    let f:unsafe extern "win64" fn(usize)->u32=unsafe{core::mem::transmute(get_id)};
-    let inv_id=unsafe{f(inv)};
-    let mut desc=Aligned([0;0x90]);let cb=Aligned([0;0x110]);
-    u32_at(&mut desc.0,0x28,1);u32_at(&mut desc.0,0x2c,1);u32_at(&mut desc.0,0x64,hash);
-    u32_at(&mut desc.0,0x6c,inv_id);u32_at(&mut desc.0,0x70,0xe5191663);
-    u32_at(&mut desc.0,0x78,0xa1212100);u32_at(&mut desc.0,0x7c,2);
-    let mut tx=0;
-    let add:unsafe extern "win64" fn(usize,*mut u32,*const Aligned<0x90>,*const Aligned<0x110>)=unsafe{core::mem::transmute(b+0x2ee4c60)};
-    unsafe{add(inv+0x190,&mut tx,&desc,&cb)};
-    if !accepted(b,tx){return Err("Weapon transaction rejected");}
+    let carried=unsafe{has_weapon(b,inv,hash,1)};
+    let stored=unsafe{has_weapon(b,inv,hash,2)};
+    // One on the wheel already takes only the ammo: some kinds have a second place, and would be there twice.
+    if !carried {
+        let mut desc=Aligned([0;0x90]);let cb=Aligned([0;0x110]);
+        // +0x6c, the inventory it goes to, stays 0: then it goes on the wheel. With the character's own
+        // inventory there the title puts it away instead, and refuses one that is put away already.
+        u32_at(&mut desc.0,0x28,1);u32_at(&mut desc.0,0x2c,1);u32_at(&mut desc.0,0x64,hash);
+        u32_at(&mut desc.0,0x70,0xbc9403c8);
+        u32_at(&mut desc.0,0x78,0xa1212100);u32_at(&mut desc.0,0x7c,2);
+        let mut tx=0;
+        let add:unsafe extern "win64" fn(usize,*mut u32,*const Aligned<0x90>,*const Aligned<0x110>)=unsafe{core::mem::transmute(b+0x2ee4c60)};
+        unsafe{add(inv+0x190,&mut tx,&desc,&cb)};
+        if !accepted(b,tx){return Err("The game refused the weapon: the wheel may have no room for it");}
+    }
     let ammo_ok=unsafe{add_ammo(b,inv,hash,ammo)};
-    if equip {
+    // A weapon that was put away only goes on the wheel, not in the hand.
+    if equip && (carried || !stored) {
         let has:unsafe extern "win64" fn(usize,u32)->usize=unsafe{core::mem::transmute(b+0x1aeea60)};
         // Transaction can be asynchronous: only equip if engine reports ownership.
         if valid_ptr(unsafe{has(p,hash)}) {let f:unsafe extern "win64" fn(usize,u32,u8,i32,u8,u8,u32)=unsafe{core::mem::transmute(b+0x4aa2e50)};unsafe{f(p,hash,1,0,1,0,0)};}
     }
-    if ammo_ok {Ok("Weapon and ammo transactions accepted")}else{Ok("Weapon accepted; ammo rejected")}
+    Ok(match (carried,ammo_ok) {
+        (true,true)=>"Already on your weapon wheel; ammo added",
+        (true,false)=>"Already on your weapon wheel; its ammo is full",
+        (false,true)=>"Weapon and ammo are on your weapon wheel",
+        (false,false)=>"Weapon is on your weapon wheel; no ammo added",
+    })
 }
 
 unsafe fn create_npc(b:usize,p:usize,id:u32,dist:f32)->Result<&'static str,&'static str>{

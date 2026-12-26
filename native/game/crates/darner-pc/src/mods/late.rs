@@ -42,8 +42,8 @@ fn export(module: HMODULE, name: &CStr) -> Option<usize> {
     unsafe { GetProcAddress(module, name.as_ptr().cast()) }.map(|f| f as usize)
 }
 
-/// The program describes itself as large as the game's own is: ours has two sections more ([`crate::system::program`]), and VISE up to 0.9.10 and some
-/// title plugins know the game's build by that size. Windows has read the header long ago.
+/// The program describes itself as large as the game's own is: ours has two sections more ([`crate::system::program`]), and VISE up to 0.9.10, some
+/// title plugins and mods that are only a library (Villain Wear) know the game's build by that size. Windows has read the header long ago.
 ///
 /// # Safety
 /// `base` is the process's own program, whose original was `size` large.
@@ -152,18 +152,14 @@ fn title(list: &Path, base: usize) -> Result<(), String> {
     if failed.is_empty() { Ok(()) } else { Err(failed.join("; ")) }
 }
 
-/// Whether there is anything of this kind.
-pub(crate) fn wanted() -> bool {
-    std::env::var("DARNER_NO_MODS").is_ok_and(|v| v.trim() == "1") == false
-        && ["VOID_MOD_VISE_ROOT", "VOID_MOD_TITLE_LIST", "VOID_MOD_LAST"].iter().any(|name| std::env::var_os(name).is_some_and(|v| !v.is_empty()))
-}
-
 /// Starts all of them, in order: VISE, the title plugins, the last one. What fails leaves out what comes behind it; the game begins all the same.
+///
+/// The program's size is put right even if there is none of them: a mod of [`super::load_mods`] may be waiting for the game it knows.
 ///
 /// # Safety
 /// `base` is the process's own program, whose original was `size` large; all of ours is in place, and nothing of the game has run.
 pub(crate) unsafe fn start(base: usize, size: u32) {
-    if !wanted() {
+    if std::env::var("DARNER_NO_MODS").is_ok_and(|v| v.trim() == "1") {
         return;
     }
     let named = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);

@@ -55,6 +55,7 @@ unsafe fn execute_inner(b: usize, action: TrainerAction) -> Result<&'static str,
         RemovePlayerAllClothing => unsafe { wardrobe::player_all(b,player()?) },
         RemoveNearbyOuterwear(radius) => unsafe { wardrobe::nearby(b,player()?,radius) },
         RemoveNearbyAllClothing(radius) => unsafe { wardrobe::nearby_all(b,player()?,radius) },
+        Feature{..} | Loadout(_) => Err("Only in the Native engine"),
         SpawnVehicle(_) | SpawnNpc{..} | SpawnProp{..} | GiveItem{..} | GiveWeapon{..} | GiveAmmo{..} =>
             unsafe { spawn::start(b,action,player()?) },
         WorldGravity(scale) => {

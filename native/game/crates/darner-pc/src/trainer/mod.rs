@@ -391,6 +391,8 @@ impl Bits {
 static ON: Bits = Bits::new();
 /// The actions asked for and not run yet, bit per index.
 static ASKED: Bits = Bits::new();
+/// Those of [`ASKED`] a phone app asked for: how they went is shown there.
+static FROM_PHONE: Bits = Bits::new();
 /// The key bound to each option (a Windows virtual key; 0: none).
 static KEYS: [AtomicU16; 128] = [const { AtomicU16::new(0) }; 128];
 /// The weather picked by the weather actions (an index into [`WEATHERS`]).
@@ -1057,6 +1059,90 @@ fn step_group(g: usize, from: usize, back: bool) -> usize {
     list[if back { (at + n - 1) % n } else { (at + 1) % n }]
 }
 
+/// Sets row `i`, one with a list of its own ([`list_names`], but no [`GROUPS`] row), to its pick `to`.
+fn set_pick(i: usize, to: usize) {
+    if let Some(row) = row_of(i) {
+        row.pick.store(to % row.steps, Ordering::Relaxed);
+        match row.key {
+            "time_of_day" => TIME_PICKED.store(true, Ordering::Relaxed),
+            "weather_cycle" => *CYCLE_AT.lock().unwrap_or_else(|e| e.into_inner()) = None,
+            // Picked, and set when it runs.
+            "jason_profile" | "lucia_profile" => fire(i),
+            _ => {}
+        }
+    } else if let Some(g) = weather_group(i) {
+        let list = WEATHER_GROUPS[g];
+        WEATHER_PICK.store(list[to % list.len()], Ordering::Relaxed);
+    } else if ACTIONS.get(i).map(|d| d.key) == Some("weather_rain") {
+        RAIN_STRENGTH.store(to % RAIN_STEPS, Ordering::Relaxed);
+    }
+}
+
+/// What a phone app calls pick `to` of row `i`: a slider's by its number, as there is no slider to look at.
+fn pick_text(i: usize, to: usize) -> String {
+    match ACTIONS[i].key {
+        "wind" if to > 0 && to < WINDS.len() => format!("{} m/s", WINDS[to]),
+        "sea_level" if to != SEA_NORMAL && to < SEA_LEVELS.len() => format!("{:+} m", SEA_LEVELS[to]),
+        "wind" | "sea_level" => "the game's own".to_owned(),
+        _ => list_names(i).0.get(to).cloned().unwrap_or_default(),
+    }
+}
+
+/// An option a phone app asks for (App Maker's Trainer commands), by its name: what the app's status line says. Empty when the option
+/// says so itself once it has run.
+pub(crate) fn from_phone(action: crate::phone::apps::TrainerAction) -> Result<String, String> {
+    use crate::phone::apps::TrainerAction;
+    let text = |key: &str| darner_core::i18n::text(key).to_owned();
+    if locked() {
+        return Err("The trainer is off: dont_tempt_me is on in trainer.ini".to_owned());
+    }
+    if !ready() {
+        return Err(text("trainer.not_ready"));
+    }
+    let (key, value) = match action {
+        TrainerAction::Feature { key, value } => (key, usize::from(value)),
+        TrainerAction::Loadout(set) => {
+            let set = usize::from(set);
+            let named = LOADOUTS.get(set).ok_or("There is no such set of weapons")?;
+            give_loadout(set);
+            return Ok(darner_core::i18n::format("trainer.loadouts.note", &[&text(&format!("trainer.loadouts.{}", named.key))]));
+        }
+        _ => return Err("Not one of the trainer's options".to_owned()),
+    };
+    let i = action_index(key).ok_or_else(|| format!("The trainer has no {key}"))?;
+    let label = rows::label(i);
+    if is_list(i) && group_of(i).is_none() {
+        set_pick(i, value);
+        return Ok(format!("{label}: {}", pick_text(i, value)));
+    }
+    if ACTIONS[i].toggle {
+        let on = match value {
+            1 => true,
+            2 => false,
+            _ => !is_on(i),
+        };
+        // One of the fly camera's speeds, of the damage or of the ways to be hard to see takes the place of the other.
+        for row in GROUPS.iter().filter(|r| on && matches!(r.key, "fly_camera" | "damage" | "visibility")) {
+            let switches = || row.picks.iter().flat_map(|p| p.iter().copied());
+            if switches().any(|k| k == key) {
+                switches().for_each(|k| set_on(idx(k), false));
+            }
+        }
+        set_on(i, on);
+        note(format!("{key} {}", if on { "on" } else { "off" }));
+        return Ok(format!("{label}: {}", text(if on { "menu.choice.on" } else { "menu.choice.off" })));
+    }
+    if key == "all_off" {
+        fire(i);
+        return Ok(text("trainer.done.all_off"));
+    }
+    // First what is asked for, then the asking: the script thread may answer before this returns.
+    crate::phone::apps::set_status(label);
+    FROM_PHONE.with(|b| *b |= 1 << i);
+    fire(i);
+    Ok(String::new())
+}
+
 /// Weather row `i` steps (back when `back`): the weather goes to the script thread.
 pub fn step_list(i: usize, back: bool) {
     if let Some(g) = group_of(i) {
@@ -1460,6 +1546,14 @@ pub(crate) fn tick() {
             if asked >> i & 1 == 1 {
                 let text = run(&mut t, &c, ACTIONS[i].key);
                 note(text.to_owned());
+                let from_phone = FROM_PHONE.with(|b| {
+                    let was = *b >> i & 1 == 1;
+                    *b &= !(1 << i);
+                    was
+                });
+                if from_phone {
+                    crate::phone::apps::set_status(last_text(text, weather()));
+                }
             }
         }
         if spawn != 0 {
@@ -2799,6 +2893,27 @@ mod tests {
     fn name_hash() {
         assert_eq!(joaat("law"), 0x11ca_4541);
         assert_eq!(joaat("LAW"), joaat("law"));
+    }
+
+    /// The options phone apps can carry are the trainer's, each asked for as what it is.
+    #[test]
+    fn a_phone_app_has_every_option_but_the_rows_of_several() {
+        use crate::phone::apps::{FEATURES, FeatureKind, LOADOUT_COUNT};
+        for (i, d) in ACTIONS.iter().enumerate() {
+            let there = FEATURES.iter().find(|f| f.0 == d.key).map(|f| f.1);
+            let wanted = if group_of(i).is_some() {
+                None
+            } else if is_list(i) {
+                Some(FeatureKind::Pick(list_names(i).0.len() as u8))
+            } else if d.toggle {
+                Some(FeatureKind::Switch)
+            } else {
+                Some(FeatureKind::Once)
+            };
+            assert_eq!(there, wanted, "{}", d.key);
+        }
+        assert!(FEATURES.iter().all(|f| action_index(f.0).is_some()));
+        assert_eq!(usize::from(LOADOUT_COUNT), LOADOUTS.len());
     }
 
     #[test]

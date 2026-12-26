@@ -1,3 +1,14 @@
+# VOID 2.0.3 — The trainer in App Maker (2026-12-25)
+
+- **Trainer in App Maker** — All of the native engine's trainer options are now commands for your phone apps: player, weapons, vehicle, police, world, teleport, money, character, camera and story. A switch can turn an option on, off or over, and lists such as the weather or the time of day have a pick each. They work in the native engine only; Classic says so on the phone. They are new and untested.
+- **Trainer app** — **Add the Trainer app** in the Phone tab adds a finished app with all of it. Press Live Push and use it, or change it like any other app. The options that change your save ask first.
+- **Vehicles and weapons by category** — Spawn vehicle, Give weapon and Give ammunition sort their lists into categories, such as Sports, Boats or Handguns, and can show one category alone. Binoculars, the camera and the fishing rod are new in Give weapon. **Give a set of weapons** gives a basic, police, SWAT or heavy set.
+- **Give weapon** — A gun from the phone app now goes on the weapon wheel, in both engines. Before, VOID had the game put it away with the guns the character owns but does not carry, so it never showed on the wheel, and every further try said "Weapon transaction rejected". A gun that was put away goes on the wheel and not in the hand; one that is on the wheel already gets the ammo. This is new and untested.
+- **Lists in App Maker** — The category box is one line high, and the list below it is only as long as what is in it. A long list scrolls.
+- **Command search** — A command you click in the search results is now used at once. Before, while the game was running, the click was lost and you had to open the list and pick it a second time. The row also takes the command's name right away.
+- **Project sideways with Jason** — Jason now has a sideways hold of his own, in both engines, so his hand sits right on the phone. His jacket's sleeve flickered over the phone, so his jacket is hidden while he holds it sideways and is back as soon as he stops. This is new and untested.
+- **Villain Wear in Native** — The mod loads without VISF too. It knows the game by its size, and VOID only gave its own copy of the game the right size when certain other mods were on.
+
 # VOID 2.0.2 — Pause menu, VISF's mouse and the shader heap (2026-12-25)
 
 - **Mouse with VISF in Native** — Moving the camera no longer stutters while VISF is installed. VISF took the mouse from VOID for the whole session, because it did not find the place where it can share it. Now it does: VOID keeps the mouse, and VISF's scene camera and scroll wheel get it too. VOID makes its copy of the game's program again once for this.

@@ -55,6 +55,8 @@ unsafe fn execute_inner(b: usize, action: TrainerAction) -> Result<&'static str,
         RemovePlayerAllClothing => unsafe { wardrobe::player_all(b,player()?) },
         RemoveNearbyOuterwear(radius) => unsafe { wardrobe::nearby(b,player()?,radius) },
         RemoveNearbyAllClothing(radius) => unsafe { wardrobe::nearby_all(b,player()?,radius) },
+        // (`execute` hands these to `crate::trainer`.)
+        Feature{..} | Loadout(_) => Err("Not one of this backend's actions"),
         SpawnVehicle(_) | SpawnNpc{..} | SpawnProp{..} | GiveItem{..} | GiveWeapon{..} | GiveAmmo{..} =>
             unsafe { spawn::start(b,action,player()?) },
         WorldGravity(scale) => {
@@ -132,6 +134,8 @@ unsafe fn execute_inner(b: usize, action: TrainerAction) -> Result<&'static str,
     }
 }
 pub(super) fn execute(action: TrainerAction) -> Result<String,String> {
+    // The trainer's own options run on the script thread, by the title's script functions.
+    if let TrainerAction::Feature{..} | TrainerAction::Loadout(_) = action { return crate::trainer::from_phone(action); }
     if FAILED.load(Ordering::Acquire) { return Err("Trainer disabled after a fault; restart VOID".into()); }
     let b = super::base();
     if b == 0 || !compatible(b) { return Err("Trainer unavailable: title callsite verification failed".into()); }

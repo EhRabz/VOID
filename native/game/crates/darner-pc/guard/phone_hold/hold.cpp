@@ -14,10 +14,18 @@
 
 struct Pose { int32_t state; uint32_t hash; };
 static const Pose SIDEWAYS = {9, 0x44BEE6A3};
-// The phone in the hand: degrees about its three axes one after the other, and metres.
-static const float TURN[3] = {-44, -180, -9}, MOVE[3] = {0.064f, -0.040f, -0.068f};
-// The hand on the phone: turn, swing, roll; along the long side, away from her, along the short side; elbow; fingers.
-static const Hold HOLD = {{-1, -1, -3}, {0.010f, -0.002f, 0.013f}, -23, {{-3, -3, -3}, {-5, -5, -5}, {-5, -5, -5}, {-5, -5, -5}, {-5, -5, -5}}, {0, 0, 0, 0, 0}};
+// How somebody holds it.
+struct Way {
+    float turn[3], move[3];                             // the phone in the hand: degrees about its three axes one after the other, and metres
+    Hold hold;                                          // the hand on the phone: turn, swing, roll; along the long side, away, along the short side; elbow; fingers
+};
+static const Way HERS = {{-44, -180, -9}, {0.064f, -0.040f, -0.068f},
+    {{-1, -1, -3}, {0.010f, -0.002f, 0.013f}, -23, {{-3, -3, -3}, {-5, -5, -5}, {-5, -5, -5}, {-5, -5, -5}, {-5, -5, -5}}, {0, 0, 0, 0, 0}}};
+static const Way HIS = {{-50, -166, -11}, {0.077f, -0.054f, -0.068f},
+    {{0, 0, 0}, {0.001f, 0, 0.022f}, 0, {{1, 1, 1}, {0, 0, 0}, {0, 0, 0}, {0, 0, 0}, {0, 0, 0}}, {0, 0, 0, 0, 0}}};
+static const uint64_t HIM = 0xFBF1DAE41545B75D;         // his model; everybody else holds it as she does
+// What he wears over his shirt, by the kind of garment: its sleeve comes and goes over the phone while the arm is laid, so it isn't drawn meanwhile.
+static const uint32_t OVER_SHIRT[] = {0x485EE834, 0x70D4BE6A, 0xB82D0DBA, 0x690FFEE0};
 
 static const uint32_t PHONE_KIND = 0xB0220D24;        // the class of the phone's item interactions
 static const uint32_t PHONE_LOCK = 0xAAD44E0, IMAGE_AT_LEAST = 0xAB73000;
@@ -51,6 +59,7 @@ enum { OFF = 0, ON_THE_WAY = 1, IN_PLACE = 2, GIVEN_UP = -1 };
 static uint8_t* base; static uint32_t image_size;
 static volatile LONG checked, wanted, state, faulted, in_step;
 static volatile float weight;                           // how much of the hold there is, 0 to 1
+static const Way* volatile way_of = &HERS;              // of the one who is played now
 static char news[8][200]; static volatile LONG news_in, news_out;
 static void say(const char* text) { LONG n = news_in; if (n - news_out < 8) { strncpy_s(news[n & 7], text, _TRUNCATE); InterlockedIncrement(&news_in); } }
 static void broke(const char* what) { if (!InterlockedExchange(&faulted, 1)) say(what); weight = 0; InterlockedExchange(&state, GIVEN_UP); }
@@ -122,13 +131,43 @@ static bool turn_phone(uintptr_t record) {
     if (!turned || was.record != record || memcmp(o, wrote_offset, 12) || memcmp(q, wrote_quat, 16)) { was.record = record; memcpy(was.offset, o, 16); memcpy(was.quat, q, 16); rd(record + 0x14C, &was.in_use); }
     memcpy(o, was.offset, 16); memcpy(q, was.quat, 16);
     if (s > 0) {
-        float to[4]; memcpy(to, q, 16);
-        for (int i = 0; i < 3; i++) { float half = TURN[i] * 0.00872664626f, r[4] = {0, 0, 0, cosf(half)}; r[i] = sinf(half); qmul(to, r, to); o[i] += MOVE[i] * s; }
+        const Way& w = *way_of; float to[4]; memcpy(to, q, 16);
+        for (int i = 0; i < 3; i++) { float half = w.turn[i] * 0.00872664626f, r[4] = {0, 0, 0, cosf(half)}; r[i] = sinf(half); qmul(to, r, to); o[i] += w.move[i] * s; }
         if (s < 1) between(was.quat, to, s, q); else memcpy(q, to, 16);
     }
     memcpy(wrote_offset, o, 16); memcpy(wrote_quat, q, 16); turned = s > 0;
     memcpy((void*)(record + 0x50), o, 12); memcpy((void*)(record + 0x60), q, 16); *(uint8_t*)(record + 0x14C) = turned ? 1 : was.in_use;
     return true;
+}
+
+// --- the sleeve ----------------------------------------------------------------
+// Every garment has a bit that says whether it is drawn; the game takes it away itself before it takes a garment off. Nothing is taken off here.
+static uint32_t hidden[8]; static int hidden_count; static uintptr_t hidden_on; static uint32_t hidden_id;
+static bool is_him(uintptr_t ped) { uintptr_t m; uint64_t h; return rd(ped + 0x20, &m) && rd(m + 0x60, &h) && h == HIM; }
+// `draw` false: what he wears over his shirt is no longer drawn; true: what was hidden is drawn again.
+static void garments(uintptr_t ped, bool draw) {
+    uintptr_t body, table, f, worn, list, drawn; uint32_t n;
+    if (!rd((ped & ~(uintptr_t)15) + 0x28, &body) || !rd(body, &table) || !in_image(table, 0x128) || !rd(table + 0x120, &f) || !in_image(f, 1)) return;
+    worn = ((uintptr_t (*)(uintptr_t))f)(body); if (!worn || !rd(worn + 0x1C, &n) || !n || n > 128 || !rd(worn + 0x20, &list) || !rd(worn + 0x30, &drawn) || !list || !drawn) return;
+    for (uint32_t i = 0; i < n; i++) {
+        uint32_t name, kind; uint8_t bits; const uintptr_t at = drawn + i * 0x50ull + 0x4B;
+        if (!rd(list + i * 0x110ull + 0x10, &name) || !rd(list + i * 0x110ull + 0x1C, &kind) || !rd(at, &bits)) return;
+        int k = 0; while (k < hidden_count && hidden[k] != name) k++;
+        if (draw) { if (k < hidden_count) *(uint8_t*)at |= 1; continue; }
+        bool over = false; for (uint32_t o : OVER_SHIRT) over |= o == kind;
+        if (!over || !(bits & 1)) continue;             // (one the game doesn't draw anyway is left to it)
+        if (k == hidden_count) { if (k == 8) continue; hidden[hidden_count++] = name; }
+        *(uint8_t*)at &= 0xFE;
+    }
+}
+static void show_sleeve() {
+    if (!hidden_count) return;
+    uint32_t id; if (hidden_on && rd(hidden_on + 0x9C, &id) && id == hidden_id && is_him(hidden_on)) garments(hidden_on, true);
+    hidden_count = 0; hidden_on = 0;
+}
+static void hide_sleeve(uintptr_t ped) {
+    if (hidden_on != ped) { show_sleeve(); if (!rd(ped + 0x9C, &hidden_id)) return; hidden_on = ped; }
+    garments(ped, false);
 }
 
 // --- the arm -------------------------------------------------------------------
@@ -157,7 +196,7 @@ static void lay_arm() {
         if (last && !memcmp(last->hand, hand->q, 16) && !memcmp(last->hand + 4, hand->p, 12) && !memcmp(last->elbow, fore->p, 12)) __leave;      // still as it was laid
         float offset[3], way[4]; memcpy(offset, (void*)(rec + 0x50), 12); memcpy(way, (void*)(rec + 0x60), 16);
         if (s < 1) for (int i = 0; i < the_arm.count; i++) if (the_arm.kind[i]) old_bones[i] = *at(i);
-        if (bend(the_arm, at, offset, way, HOLD) < 0) { arm_says = -5; __leave; }
+        if (bend(the_arm, at, offset, way, way_of->hold) < 0) { arm_says = -5; __leave; }
         if (s < 1) for (int i = 0; i < the_arm.count; i++) if (the_arm.kind[i]) { Bone* b = at(i); between(old_bones[i].q, b->q, s, b->q); for (int k = 0; k < 3; k++) b->p[k] = old_bones[i].p[k] + (b->p[k] - old_bones[i].p[k]) * s; }
         if (!last) { last = &laid[laid_next]; laid_next = (laid_next + 1) & 3; }
         last->bones = from; memcpy(last->hand, hand->q, 16); memcpy(last->hand + 4, hand->p, 12); memcpy(last->elbow, fore->p, 12);
@@ -199,8 +238,9 @@ static void step() {
     const LONG want = wanted; const bool all = want != had || now - looked >= 100;
     if (want != had) { had = want; tries = 0; told = false; laid_once = arm_says = 0; }
     uint64_t h[2]; uintptr_t ped = 0; if (player(h)) { alignas(16) uint64_t c[2] = {h[0], h[1]}; ped = in<uintptr_t>(PED_OF, (void*)c); }
-    if (!ped) { weight = 0; players = phone_record = 0; turned = asked = false; now_playing = {0, 0}; return; }
-    if (players != ped) { weight = 0; phone_record = 0; turned = asked = false; players = ped; }
+    if (!ped) { show_sleeve(); weight = 0; players = phone_record = 0; turned = asked = false; now_playing = {0, 0}; return; }
+    if (players != ped) { show_sleeve(); weight = 0; phone_record = 0; turned = asked = false; players = ped; }
+    way_of = is_him(ped) ? &HIS : &HERS;
     if (all) { looked = now; now_playing = playing(ped); }
     if (now_playing.hash) away = 0; else if (!away) away = now; else if (now - away > 1000) asked = false;
     const bool there = now_playing.hash == SIDEWAYS.hash;
@@ -212,6 +252,7 @@ static void step() {
     float w = weight; if (want && there) { w += passed / 0.35f; if (w > 1) w = 1; } else { w -= passed / 0.25f; if (w < 0) w = 0; }
     const uintptr_t record = w > 0 || turned ? find_phone(h, ped) : 0; const bool has = record != 0; if (!has) w = 0;
     phone_record = record; weight = w; if (has) turn_phone(record); else turned = false;
+    if (w > 0 && way_of == &HIS) hide_sleeve(ped); else show_sleeve();
     if (!want && asked && w <= 0 && now_playing.hash) { asked = false; change_to(h, ped, before, false); now_playing = playing(ped); }
     if (w > 0) held_at = (LONG64)now;
     InterlockedExchange(&state, w > 0 ? IN_PLACE : want ? ON_THE_WAY : OFF);
@@ -235,9 +276,13 @@ int void_hold_install() { if (checked != 1) return -1; int n = 0; for (int k = 0
 // A program is shown sideways (or no longer): asked in every frame.
 void void_hold_want(int on) { on = on != 0; if (wanted != on) { if (on) wanted_at = held_at = (LONG64)GetTickCount64(); InterlockedExchange(&wanted, on); } }
 // Whether a step is due.
-int void_hold_due() { return checked == 2 && !faulted && (wanted || had || weight > 0 || turned || asked) && GetTickCount64() - stepped >= 5; }
+int void_hold_due() { return checked == 2 && (faulted ? hidden_count > 0 : wanted || had || weight > 0 || turned || asked || hidden_count) && GetTickCount64() - stepped >= 5; }
 void void_hold_step() {
-    if (faulted || InterlockedExchange(&in_step, 1)) return;
+    if (InterlockedExchange(&in_step, 1)) return;
+    if (faulted) {                                      // no more of it, but he gets his sleeve back
+        __try { show_sleeve(); } __except (EXCEPTION_EXECUTE_HANDLER) { hidden_count = 0; }
+        InterlockedExchange(&in_step, 0); return;
+    }
     __try { step(); } __except (EXCEPTION_EXECUTE_HANDLER) { broke("the game refused a step; the sideways hold is off until VOID is started again"); }
     InterlockedExchange(&in_step, 0);
 }

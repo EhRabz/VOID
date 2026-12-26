@@ -14,7 +14,7 @@
 //! parameters. Everything else reports `Unsupported` to the phone UI.
 
 pub const MAX_APPS: usize = 12;
-pub const MAX_PAGES: usize = 32;
+pub const MAX_PAGES: usize = 256;
 pub const MAX_ROWS_PER_PAGE: usize = 24;
 pub const MAX_NAME_CHARS: usize = 24;
 pub const MAX_LABEL_CHARS: usize = 36;
@@ -51,7 +51,131 @@ pub enum TrainerAction {
     GiveItem { hash: u32, quantity: u32 },
     GiveWeapon { hash: u32, ammo: u32, equip: bool },
     GiveAmmo { hash: u32, quantity: u32 },
+    /// An option of the native engine's trainer, by its name in [`FEATURES`]. `value`: for a switch 0 flips it, 1 is on and 2 is off;
+    /// for a pick it is the pick's number; else 0.
+    Feature { key: &'static str, value: u8 },
+    /// One of the native engine's sets of weapons: basic, police, SWAT, heavy.
+    Loadout(u8),
 }
+
+/// What an option of the native engine's trainer is asked with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FeatureKind {
+    /// "toggle", "on" or "off".
+    Switch,
+    /// Nothing: it runs once.
+    Once,
+    /// The number of a pick, below this many.
+    Pick(u8),
+}
+
+/// The options of the native engine's trainer that a row can carry (`VOID::TRAINER_OPTION_<name>`). The launcher's list is the same
+/// (`app-trainer-options.ts`); Classic has none of them and says so.
+pub const FEATURES: &[(&str, FeatureKind)] = &[
+    ("invincible", FeatureKind::Switch),
+    ("heal", FeatureKind::Once),
+    ("infinite_stamina", FeatureKind::Switch),
+    ("no_ragdoll", FeatureKind::Switch),
+    ("no_fall_damage", FeatureKind::Switch),
+    ("infinite_focus", FeatureKind::Switch),
+    ("fast_regen", FeatureKind::Switch),
+    ("bulletproof", FeatureKind::Switch),
+    ("fireproof", FeatureKind::Switch),
+    ("explosion_proof", FeatureKind::Switch),
+    ("stagger_proof", FeatureKind::Switch),
+    ("never_drown", FeatureKind::Switch),
+    ("super_strength", FeatureKind::Switch),
+    ("see_through", FeatureKind::Switch),
+    ("invisible", FeatureKind::Switch),
+    ("noclip", FeatureKind::Switch),
+    ("fly", FeatureKind::Switch),
+    ("all_off", FeatureKind::Once),
+    ("infinite_ammo", FeatureKind::Switch),
+    ("one_hit_kill", FeatureKind::Switch),
+    ("more_damage", FeatureKind::Switch),
+    ("fire_ammo", FeatureKind::Switch),
+    ("explosive_ammo", FeatureKind::Switch),
+    ("no_weapon_wear", FeatureKind::Switch),
+    ("clean_weapon", FeatureKind::Once),
+    ("fix_vehicle", FeatureKind::Once),
+    ("flip", FeatureKind::Once),
+    ("auto_flip", FeatureKind::Switch),
+    ("boost", FeatureKind::Once),
+    ("stop_vehicle", FeatureKind::Once),
+    ("freeze_vehicle", FeatureKind::Switch),
+    ("refuel", FeatureKind::Once),
+    ("make_filthy", FeatureKind::Once),
+    ("invincible_vehicle", FeatureKind::Switch),
+    ("auto_repair", FeatureKind::Switch),
+    ("no_dents", FeatureKind::Switch),
+    ("tyres_never_burst", FeatureKind::Switch),
+    ("always_clean", FeatureKind::Switch),
+    ("infinite_fuel", FeatureKind::Switch),
+    ("unlimited_nitrous", FeatureKind::Switch),
+    ("engine", FeatureKind::Once),
+    ("lights", FeatureKind::Once),
+    ("doors", FeatureKind::Once),
+    ("hazards", FeatureKind::Once),
+    ("sirens", FeatureKind::Once),
+    ("lock_vehicle", FeatureKind::Once),
+    ("neon", FeatureKind::Switch),
+    ("invisible_vehicle", FeatureKind::Switch),
+    ("seatbelt", FeatureKind::Switch),
+    ("radio_next", FeatureKind::Once),
+    ("remove_tracker", FeatureKind::Once),
+    ("clear_wanted", FeatureKind::Once),
+    ("wanted_up", FeatureKind::Once),
+    ("max_wanted", FeatureKind::Once),
+    ("never_wanted", FeatureKind::Switch),
+    ("police_ignore", FeatureKind::Switch),
+    ("everyone_ignores", FeatureKind::Switch),
+    ("no_random_police", FeatureKind::Switch),
+    ("suspect_up", FeatureKind::Once),
+    ("suspect_down", FeatureKind::Once),
+    ("lock_suspect_stars", FeatureKind::Switch),
+    ("time_of_day", FeatureKind::Pick(9)),
+    ("sync_clock", FeatureKind::Switch),
+    ("weather", FeatureKind::Pick(13)),
+    ("weather_rain", FeatureKind::Pick(11)),
+    ("wind", FeatureKind::Pick(11)),
+    ("weather_cycle", FeatureKind::Pick(6)),
+    ("waves", FeatureKind::Pick(14)),
+    ("sea_level", FeatureKind::Pick(25)),
+    ("no_people", FeatureKind::Switch),
+    ("no_traffic", FeatureKind::Switch),
+    ("keep_area_clear", FeatureKind::Switch),
+    ("reveal_map", FeatureKind::Once),
+    ("nuke_waypoint", FeatureKind::Once),
+    ("waypoint", FeatureKind::Once),
+    ("auto_waypoint", FeatureKind::Switch),
+    ("objective", FeatureKind::Once),
+    ("nearest_road", FeatureKind::Once),
+    ("nearest_vehicle", FeatureKind::Once),
+    ("forward_5", FeatureKind::Once),
+    ("go_back", FeatureKind::Once),
+    ("save_position", FeatureKind::Once),
+    ("load_position", FeatureKind::Once),
+    ("add_cash_10k", FeatureKind::Once),
+    ("add_cash_100k", FeatureKind::Once),
+    ("add_cash_1m", FeatureKind::Once),
+    ("switch_character", FeatureKind::Once),
+    ("jason_profile", FeatureKind::Pick(5)),
+    ("lucia_profile", FeatureKind::Pick(5)),
+    ("wet_all", FeatureKind::Once),
+    ("wet_skin", FeatureKind::Once),
+    ("wet_hair", FeatureKind::Once),
+    ("wet_clothes", FeatureKind::Once),
+    ("dry_off", FeatureKind::Once),
+    ("hide_me", FeatureKind::Switch),
+    ("free_camera", FeatureKind::Switch),
+    ("hide_hud", FeatureKind::Switch),
+    ("night_vision", FeatureKind::Switch),
+    ("screen_look_next", FeatureKind::Once),
+    ("skip_cutscenes", FeatureKind::Switch),
+    ("auto_skip_fail", FeatureKind::Switch),
+];
+/// How many sets of weapons there are.
+pub const LOADOUT_COUNT: u8 = 4;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Command {
@@ -378,7 +502,26 @@ fn parse_trainer(name: &str, values: &[String]) -> Result<Command, String> {
     let flag = |i: usize| match values.get(i).map(|v|v.trim()) {
         Some("true")=>Ok(true),Some("false")=>Ok(false),_=>Err(format!("{name}: invalid boolean"))
     };
+    if let Some(option) = name.strip_prefix("VOID::TRAINER_OPTION_") {
+        let &(key, kind) = FEATURES.iter().find(|feature| feature.0.eq_ignore_ascii_case(option))
+            .ok_or_else(|| format!("Unknown trainer action {name}"))?;
+        let value = match kind {
+            FeatureKind::Once => { count(0)?; 0 },
+            FeatureKind::Switch => {
+                count(1)?;
+                match values[0].trim() {
+                    "toggle" => 0,
+                    "on" => 1,
+                    "off" => 2,
+                    _ => return Err(format!("{name}: expected toggle, on or off")),
+                }
+            },
+            FeatureKind::Pick(picks) => uint(0, u32::from(picks) - 1)? as u8,
+        };
+        return Ok(Command::Trainer(Feature { key, value }));
+    }
     let action = match name {
+        "VOID::TRAINER_GIVE_LOADOUT" => Loadout(uint(0, u32::from(LOADOUT_COUNT) - 1)? as u8),
         "VOID::TRAINER_WORLD_GRAVITY" => { count(1)?; WorldGravity(float(0,0.02,3.0)?) },
         "VOID::TRAINER_PLAYER_ALPHA" => PlayerAlpha(uint(0,255)? as u8),
         "VOID::TRAINER_VEHICLE_ALPHA" => VehicleAlpha(uint(0,255)? as u8),
@@ -1334,6 +1477,14 @@ mod tests {
         assert!(parse("VOID::TRAINER_SET_WAYPOINT",&["1","2"]).is_err());
         assert!(parse("VOID::TRAINER_VEHICLE_STOP",&["extra"]).is_err());
         assert!(parse("VOID::TRAINER_UNKNOWN",&[]).is_err());
+        assert_eq!(parse("VOID::TRAINER_OPTION_INVINCIBLE",&["on"]),Ok(Command::Trainer(TrainerAction::Feature{key:"invincible",value:1})));
+        assert!(parse("VOID::TRAINER_OPTION_INVINCIBLE",&["1"]).is_err());
+        assert_eq!(parse("VOID::TRAINER_OPTION_FLIP",&[]),Ok(Command::Trainer(TrainerAction::Feature{key:"flip",value:0})));
+        assert_eq!(parse("VOID::TRAINER_OPTION_WEATHER",&["12"]),Ok(Command::Trainer(TrainerAction::Feature{key:"weather",value:12})));
+        assert!(parse("VOID::TRAINER_OPTION_WEATHER",&["13"]).is_err());
+        assert!(parse("VOID::TRAINER_OPTION_NOTHING",&[]).is_err());
+        assert_eq!(parse("VOID::TRAINER_GIVE_LOADOUT",&["3"]),Ok(Command::Trainer(TrainerAction::Loadout(3))));
+        assert!(parse("VOID::TRAINER_GIVE_LOADOUT",&["4"]).is_err());
         assert!(parse("VOID::TRAINER_CLOCK_RATE",&["0"]).is_err());
         assert!(parse("VOID::TRAINER_SPAWN_VEHICLE",&["0x0"]).is_err());
         assert!(parse("VOID::TRAINER_SPAWN_NPC",&["0x123","31"]).is_err());
