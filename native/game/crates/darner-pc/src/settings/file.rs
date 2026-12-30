@@ -162,8 +162,8 @@ pub(super) fn default_text() -> String {
         "; The settings of this game's PC version: those of the game's own graphics that its console version has no menu
 ; for, and ours.
 ;
-; `default` leaves a setting as the game has it (or we do, for one of ours): with every one at default this file
-; changes nothing. Where a comment names an environment variable, that wins over this file. What nobody knows, and
+; `default` leaves a setting as the game has it, or as we do: for one of ours, and where a comment says so.
+; Where a comment names an environment variable, that wins over this file. What nobody knows, and
 ; values that are not among those listed, the log names.
 ",
     );
@@ -181,6 +181,10 @@ pub(super) fn default_text() -> String {
             out.push('\n');
             out.push_str(&format!("; {}. {}\n", s.label, s.about));
             let mut tail = format!("Values: {}. {}", values(s), when(s.when));
+            if let Some(v) = super::usual(s.key) {
+                let text = s.choices.iter().find(|c| c.value == v).map_or("", |c| c.text);
+                tail.push_str(&format!(" The default here is {text}, whatever the game has."));
+            }
             if let Some(var) = s.env {
                 tail.push_str(&format!(" {var} wins over it."));
             }

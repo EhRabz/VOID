@@ -10,6 +10,25 @@ fn rays() -> Option<(Gpu, Rays)> {
 }
 
 #[test]
+fn nothing_of_the_engines_can_lie_at_a_structures_number() {
+    let Some((gpu, r)) = rays() else { return };
+    let at = r.structures.va;
+    assert!(at >= ENGINES || (r._numbers.is_some() && Numbers::keep(at + SPAN / 2, 1 << 16).is_none()), "{at:#x}");
+    // Where something lies already another place is found.
+    let mapper = crate::render::mapper::Mapper::new(&gpu.device).unwrap();
+    let mut taken = None;
+    let (field, _numbers) = apart(|| {
+        let field = Field::new(&gpu.device, &mapper, SPAN, false)?;
+        if taken.is_none() && field.va < ENGINES {
+            taken = Some((field.va, Numbers::keep(field.va + SPAN / 2, 1 << 16)));
+        }
+        Ok(field)
+    })
+    .unwrap();
+    assert!(taken.is_none_or(|(first, _)| first != field.va));
+}
+
+#[test]
 fn memory_goes_to_who_gives_it_back() {
     let Some((gpu, r)) = rays() else { return };
     let quiet = r.structures.bytes().0;
@@ -29,7 +48,9 @@ fn memory_goes_to_who_gives_it_back() {
     assert_eq!(r.at(stretch), None);
     assert!(r.piece(stretch, 4096) && r.piece(stretch + 8192, 256) && !r.piece(0x7000, 16));
     assert_eq!(r.at(stretch + 8192), Some((256, None)));
+    assert!(r.whereabouts(stretch + 8192 + 128).ends_with("128 bytes into one of 256") && r.whereabouts(stretch + 65536 - 256).contains("dealt out to nobody"));
     assert!(!r.given_back(stretch + 8192, ""), "the engine's books have to hear of it");
+    assert!(r.whereabouts(stretch + 8192).ends_with("given back 0 frames ago"));
     assert_eq!(r.at(stretch + 8192), None);
     assert!(r.piece(stretch + 8192, 512));
     assert!(!r.given_back(stretch, ""), "its first piece");
@@ -70,8 +91,30 @@ fn what_is_kept_beside_a_structure_follows_it() {
     assert_eq!((place(b), r.beside(b), r.beside(a), r.at(b)), (more, Some(more.into()), None, Some((4096, Some(Built { small: true, ..is })))));
     // Built, with nothing kept: the list says so, for those who only ask whether there is a structure. Given back, it says there is none.
     assert_eq!((r.built(b, is, 0, false), place(b)), (NOWHERE, UNKEPT));
+    // (Not before the card is through with the frames that name it.)
     r.given_back(b, "");
+    for _ in 1..super::super::field::FRAMES {
+        r.frame();
+        assert_eq!(place(b), UNKEPT, "a list of instances on its way still finds it");
+    }
+    r.frame();
     assert_eq!(place(b), NOWHERE);
+    // Pieces of the engine's stretch are dealt out again when it likes. One built at the same place meanwhile stays; one that lies over another
+    // ends it at once.
+    let stretch = r.take_stretch(1 << 20).unwrap();
+    assert!(r.piece(stretch, 1024));
+    r.built(stretch, is, 0, false);
+    r.given_back(stretch, "");
+    assert!(r.piece(stretch, 1024));
+    assert_eq!(place(stretch), UNKEPT);
+    r.built(stretch, is, 0, false);
+    (0..=super::super::field::FRAMES).for_each(|_| r.frame());
+    assert_eq!(place(stretch), UNKEPT, "the new one's");
+    r.piece(stretch + 1024, 1024);
+    r.built(stretch + 1024, is, 0, false);
+    r.given_back(stretch + 1024, "");
+    assert!(r.piece(stretch + 1536, 1024));
+    assert_eq!((place(stretch), place(stretch + 1024)), (UNKEPT, NOWHERE));
     assert_eq!(r.built(0x1230_0000, is, 100, false), NOWHERE, "memory of somebody else");
 }
 

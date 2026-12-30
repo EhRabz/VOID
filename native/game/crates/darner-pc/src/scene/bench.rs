@@ -116,7 +116,7 @@ impl Bench {
             _ => Some(MODES),
         };
         let tuned: Vec<_> = modes.into_iter().chain(OTHERS).filter(|t| t.values[0].iter().all(|(key, _)| can(key))).collect();
-        let mut fixed = vec![("frame_rate", "unlimited"), ("frame_generation", "off")];
+        let mut fixed = vec![("frame_rate", "unlimited"), ("frame_generation", "off"), ("frame_pacing", "off")];
         match goal {
             NATIVE => fixed.push(("upscaler_mode", "native")),
             LOW_LATENCY => fixed.push(("reflex", "on")),

@@ -151,8 +151,15 @@ fn run(at: &Places, play: bool) -> Result<u8> {
     }
     // (Before anything is made: all that is started from here on ends with this process.)
     let job = Job::new()?;
-    let card = card::ask()?;
+    let said = card::ask()?;
+    if let Some(reach) = &said.reach {
+        say(&format!("native         Resizable BAR: {reach}"));
+    }
+    let card = said.card?;
     say(&format!("native         {card}"));
+    if let Some(why) = &said.copies {
+        say(&format!("native         what the processor writes goes to the card by copies, which is slower. {why}."));
+    }
     let written = parts::write(at.folder, parts::PARTS)?;
     if !written.is_empty() {
         say(&format!("native         wrote {} to {}", written.join(", "), at.folder.display()));

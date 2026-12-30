@@ -79,6 +79,15 @@ mod probes {
     pub(super) const GETS: [u8; 7] = [0x41, 0xBF, 32, 0, 0, 0, 0x90];
 }
 
+/// Where a tree gives way to its flat picture, as a part of the distance it has for that, for each tree quality. The upper two are above 1: the tree is
+/// gone at its distance, the picture comes later, and between them there is nothing. (Found by Mandy, `tree_handoff.rs` of WingVIn, 246e034a, through
+/// KittenSX; from Suspect, GPL-3.0-or-later.)
+mod trees {
+    pub(super) const FACTORS: usize = 0x0620_34B8;
+    pub(super) const HAS: [f32; 4] = [1.0, 1.0, 1.5, 2.0];
+    pub(super) const GETS: [f32; 4] = [1.0; 4];
+}
+
 /// # Safety
 /// See [`super::install`].
 pub(super) unsafe fn install(base: usize, hooks: &'static Hooks) -> Result<(), String> {
@@ -93,6 +102,7 @@ pub(super) unsafe fn install(base: usize, hooks: &'static Hooks) -> Result<(), S
         super::change(base, turn.rva, turn.old, turn.new, "the camera's turn")?;
         reflections(base)?;
         super::change(base, probes::LIMIT_READ, &probes::HAS, &probes::GETS, "how far apart the light's probes are")?;
+        super::mend(base, trees::FACTORS, &bytes(trees::HAS), &bytes(trees::GETS), "where a tree gives way to its flat picture")?;
     }
     if !crate::settings::screen_effect_kept(ScreenEffect::AimVignette) {
         // The dark edges when the player aims or moves fast: both jumps around them are always taken. (Found by TrustNo1 and ZiZc3: Darner, GPL-3.0.)

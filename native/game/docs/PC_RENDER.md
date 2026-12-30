@@ -9,13 +9,13 @@ The rest of the system is in `docs/PC_SYSTEM.md`.
 
 ## The engine's functions
 
-`hooks.rs` has the table, with `hooks_rays.rs` for ray tracing: 84 functions. A place is compared with what this build of the game has there before the first one is changed; one
+`hooks.rs` has the table, with `hooks_rays.rs` for ray tracing: 85 functions. A place is compared with what this build of the game has there before the first one is changed; one
 difference and nothing is changed, and the start stops with an error.
 
 * **Ours**: draws (five kinds), dispatches (graphics and compute contexts), clears, copies, queries, barriers, structures for rays and their memory.
   The engine's code does not run.
 * **Passed on**: waits for other queues, writes behind the work, segment ends. The engine's code runs and puts them into its own list, which is an
-  object of ours; our list ends before them (see "Submission").
+  object of ours; our list ends before them (see "Submission"), but for two the engine itself does not wait for: a list closed for another one of the same segment, and a word that says how far the card came.
 * **Listened to**: lists taken, a texture's first use in a segment, the writing of a view's record, entries of its ready tables, the arena, buffers made, unlocked and released, the end
   of a query segment, the end of the frame.
 
@@ -40,12 +40,14 @@ these, never by nought.
 
 `card.rs`. A console has one graphics chip and its game never asks what that can do. A PC has any card, or several, so this is asked first: shader model
 6.6, a million views (binding tier 3), memory filled in piece by piece (tiled resources tier 2), mesh shaders, ray tracing out of ordinary programs
-(DXR 1.1), enhanced barriers, and memory of the card's that the processor writes in place (resizable BAR). The first card that has all of it, in
-Windows' order for games, is the one; if there is none, the game does not start and the message says what each card lacks.
+(DXR 1.1) and enhanced barriers. The first card that has all of it, in Windows' order for games, is the one; if there is none, the game does not start
+and the message says what each card lacks. Memory of the card's that the processor writes in place (Resizable BAR) makes it faster, and is asked for too;
+without it what the processor writes goes to the card by copies ("Memory", "Without Resizable BAR").
 
-Where Windows or the driver has no such heaps, NVIDIA's driver may still make them through NVAPI (`cvv.rs`, setting `nvapi_cvv = on`, `DARNER_CVV=1`; from the
-next start). It is asked only if the setting is on, and is good enough if it shows the processor more than 256 MiB, which is what a card without resizable
-BAR shows. Those heaps then are what the renderer's memory for the processor is placed in.
+Where Windows or the driver has no such heaps, NVIDIA's driver may still make them through NVAPI (`cvv.rs`, asked by itself; from the
+next start). It is asked by itself, and is good enough if it shows the processor more than 256 MiB, which is what a card without resizable
+BAR shows. Those heaps then are what the renderer's memory for the processor is placed in. The log's `space:` line says how much of the
+card's memory the driver shows, and how much of that is free: a card can show less than it has.
 
 The device and the queue for graphics are made here, before anything asks for one, with the debug layer (`DARNER_D3D12_DEBUG=1`) or the record of
 what the card is at (`DARNER_D3D12_DRED=1`) in front of it if they are wanted.
@@ -82,7 +84,8 @@ its start, so being late once does not add up; an event happens once a tick; and
 engine's settings end at 60 a second: what is as short as that is as short as the player's frame rate (`DARNER_FRAME_RATE`) says.
 
 `refresh.rs` counts by the screen instead: `sync_interval` has every present wait for so many of its refreshes, and `pace` keeps each frame of the world
-for the same number of them. `idle.rs`: with `pause_idle`, a game that is paused and untouched for that long makes five frames a second until somebody
+for the same number of them. `framepace.rs` (after Vodka Continued 1.1.3): with `frame_pacing`, on by default, the turn of the picture is held back to
+even steps where the game cannot keep its rate; not while pictures are generated, nor with `pace`. `idle.rs`: with `pause_idle`, a game that is paused and untouched for that long makes five frames a second until somebody
 touches something. That is a longer wait in our own clock; the card's clocks and power are not touched.
 
 ## Memory
@@ -96,6 +99,8 @@ six frames after the last one went (frames that count, see below). It is card me
   heaps, the pool of materials' constants) on the card the game ran at 12 frames a second. So the first 120 MiB, which the engine only writes, are
   the card's, mapped, and the last 100 MiB behind them (three frame heaps, pools of transforms, the lasting data of what is placed in the world) are
   ordinary memory: one stretch for the processor, for the engine takes one address from another to get the card's.
+  Windows gives the engine the block anywhere, over the beginning of a window too. Then what lies behind that is shown in both windows, as with buffers.
+  (It was refused at first, and one PC, where it lay so in ten starts of twelve, had a sky and no world.)
 * **The engine says when the card is to see the copied part** (`cached.rs`). On the console it is memory the processor keeps in its caches, which the
   card does not look into, so the engine has them written back over each stretch it is done with (`+0x4E4B670`, a loop of `clwb`, called from 33
   places: the frame heaps and the lasting data once a frame in a job (`+0x2678250`) the card waits for, single draws as they are described). That is
@@ -117,6 +122,13 @@ six frames after the last one went (frames that count, see below). It is card me
 * **The newest bytes win.** Of two that write a line back from a cache none can put old bytes over new ones; of two that copy, one can. The job copies the
   lasting data whole while threads go on with it, so it looks behind every 64 KiB whether somebody said meanwhile that a piece there is done, and
   copies those again.
+* **Without Resizable BAR** (`carry.rs`): the memory behind the engine's buffers is the card's alone, and what the engine writes for it is copied there by a
+  queue of our own. Nearly all of it goes through one function (`Space::write`), when the engine says that it is done with a buffer: some 70 writes with
+  10 MiB a frame. Whoever submits lists lets their queue wait for what was written before, and a word the engine's processor says for a queue
+  follows the copies too. What the processor writes all the time (the frames' data, tables of views, constants) lies in ordinary memory that the card
+  reads over the bus. What it reads of a buffer it reads in the engine's own memory, where the copy came from; the log counts writes that came from
+  elsewhere. `DARNER_PC_RENDER_GPU_UPLOAD=off` does the same on any card: VOID's launcher sets it for "Card memory: Copies". From Darner (6c1f26db35);
+  its later way with the frames' data on the card was taken back there and is not here.
 * **The title's own memory is shown to the card only where somebody needs it** (`Space::show`, `Wants`). Some buffers are the processor's and the
   card's at once, without a word when one of them has written; those lie in the title's own memory, which the card reaches over the bus. So do the rows
   of a texture that the processor reads in place (`InPlace`), for as long as the engine has the texture. (Where the card has memory of its own from a
@@ -181,7 +193,14 @@ six frames after the last one went (frames that count, see below). It is card me
 64 MiB, 2.1 ms for the title's gigabyte. One such question for each word a queue waits for, under a lock, brought the game from 50 to 10 frames a
 second. `files::word` reads one without asking.
 
-The programs name constants by an address below 2 GiB. Constants above get a second, short address that shows the same memory.
+The programs name constants by an address below 2 GiB. Constants above get a second, short address that shows the same memory. The stretch for those is
+taken as the program begins (`space::keep_low`): where Windows deals addresses out from the lowest on, a PC on which its randomizing of them is switched
+off, the drivers and the engine fill it while the game starts. If there is none, the log says what lies there.
+
+The stretch is 1 GiB, and a granule keeps its second address as long as it has memory, so in a long game all of them are given out (in the logs of 36
+players after 2 minutes to 98). Constants that get none are copied (`kept.rs`), once until they are written again. The copies need low addresses too:
+64 MiB of the stretch are for memory of ours alone (`ASIDE`). Without that the constants were read back from the card for every draw: in one log 17 MB in
+the few seconds in which a frame took 44 ms instead of 33.
 
 The space spans 47 bits; only stretches that hold something are reserved. A view must begin at a multiple of its element, counted from its buffer's
 beginning. That is given by where the buffers begin for all elements but one: **texels of 12 bytes** (three floats). For those there are more windows
@@ -211,6 +230,8 @@ of the engine's says so. **Whatever has a fixed size and holds constants has to 
   one. A street takes 65 a frame. The log says how long threads waited.
 * **The frame heaps** (draw records, transforms, lists of instances) stop the game when they run over; they hold no constants. The log has the
   most a frame used of each.
+  At the start the thread that draws may ask for room before the first thread has given them a size (nothing of the engine's keeps it from that, and
+  two players' games stopped there a second after they began): it waits until they have one, 15 seconds at the most (`heap_room`).
 * **Memory for lists**: one object for a page, see Submission.
 
 ## Textures
@@ -235,6 +256,20 @@ The game's code reads a few textures the card draws (the exposure, what lies und
 are copied to where the title expects them, over the bus into its own memory (`Tex::in_place`, `Recorder::rows_in_place`): 9 MB and 0.38 ms a frame. Items
 of the engine's that read a level of any other texture are copied into a block of the title's when the engine asks (`copy_item`). The title reads
 either a frame or more later, without a fence.
+
+### Textures nobody writes
+
+The engine gives up few of the textures it draws into: what the map, a photograph or a lamp in some room once needed keeps its memory. In long sessions of
+players their number grows (1268 MiB after five minutes, 1794 after 95 on a card with 6 GB). The log's line of the textures says how many nobody wrote for
+3,600 frames and which sizes have most of it (`stale.rs`), and how much is surely over with: another one was written since in the same memory of the engine's,
+or it is as large as the pictures of a frame and none of them. The others may be read without being written, as maps of shadows are.
+
+Some starts keep a second set of the frame's pictures that was drawn into in one frame of loading: 250 MiB at 2560x1440, 500 at 3840x2160 (measured by
+Baphomet's agent, six short starts; at 3840x2160 the three starts that had it were the slow ones).
+
+What is surely over with counts least for Windows (`SetResidencyPriority`), so it leaves a full card before the files' textures do; a picture of the frame's
+size after 1,200 frames, others after 3,600. (Sizes are compared rounded up to 32: the second set is 3840x2176 beside a frame of 3840x2160.) It counts as before as soon as something is done with it. With room on the card nothing changes. What it gives in
+the game is not measured.
 
 ## The files' textures
 
@@ -284,6 +319,21 @@ there for good, and draws waited 50 ms for something that had come.
 
 Textures of the game's that lie in its own memory at a plain address (about ten in a frame) are read from there by the same books: when the engine makes
 an object there, when it closes a lock it wrote through, when its film player has a picture ready, and now and then, for what nobody says.
+
+### What Windows moved out comes back
+
+When the programs of a PC want more of the card for a moment than it has, Windows puts some of it into ordinary memory, and leaves it there when there is room
+again. The card reads it there over the bus. `QueryVideoMemoryInfo` goes on counting it as the card's; the counter `GPU Process Memory\Shared Usage`, which
+Task Manager shows, grows by it (`strayed.rs`). In a player's session of two and a half hours (12 GB card, 1920x1080 with DLAA) nothing was outside for the
+first 45 minutes. Later up to 860 MiB were, with about 2 GB free on the card, and the surfaces of the same place took 12 ms of the card instead of 3.
+
+Windows does not say what it took. With `DARNER_FETCH_BACK=1`, when 192 MiB or more are outside, and 384 MiB of the budget have been free for ten seconds, all textures of the
+files move into new heaps, one heap of each kind at a time (`Card::fetch_back`). What is outside after that is something else, and only more than that
+starts it again. The log says when it begins and what is left; the line of the files' textures says how much is outside now. Not under Wine, which has no
+such counter.
+
+It is off by itself, as in Darner since 2026-12-28: in its players' logs the frames afterwards were no shorter, some moves came with a pause, and two of four
+lost NVIDIA cards hung in the middle of one. That is no proof that the moves did it.
 
 ## A limit for the card's memory
 
@@ -358,7 +408,8 @@ whole picture flashed when the player was out of breath.)
 
 `recorder.rs`: one for each context of the engine. It opens a list at the first command, compares the context with what the list has, and sets
 what differs. A draw waits for a pipeline that is not made yet, up to five seconds (`DARNER_PC_RENDER_WAIT=0` leaves it out instead): the engine draws
-many things once and keeps the result, and a draw that is left out is missing for good. What cannot be drawn is counted by reason, and the first of
+many things once and keeps the result, and a draw that is left out is missing for good. The engine's own small object for a pipeline is made there and
+then as well: for nearly all it draws the engine would put that on a list for a thread of its own, and leave the draw out meanwhile. What cannot be drawn is counted by reason, and the first of
 each reason is logged.
 
 The recorders of the engine's threads share no counts: each has its own and hands them in when a list ends. Adding to a shared one from eight threads
@@ -467,7 +518,9 @@ stuttered for half a minute. So, as other games of the PC do it, everything is c
   first 16,000 of that order and 139 among the first 64,000.
 
 The driver keeps something of its own besides, in files that belong to the path of the program, too (`NVIDIA\DXCache`). It can be told not to
-(`ShaderCacheControl`) only where Windows is set up for developers; the start's line says which (`driver.rs`). It opens its file at the first pipeline it has
+(`ShaderCacheControl`) only where Windows is set up for developers. **It is not told any more.** Up to 2.0.4 it was, and on such a PC characters and hair
+flickered in the light; with Windows' developer mode off the same build did not (12-27: three starts without, three with, one more without). Why is not
+proven; the samplers below are the likely reason. The start says how large those files are (`its own cache has ... MiB`). It opens its file at the first pipeline it has
 to compile itself, and reads it whole. With one of 4 GB, which is what compiling everything once left, the game stood still for 2.3 seconds in the
 middle of play and had 3.6 GB less memory from then on; and it is of no use to us, as the table says. Hence:
 
@@ -522,7 +575,9 @@ functions of both kinds of contexts), `shaders/rays.hlsl`.
 * **Lists of instances are cleaned** all the same, as a guard: a card's builder may never come back from an instance whose address is no structure.
   The build takes a copy of the list, in which `instances` of `rays.hlsl` has struck out (address 0) every instance whose structure is not a
   built one of ours or that lies nowhere. The list of places tells: `all ones` is "no structure here", one less is "a structure without
-  corners". It is marked when a structure is given back. With the crash record on (`DARNER_D3D12_DRED=1`) each such instance is counted with its reason:
+  corners". It is marked when the memory of a structure that was given back goes, six frames later: the engine gives one back a frame or two after
+  its last use, and the card may not have built that frame's list yet. (Until 12-24 it was marked at once: what the structure belonged to could be
+  missing from that frame's reflections.) With the crash record on (`DARNER_D3D12_DRED=1`) each such instance is counted with its reason:
   there should be none.
 * **Addresses as numbers.** The 13 programs that trace also read their structure's address (they compare it to tell what a hit is in). The word
   comes out of the same view (`Source::Address`).
@@ -633,7 +688,7 @@ the interface, that lies in the middle in its own shape. At 3840x2160 the interf
 
 ### Neural rendering
 
-`render/neural.rs`, the options `neural_rendering` and `neural_rendering_scale` (off unless chosen, changed while the game runs). NVIDIA's model works on
+`render/neural.rs`, the options `neural_rendering`, `neural_rendering_scale`, `neural_rendering_model` and `neural_rendering_style` (off unless chosen, changed while the game runs). NVIDIA's model works on
 the engine's picture before the interface and the panels are laid over it; its answer lies in a texture of ours, which the present draws in the picture's
 place. It needs the frame's depth and movements: they are copied where the engine calls its upscaler (`neural::copied`, `neural::recorded`), so there is
 nothing for it while the engine's own upscaler makes the picture. NVIDIA's `nvngx_dlssnr.dll` is the player's: it is looked for (`render/nvidia_files.rs`)
@@ -670,6 +725,12 @@ memory given by its address alone has no length the card could hold them to: the
 Where a panel lies and how large it is stands in front of its texels and not in the list's constants. NVIDIA's driver compiles programs again with constants
 fixed that never changed; with 621.47 F9's large panel was drawn with the small one's place and height, its last row repeated down to the end.
 
+## Very many dispatches
+
+A frame has two to three thousand dispatches. In a few places, most of all where many people stand together, it has ten to seventeen thousand, and then the
+card takes a third longer. After a frame with 6,000 and more the next one is looked at (`many.rs`), at most once in 1,800 frames and 40 times in a run: "very
+many dispatches: 16715 in a frame, of 212 programs: 8210x cs=<program> (4 groups each), ..." with the eight programs that have the most.
+
 ## Long frames
 
 `render/slow.rs`. A player feels the few long frames. Whatever of ours can hold one up adds how long it did to a sum of its kind: a draw that waits for its
@@ -680,7 +741,9 @@ was of each kind. All threads count together, so it can be more than the frame t
 
 A frame of the world over 50 ms has a line at once, `long frame <n>`: the longest wait of each kind and how many there were, what is left unexplained
 when the usual time and the longest of all are taken away, the card's memory against its budget, and how much the driver's own threads work (they compile
-again what it learnt: `DARNER_PC_RENDER_LEARN=0`). `compiling programs`: a pipeline that was not on disk; `programs from disk that stood still`: Windows'
+again what it learnt: `DARNER_PC_RENDER_LEARN=0`). Then what the PC did meanwhile: the longest of the engine's last ticks and how much of it its thread was
+at work (`tick.rs`), and (`meanwhile.rs`) how many processors this program and all others had, the pages Windows put in place for it and what it read. Many
+pages at once mean memory that was taken away or is new; a tick mostly not at work waited for somebody. `compiling programs`: a pipeline that was not on disk; `programs from disk that stood still`: Windows'
 lock; `lines for the log`: the many lines every 300 frames.
 
 If next to nothing is there, the engine itself was slow. `DARNER_PC_RENDER_LOOKS=1` shows with what (`render/looks.rs`): a thread waits for the next picture,
@@ -700,7 +763,10 @@ may make the same one at once; the first in stays), and each of the engine's sha
 * Every `DARNER_PC_RENDER_EVERY` frames (300) each part writes a line of counts. What was refused, and why, is in the first and the last line.
 * F2, F9 and the menu say how busy the card is: the driver's word, or how much of a usual frame the graphics queue worked on our lists (`work.rs`),
   whichever is more. A pause makes the driver's far too little. Lists have that clock only while one of these is open.
-* `DARNER_PC_RENDER_TIMES=1`: the card's own time for each program, target and kind of work (`clock.rs`); `=2` names more.
+* `DARNER_PC_RENDER_TIMES=1`: the card's own time for each program, target and kind of work (`clock.rs`); `=2` names more. Without it eight frames of every
+  3,600 are looked at, and the log says "the card's time per frame over 8 frames": a session that gets slower can be held against its own beginning.
+  `=0`: never.
+* "the card worked 28.3 ms for a frame" in the regular lines (`work.rs`): with a limit of the frame rate, a card that needs longer and longer shows in nothing else.
 * `shot` also writes `<shot>-list.txt`: each draw and dispatch with its programs and what was bound, the order the lists ran in (`RAN`) and what was
   left out (`LEFT OUT`). `t2.5=` is entry 5 of the table in slot 2; `n2.5=` one a program takes by its number alone.
 * `DARNER_PC_RENDER_LOOK=<hash>+<hash>` with a `shot`: `<shot>-look.txt` says from where in the engine such a program was called (`called from`), and has
@@ -743,14 +809,15 @@ may make the same one at once; the first in stays), and each of the engine's sha
 | `DARNER_WHAT_LIMITS_FPS=1` | the panel that says what limits the frames (F2) is there from the start |
 | `DARNER_PC_RENDER_LEARN=0` | tells the driver every second that what it learnt about the programs is of no use any more, so that it compiles none again beside the game (`driver.rs`). The setting `stop_driver_recompile` does the same while the game runs |
 | `DARNER_PC_SCALE=<0.2 to 1>` | how much of the output's width and height the title draws itself under its own upscaler (`scale.rs`). Its own is two thirds: 1706x960 for 2560x1440. 1 draws every pixel |
-| `DARNER_PC_RENDER_GPU_UPLOAD=0` | Windows is taken not to have heaps of the card's that the processor writes, to try those of NVIDIA's driver (`DARNER_CVV=1`) |
+| `DARNER_PC_RENDER_GPU_UPLOAD=0` | Windows is taken not to have heaps of the card's that the processor writes, to try those of NVIDIA's driver |
+| `DARNER_PC_RENDER_GPU_UPLOAD=off` | nor is NVIDIA's driver asked: what the processor writes goes to the card by copies, as without Resizable BAR |
 | `DARNER_VSYNC=1` | every present waits for the screen's refresh (as `sync_interval`) |
 | `DARNER_NO_TEARING=1` | presents are left to the desktop, which shows them with the refresh |
 | `DARNER_PERF_OVERLAY=simple`, `=full` | the figures (F3, F9) are there from the start |
 | `DARNER_ANISO=<0 to 16>`, `DARNER_ANISO_ALL=1` | samples for surfaces seen at a slant (16); also for samplers that only mix two levels |
 | `DARNER_PC_RENDER_WAIT=0` | a draw whose pipeline is not made yet is left out instead of waiting up to 5 s |
 | `DARNER_PC_RENDER_RAYS=0` | no structures for rays are built: all are empty |
-| `DARNER_PC_RENDER_TIMES=1`, `=2` | the card's clock |
+| `DARNER_PC_RENDER_TIMES=1`, `=2`, `=0` | the card's clock for all frames, or for none (else a few of every 3,600) |
 | `DARNER_PC_RENDER_TIMES_NAMED=<n>` | how many kinds of work it names (36, and 14 kinds of draws) |
 | `DARNER_PC_RENDER_ONE_LAYOUT=1` | a trial: colour textures that shaders write keep one layout for reading, copying and writing; not with async compute |
 | `DARNER_PC_RENDER_LEAN_LISTS=1` | a trial: a list for graphics begins without a barrier for everything, as the one before it ended with one |
@@ -819,8 +886,13 @@ then. The player's own `nvngx_latewarp.dll`, version 310, does it; it is looked 
   leave holes.
 * `warp_edges.hlsl` lays 96 mirrored pixels around the picture, so that the strip a turn brings into view shows something.
 * The interface and the panels are laid over it afterwards and stay where they are. At 3840x2160 the engine draws its interface into the picture: there it turns too.
-* With DLSS frame generation the engine's picture is turned before the others are made from it, only about the eye, and `warp_field.hlsl` writes for DLSS where
-  everything went. If DLSS refuses that, pictures of that size are not turned any more.
+* With DLSS frame generation the engine's picture is turned before the others are made from it, only about the eye. Our own way of driving DLSS gets a field from
+  `warp_field.hlsl` that says where everything went. If DLSS refuses that, pictures of that size are not turned any more.
+* Streamline gets no field. It means one for what a lens does, which is the same in each picture, and a turn is another one in each: with a field everything
+  stuttered (2026-12-27, RTX 3080 Ti at 36 frames a second, while the frame times were as even as without Frame Warp). `warp_retold.hlsl` makes the frame's depth
+  and movements anew as they would be had it been drawn from the turned camera, and that camera is what Streamline is told of. A movement ends where the picture
+  before shows the thing, by however much that one was turned, so the first picture that is not turned any more is told anew as well. By numbers alone places are
+  then right to a twentieth of a pixel, where one field for both pictures is up to 17 pixels off. Nobody has yet seen the game run with it.
 
 `DARNER_FRAME_WARP_...`, for trying: `WITH_FG=0` (not with generated pictures), `FG_FIELD=0` (DLSS is not told), `EDGE_PAD=<0 to 256>`, `ORBIT` and `PITCH` (the
 camera behind a person moves as it turns), `INPUT_DELAY_MS`, `TRACE=1` (every turn in the log). The log says `Frame Warp: turns the pictures now` at the

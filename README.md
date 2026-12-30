@@ -1,4 +1,4 @@
-<!-- VOID 2.0.4: public release series; native updater. -->
+<!-- VOID 2.0.5: public release series; native updater. -->
 <div align="center">
 
 <img src="launcher/public/void.png" alt="VOID" width="340">
@@ -9,7 +9,7 @@
 
 · Developed by [EhRabz](https://github.com/EhRabz)
 
-![Version](https://img.shields.io/badge/version-2.0.4-white?style=flat-square)
+![Version](https://img.shields.io/badge/version-2.0.5-white?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-555555?style=flat-square)
 ![Status](https://img.shields.io/badge/status-experimental-orange?style=flat-square)
 ![License](https://img.shields.io/badge/license-GPL--3.0-555555?style=flat-square)
@@ -61,7 +61,7 @@ Choose the engine on the Play screen or at the top of **Settings**.
 | App Maker, PC programs on the phone | Yes | Yes |
 | Benchmark | Yes | Yes |
 
-**Native needs** Resizable BAR, a graphics card with mesh shaders and ray tracing (RTX 20, RX 6000 or newer) and a current driver. Its first start makes a file of about 1 GB from your game and then warms the shaders for your card, which needs about 7 GB of free space. A bar shows the time left, and **Stop** keeps what is ready. If your PC can't run it, VOID says why and offers Classic.
+**Native needs** a graphics card with mesh shaders and ray tracing (RTX 20, RX 6000 or newer) and a current driver. Resizable BAR is not needed, but Native is usually faster with it. Its first start makes a file of about 1 GB from your game and then warms the shaders for your card, which needs about 7 GB of free space. A bar shows the time left, and **Stop** keeps what is ready. If your PC can't run it, VOID says why and offers Classic.
 
 NVIDIA developer driver 635.05 breaks the native engine's picture. Use a regular driver for Native; only shader model 6.10 in Classic needs 635.05.
 
@@ -133,7 +133,9 @@ App Maker integrates user-created apps into the native in-game phone without mod
 
 Apps are stored in `%LOCALAPPDATA%\VOID\apps`. Some commands remain unavailable until the relevant native runtime implementation is added. Only supported commands are expected to execute.
 
-## Current version: 2.0.4
+## Current version: 2.0.5
+
+2.0.5 fixes characters that flickered in the light in Native on PCs with Windows Developer Mode on. Native also runs without Resizable BAR now, and gets that memory from NVIDIA's driver where Windows doesn't offer it. It fixes the crash with ray tracing off, sends an Xbox controller far fewer commands, shows how evenly frames come in F9, retries updates when GitHub is busy, and adds many of Darner's engine fixes.
 
 2.0.4 runs the Benchmark tab with the native engine too, keeps the shaders it warms on PCs with Windows' Developer Mode on, and lowers streamed detail before the graphics card runs out of memory. It fixes the flashing screen and the smeared large F9 panel in Native, shows processor use in F9, and adds Copy log, Send log and reports that are only sent if you allow them.
 
@@ -194,7 +196,7 @@ When opening an [issue](https://github.com/EhRabz/VOID/issues), include your VOI
 
 ## Project status
 
-VOID 2.0.4 continues public versioning while both engines remain experimental development projects. Rendering issues, instability and hardware-specific incompatibilities are possible. Performance gains are not guaranteed.
+VOID 2.0.5 continues public versioning while both engines remain experimental development projects. Rendering issues, instability and hardware-specific incompatibilities are possible. Performance gains are not guaranteed.
 
 The source package has passed local source, version, cache, packaging and App Maker checks. A final Windows build and gameplay regression test are still required before distributing the compiled public executable.
 

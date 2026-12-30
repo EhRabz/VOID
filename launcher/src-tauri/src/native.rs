@@ -8,6 +8,7 @@ use super::*;
 use std::sync::atomic::Ordering;
 
 pub(super) const KEY:&str="VOID_ENGINE";
+pub(super) const MEMORY:&str="VOID_NATIVE_MEMORY";
 const TITLE:&str="7952987A";
 pub(super) const SETTINGS:&str="settings-native.ini";
 pub(super) const MENU:&str="menu-native.ini";
@@ -136,6 +137,14 @@ fn menus(root:&Path,c:&Config)->Vec<(&'static str,std::ffi::OsString)>{
  ]
 }
 
+/// "Card memory": by itself the engine writes straight into the card's memory where it can. "copies": not there either, as on a PC without Resizable BAR.
+/// (Whatever the launcher itself was started with does not count.)
+fn card_memory(cmd:&mut Command,c:&Config){
+ const ASKS:&str="DARNER_PC_RENDER_GPU_UPLOAD";
+ cmd.env_remove(ASKS);
+ if c.values.get(MEMORY).is_some_and(|v|v=="copies"){cmd.env(ASKS,"off");}
+}
+
 /// The MFG Unlocker's file, when it is switched on: with it the game makes DLSS's pictures through Streamline (`bin/streamline`).
 fn unlocker(root:&Path,c:&Config)->Reply<Option<PathBuf>>{
  if c.values.get("LARP_MFG_UNLOCKER").is_none_or(|v|v!="1"){return Ok(None)}
@@ -168,6 +177,7 @@ pub(super) fn launch(app:AppHandle,state:&Launcher,config:Config,warm:bool)->Rep
  // (Whatever the launcher itself was started with does not count.)
  cmd.env_remove("VOID_MFG_DLL");
  if let Some(file)=unlocker{cmd.env("VOID_MFG_DLL",file);}
+ card_memory(&mut cmd,&config);
  if !warm{
   cmd.env("VOID_APPS_PATH",state.root.join("apps").join("registry.json"));
   for (key,value) in menus(&state.root,&config){cmd.env(key,value);}
@@ -223,6 +233,7 @@ pub(super) fn for_benchmark(state:&Launcher,config:&Config,run:&benchmark::Run,p
  play.env("VOID_BENCHMARK","1").env("VOID_BENCHMARK_SETTINGS",folder(place));
  for cmd in [&mut warm,&mut play]{
   for key in ["VOID_MFG_DLL","DARNER_NO_MODS","DARNER_MODS_DIR","DARNER_PROFILE","DARNER_LOG_FILE"]{cmd.env_remove(key);}
+  card_memory(cmd,config);
   mod_manager::configure(&state.root,"native",cmd,false)?;
   app_maker::configure_launch(cmd,false);
  }
@@ -238,7 +249,9 @@ fn benchmark_settings(data:&Path,place:&Path,config:&Config)->Reply<()>{
  write_from(place,config,&before)?;
  // (VIrage leaves out what comes before the game itself, as with Classic.)
  let path=to.join(SETTINGS);let text=text_of(&path)?.unwrap_or_default();
- write(&path,&put(&text,"skip_intro","off",Some(SECTION)))
+ let text=put(&text,"skip_intro","off",Some(SECTION));
+ // (What is measured is how fast the game can go: pictures are not held back to even steps.)
+ write(&path,&put(&text,"frame_pacing","off",Some(SECTION)))
 }
 
 #[cfg(test)]
@@ -254,6 +267,11 @@ mod tests{
   let of=|key:&str|all.iter().find(|e|e.0==key).map(|e|PathBuf::from(&e.1)).unwrap();
   assert_eq!([of("VOID_LAUNCH_INI"),of("DARNER_CONTROLS_INI"),of("VOID_PAD_MAP")],[launch_path(Path::new("root")),Path::new("root").join("controls.ini"),Path::new("root").join("pad-map.txt")]);
   assert_eq!((of("LARP_PERF_OVERLAY"),of("VOID_RELEASE_VERSION")),("mini".into(),env!("CARGO_PKG_VERSION").into()));
+ }
+ #[test]fn card_memory_goes_by_copies_only_when_chosen(){
+  let of=|c:&Config|{let mut cmd=Command::new("x");cmd.env("DARNER_PC_RENDER_GPU_UPLOAD","0");card_memory(&mut cmd,c);cmd.get_envs().next().and_then(|e|e.1).map(|v|v.to_owned())};
+  assert_eq!([of(&config(&[])),of(&config(&[(MEMORY,"copies")]))],[None,Some("off".into())]);
+  assert!(validate(&config(&[(MEMORY,"copies")])).is_ok()&&validate(&config(&[(MEMORY,"x")])).is_err());
  }
  #[test]fn the_unlocker_is_used_only_when_it_is_on_and_whole(){
   let t=tempfile::tempdir().unwrap();let root=t.path();let on=config(&[("LARP_MFG_UNLOCKER","1")]);

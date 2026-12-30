@@ -1,6 +1,6 @@
-//! The small performance panel: one line in the style of the others, the frame rate (and with frame
-//! generation the rate shown), then unless hidden the frame time and the 1 % low, and how busy the
-//! processor and its busiest thread are.
+//! The small performance panel: one line in the style of the others, the frame rate and, unless
+//! hidden, how busy the processor is. In brackets after them, with frame generation the rate
+//! shown, and the busiest thread: `FPS 30(60) CPU 40%(80%)`.
 
 use super::super::panels::{self, Part};
 use super::canvas::{Align, Canvas};
@@ -16,31 +16,21 @@ pub(super) fn scale(height: u32) -> f32 {
 }
 
 /// The small panel: one line in the medium panel's style, the frame rate (and with frame
-/// generation the rate shown), then unless hidden the frame time and the 1 % low.
+/// generation the rate shown), then the processor (and its busiest thread).
 pub(super) fn paint(s: &Snapshot, height: u32) -> Canvas {
     let k = scale(height) * panels::scale();
     let mut parts: Vec<(String, i32, [u8; 3])> = vec![
         (super::super::perf::VOID_VERSION.into(), 600, [210, 180, 255]),
-        (format!("{:.0}", s.fps), 600, O_WHITE),
         ("FPS".into(), 400, O_LABEL),
+        (format!("{:.0}", s.fps), 600, O_WHITE),
     ];
-    if panels::shows(Part::SmallDetail) {
-        parts.push((format!("{:.1}", s.frame_ms), 600, O_WHITE));
-        parts.push(("ms".into(), 400, O_LABEL));
-        if s.counted {
-            parts.push(("1%".into(), 400, O_LABEL));
-            parts.push((format!("{:.0}", s.low1_fps), 600, O_WHITE));
-        }
-    }
-    if s.generation.0 > 1 {
-        parts.push((format!("FG({}x)",s.generation.0),400,O_LABEL));
-        parts.push((format!("{:.0} FPS",s.screen_fps),600,O_CYAN));
+    if s.generation > 1 {
+        parts.push((format!("({:.0})", s.screen_fps), 600, O_CYAN));
     }
     if let Some(cpu) = s.cpu.filter(|_| panels::shows(Part::SmallDetail)) {
         parts.push(("CPU".into(), 400, O_LABEL));
         parts.push((format!("{:.0}%", cpu.all), 600, O_WHITE));
-        parts.push(("Thread".into(), 400, O_LABEL));
-        parts.push((format!("{:.0}%", cpu.most), 600, O_WHITE));
+        parts.push((format!("({:.0}%)", cpu.most), 600, O_CYAN));
     }
     let size = 16.0;
     let pad = 18.0;
@@ -48,18 +38,13 @@ pub(super) fn paint(s: &Snapshot, height: u32) -> Canvas {
         .iter()
         .enumerate()
         .map(|(i, p)| {
+            // (A word starts a group, and a figure in brackets sits close to the one before it.)
             if i == 0 {
                 0.0
-            } else if p.0 == "CPU" || p.0 == "Thread" {
+            } else if p.1 == 400 {
                 14.0
-            } else if parts[i - 1].0 == "CPU" || parts[i - 1].0 == "Thread" {
-                6.0
-            } else if p.1 == 600
-                && parts[i - 1].1 == 400
-                && parts[i - 1].0 != "FG"
-                && parts[i - 1].0 != "1%"
-            {
-                14.0
+            } else if p.0.starts_with('(') {
+                1.0
             } else {
                 6.0
             }

@@ -50,8 +50,6 @@ pub enum Target {
     HudPlacement,
     /// How large the radar is: 0.5 to 1.5 of its usual size.
     HudScale,
-    /// Memory of the card's the processor writes, from NVIDIA's driver where Windows has none: 0 off, 1 on.
-    NvapiCvv,
     /// Which sharpening filter runs on DLSS output (`darner_gpu::sharpen`):
     /// 0 AMD RCAS (default), 1 AMD CAS.
     Sharpener,
@@ -69,6 +67,10 @@ pub enum Target {
     /// The size its model works at, each side as a part of the picture's
     /// (`darner_gpu::dlss::nr::ask_scale`): 1, 0.75 or 0.5.
     NeuralRenderingScale,
+    /// Which of its library's models it uses: 1 A, 2 B; not chosen: the library's own choice.
+    NeuralRenderingModel,
+    /// The look of its picture: 0 standard, 1 natural, 2 cinematic.
+    NeuralRenderingStyle,
     /// The pictures frame generation makes to each of the title's frames
     /// (`darner_gpu::dlssfg`): 0 none, 1 to 5.
     FrameGeneration,
@@ -104,6 +106,8 @@ pub enum Target {
     /// Composite draw distance scale (`object_detail_distance`, `grass_lod`, and inverse
     /// `small_cull_threshold` for `< 100%`) applied dynamically to un-overridden fields.
     DrawScale,
+    /// How many times farther than the title has it a tree keeps its full shape: 1 to 10.
+    TreeDistance,
     /// Live ambient & scenario pedestrian crowd density multiplier (`darner_hle::population`).
     CrowdDensity,
     /// Live road & parked vehicle traffic density multiplier (`darner_hle::population`).
@@ -124,6 +128,8 @@ pub enum Ours {
     Adapter,
     /// Every frame of the world stays for so many refreshes of the screen: 0 off, -1 as few as it keeps up with.
     Pace,
+    /// Pictures come in even steps where the title cannot keep its rate.
+    Evenly,
     /// The window's title bar: 0 bright, 1 dark, 2 as Windows has it.
     DarkTitle,
     /// The screen stays on, and the PC awake.
@@ -174,11 +180,12 @@ impl Target {
             Target::RrPreset => Some("auto"),
             Target::NeuralRendering => Some("off"),
             Target::NeuralRenderingScale => Some("100%"),
+            Target::NeuralRenderingModel => Some("auto"),
+            Target::NeuralRenderingStyle => Some("natural"),
             Target::Sharpener => Some("rcas"),
             Target::Reflex => Some("on"),
             Target::FrameWarp => Some("off"),
             Target::FrameWarpReach => Some("4.0°"),
-            Target::NvapiCvv => Some("off"),
             Target::FrameGeneration => Some("off"),
             Target::FrameGenerator => Some("DLSS where the card has it, else FSR"),
             Target::TextureDetail => Some("full"),
@@ -193,6 +200,7 @@ impl Target {
             Target::Hdr => Some("off"),
             Target::DrawScale | Target::CrowdDensity | Target::TrafficDensity | Target::PanelScale => Some("100%"),
             Target::PanelSide => Some("left"),
+            Target::TreeDistance => Some("1"),
             Target::Ours(ours) => Some(ours.usual()),
         }
     }
@@ -211,7 +219,6 @@ impl Target {
             | Target::Exposure
             | Target::HudPlacement
             | Target::HudScale
-            | Target::NvapiCvv
             | Target::Sharpener
             | Target::RayReconstruction
             | Target::DlssPreset
@@ -219,6 +226,8 @@ impl Target {
             | Target::Fsr4Int8
             | Target::NeuralRendering
             | Target::NeuralRenderingScale
+            | Target::NeuralRenderingModel
+            | Target::NeuralRenderingStyle
             | Target::FrameGeneration
             | Target::FrameGenerator
             | Target::TextureDetail
@@ -231,6 +240,7 @@ impl Target {
             | Target::WeatherLook
             | Target::DisplayMode
             | Target::Hdr
+            | Target::TreeDistance
             | Target::CrowdDensity
             | Target::TrafficDensity
             | Target::PanelScale
@@ -246,7 +256,7 @@ impl Ours {
         match self {
             Ours::Adapter => "Windows' choice",
             Ours::DarkTitle => "auto",
-            Ours::KeepAwake | Ours::PauseBars | Ours::CutsceneBars => "on",
+            Ours::Evenly | Ours::KeepAwake | Ours::PauseBars | Ours::CutsceneBars => "on",
             Ours::AspectRatio => "16:9",
             Ours::PreloadWorkers => "auto",
             Ours::ScreenshotFolder => "darner",
@@ -484,6 +494,46 @@ const SWITCH: &[Choice] = &[c("off", 0.0), c("on", 1.0)];
 /// The title's quality levels (its enum table 0x146D70D18 also has
 /// Custom 4 and Special 5, which are not offered).
 const QUALITY: &[Choice] = &[c("low", 0.0), c("medium", 1.0), c("high", 2.0), c("ultra", 3.0)];
+/// Steps of a quarter from the engine's own distance to ten times it.
+const TREE_DISTANCE: &[Choice] = &[
+    c("1", 1.0),
+    c("1.25", 1.25),
+    c("1.5", 1.5),
+    c("1.75", 1.75),
+    c("2", 2.0),
+    c("2.25", 2.25),
+    c("2.5", 2.5),
+    c("2.75", 2.75),
+    c("3", 3.0),
+    c("3.25", 3.25),
+    c("3.5", 3.5),
+    c("3.75", 3.75),
+    c("4", 4.0),
+    c("4.25", 4.25),
+    c("4.5", 4.5),
+    c("4.75", 4.75),
+    c("5", 5.0),
+    c("5.25", 5.25),
+    c("5.5", 5.5),
+    c("5.75", 5.75),
+    c("6", 6.0),
+    c("6.25", 6.25),
+    c("6.5", 6.5),
+    c("6.75", 6.75),
+    c("7", 7.0),
+    c("7.25", 7.25),
+    c("7.5", 7.5),
+    c("7.75", 7.75),
+    c("8", 8.0),
+    c("8.25", 8.25),
+    c("8.5", 8.5),
+    c("8.75", 8.75),
+    c("9", 9.0),
+    c("9.25", 9.25),
+    c("9.5", 9.5),
+    c("9.75", 9.75),
+    c("10", 10.0),
+];
 const DRAW_SCALE: &[Choice] = &[
     c("20%", 0.20),
     c("30%", 0.30),
@@ -611,7 +661,7 @@ pub fn renamed_key(key: &str) -> Option<&'static str> {
 /// (`bind_` and `macro_`: buttons of the pad.)
 pub fn anothers_key(key: &str) -> bool {
     let key = key.to_ascii_lowercase();
-    ["pipeline_cache_dir", "keep_graphics_pipelines"].contains(&key.as_str())
+    ["pipeline_cache_dir", "keep_graphics_pipelines", "nvapi_cvv"].contains(&key.as_str())
         || key.starts_with("bind_")
         || key.starts_with("macro_")
 }
@@ -820,6 +870,26 @@ pub const SETTINGS: &[Setting] = &[
         env: None,
     },
     Setting {
+        key: "neural_rendering_model",
+        page: Page::Picture,
+        label: "Neural Rendering model",
+        about: "DLSS 5's own models: A is the full one, B a lighter one. Default is NVIDIA's choice, which is B in version 310.9.",
+        target: Target::NeuralRenderingModel,
+        choices: &[c("a", 1.0), c("b", 2.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
+        key: "neural_rendering_style",
+        page: Page::Picture,
+        label: "Neural Rendering style",
+        about: "The look DLSS 5 gives the picture. Standard changes it least, cinematic takes some of its colour away.",
+        target: Target::NeuralRenderingStyle,
+        choices: &[c("standard", 0.0), c("natural", 1.0), c("cinematic", 2.0)],
+        when: When::Now,
+        env: None,
+    },
+    Setting {
         key: "hud_placement",
         page: Page::Picture,
         label: "HUD placement",
@@ -912,16 +982,6 @@ pub const SETTINGS: &[Setting] = &[
         choices: &[c("1.0°", 1.0), c("1.5°", 1.5), c("1.9°", 1.9), c("2.5°", 2.5), c("3.0°", 3.0), c("4.0°", 4.0)],
         when: When::Now,
         env: Some("DARNER_FRAME_WARP_MAX_DEG"),
-    },
-    Setting {
-        key: "nvapi_cvv",
-        page: Page::Picture,
-        label: "NVAPI CPU-Visible VRAM (CVV)",
-        about: "For an NVIDIA card with Resizable BAR where Windows has no memory of the card the processor writes (RTX 20, or Windows before 11 24H2): NVIDIA's driver gives it. Changes nothing where Windows has it.",
-        target: Target::NvapiCvv,
-        choices: &[c("off", 0.0), c("on", 1.0)],
-        when: When::Start("the card's memory is taken once, at the start"),
-        env: Some("DARNER_CVV"),
     },
     Setting {
         key: "texture_detail",
@@ -1212,6 +1272,16 @@ pub const SETTINGS: &[Setting] = &[
         env: Some("DARNER_DRAW_DISTANCE"),
     },
     Setting {
+        key: "tree_detail_distance",
+        page: Page::Picture,
+        label: "Tree detail distance",
+        about: "How many times farther away trees stay full trees before a flat picture takes over, up to 500 m. Higher costs frame rate.",
+        target: Target::TreeDistance,
+        choices: TREE_DISTANCE,
+        when: When::Now,
+        env: Some("DARNER_TREE_DISTANCE"),
+    },
+    Setting {
         key: "crowd_density",
         page: Page::Picture,
         label: "Crowd density",
@@ -1446,6 +1516,15 @@ pub const SETTINGS: &[Setting] = &[
         &[c("off", 0.0), c("auto", -1.0), c("1", 1.0), c("2", 2.0), c("4", 4.0)],
         When::Now,
         Some("DARNER_PACE"),
+    ),
+    ours(
+        "frame_pacing",
+        "Smooth frame pacing",
+        "Shows pictures in even steps when the game runs below the frame rate limit. Off while frame generation runs.",
+        Ours::Evenly,
+        SWITCH,
+        When::Now,
+        Some("DARNER_FRAME_PACING"),
     ),
     ours(
         "skip_intro",

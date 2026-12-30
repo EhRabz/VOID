@@ -79,9 +79,10 @@ impl Drop for Pad {
 }
 
 fn reader() {
+    let mut others = Vec::new();
     loop {
         if pads::stadia()
-            && let Some(pad) = open_pad()
+            && let Some(pad) = open_pad(&mut others)
         {
             read_reports(&pad, None);
         }
@@ -167,9 +168,16 @@ fn is_stadia(handle: HANDLE, attributes: &HIDD_ATTRIBUTES) -> bool {
         .contains("stadia")
 }
 
-/// Opens the first Stadia controller and keeps its HID description.
-fn open_pad() -> Option<Pad> {
-    for path in hid_paths() {
+/// Opens the first Stadia controller and keeps its HID description. `others`: devices that are none, which are not asked again while they are there
+/// (asking a Bluetooth pad for its name goes over the air, and until 2.0.4 every device was asked every two seconds).
+fn open_pad(others: &mut Vec<Vec<u16>>) -> Option<Pad> {
+    let paths = hid_paths();
+    others.retain(|other| paths.contains(other));
+    for path in paths {
+        // (`IG_` in the path: XInput's.)
+        if others.contains(&path) || String::from_utf16_lossy(&path).to_ascii_lowercase().contains("ig_") {
+            continue;
+        }
         let mut wide = path.clone();
         wide.push(0);
         // SAFETY: a NUL-terminated path from SetupAPI, opened for reading only.
@@ -234,6 +242,9 @@ fn open_pad() -> Option<Pad> {
         }
         // SAFETY: the handle came from CreateFileW above and was not kept.
         unsafe { CloseHandle(handle) };
+        if known {
+            others.push(path);
+        }
     }
     None
 }
@@ -432,7 +443,7 @@ mod tests {
     fn shows_what_the_stadia_controller_reports() {
         let paths = hid_paths();
         println!("hid interfaces: {}", paths.len());
-        match open_pad() {
+        match open_pad(&mut Vec::new()) {
             Some(pad) => {
                 println!(
                     "opened a Stadia controller: report length {}; press its buttons",

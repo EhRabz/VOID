@@ -165,7 +165,13 @@ impl Made {
 
     fn there(&self) -> Option<&State> {
         // SAFETY: a box of [`Self::finish`]'s, or null. Who takes it away lets nobody have it who may still use it ([`Pipelines::turn`]).
-        unsafe { self.state.load(Ordering::SeqCst).as_ref() }
+        let now = || unsafe { self.state.load(Ordering::SeqCst).as_ref() };
+        // ([`Self::take`] may have it for a moment only, and put it back because a draw wanted it. What finds none then would be left out, or
+        // be drawn with the pipeline before. So it looks again when that is over.)
+        now().or_else(|| {
+            let _whole = lock(&self.done);
+            now()
+        })
     }
 
     /// Sets the pipeline state in `list`. False: there is none (yet).
@@ -251,6 +257,7 @@ impl Made {
         if state.is_null() {
             return None;
         }
+        meanwhile(2);
         if self.last.load(Ordering::SeqCst) > until {
             self.state.store(state, Ordering::SeqCst);
             return None;
@@ -1554,7 +1561,7 @@ pub(crate) mod tests {
 
     thread_local! {
         /// What this thread does once at each place of [`meanwhile`].
-        pub(super) static MEANWHILE: std::cell::RefCell<[Option<Box<dyn FnOnce()>>; 2]> = const { std::cell::RefCell::new([None, None]) };
+        pub(super) static MEANWHILE: std::cell::RefCell<[Option<Box<dyn FnOnce()>>; 3]> = const { std::cell::RefCell::new([None, None, None]) };
     }
 
     #[test]
@@ -1578,10 +1585,24 @@ pub(crate) mod tests {
                 *lock(&had) = made.state().unwrap().as_raw() as usize;
             }
         };
-        MEANWHILE.set([Some(Box::new(draw)), None]);
+        MEANWHILE.set([Some(Box::new(draw)), None, None]);
         turns(1);
         assert!(MEANWHILE.with_borrow(|m| m[0].is_none()), "nobody looked for idle ones");
         assert_eq!((made.state().map_or(0, |s| s.as_raw() as usize), going(), pipelines.stats().gone), (*lock(&had), 0, 0));
+        turns(STAYS - 1);
+        assert!(made.state().is_some() && going() == 0);
+        // A draw comes while it is out only to see whether it can go: it has it all the same, whether it asks or only looks.
+        let (drew, how) = std::sync::mpsc::channel();
+        let draw = {
+            let (pipelines, made) = (pipelines.clone(), made.clone());
+            move || {
+                std::thread::spawn(move || drew.send((pipelines.want(&made), made.state().is_some())).unwrap());
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        };
+        MEANWHILE.set([None, None, Some(Box::new(draw))]);
+        turns(1);
+        assert_eq!((how.recv().unwrap(), going(), pipelines.stats().gone), ((true, true), 0, 0));
         turns(STAYS - 1);
         assert!(made.state().is_some() && going() == 0);
         // A draw comes when nobody can keep it any more: it asks for it, and does not miss that it has to be made again.
@@ -1598,7 +1619,7 @@ pub(crate) mod tests {
                 std::thread::sleep(Duration::from_millis(100));
             }
         };
-        MEANWHILE.set([None, Some(Box::new(draw))]);
+        MEANWHILE.set([None, Some(Box::new(draw)), None]);
         turns(1);
         assert_eq!(how.recv().unwrap(), (false, true));
         let s = pipelines.stats();

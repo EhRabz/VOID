@@ -25,6 +25,8 @@ pub mod callhook;
 mod console_insn;
 mod crash;
 mod parachute_guard;
+mod frame_contexts;
+mod frame_pools;
 mod script_null;
 mod detour;
 pub mod ps5_rumble;
@@ -48,6 +50,8 @@ pub use crash::{
     report_unhandled_crashes, tell_about_memory,
 };
 pub use parachute_guard::enable_parachute_guard;
+pub use frame_contexts::wait_for_contexts;
+pub use frame_pools::wait_for_pools;
 pub use script_null::answer_gone_objects;
 pub use after::call_after;
 pub use detour::{DetourError, call_site, call_stub, detour, near_data, patch, replace};

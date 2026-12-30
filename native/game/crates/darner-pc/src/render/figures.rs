@@ -55,6 +55,13 @@ pub(crate) fn memory() -> Option<[[u64; 2]; 2]> {
     Some([of(DXGI_MEMORY_SEGMENT_GROUP_LOCAL)?, of(DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL)?])
 }
 
+/// The numbers of the card's maker, of the card and of who built it, by which others know it too.
+pub(crate) fn card_ids() -> Option<(u32, u32, u32)> {
+    // SAFETY: a plain question.
+    let said = unsafe { adapter()?.GetDesc1() }.ok()?;
+    Some((said.VendorId, said.DeviceId, said.SubSysId))
+}
+
 /// The card's name as Windows has it.
 pub(crate) fn card_name() -> Option<String> {
     // SAFETY: a plain question.

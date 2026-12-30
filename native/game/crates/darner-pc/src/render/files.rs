@@ -30,6 +30,7 @@ use super::fast::Map;
 use super::files_card::{Card, Done, Job, Made, Tex, Upload, Worker};
 use super::files_tiles::{self as tiles, Key, Read, Rows};
 use super::handles::{self, Content, CpuImage, HANDLE, Kind, Loaded, Range};
+use super::promise;
 
 /// Whether the engine has a handle where it had an address.
 pub(crate) use super::handles::is_handle;
@@ -38,6 +39,13 @@ pub(crate) use super::handles::is_handle;
 const FRAMES: u64 = 6;
 /// Of the card's memory, what textures nobody shows leave to everybody else.
 const RESERVE: u64 = 1 << 30;
+/// Of those textures no more than this is kept, however much room there is (`DARNER_KEPT_TEXTURES_MB`). In Vodka Continued's flight through the city
+/// the game was as fast with 128 MiB of them as with 2.4 GiB. (From its 1.1.2, GPL-3.0-or-later.)
+const MOST_KEPT: u64 = 128;
+fn most_kept() -> u64 {
+    static MOST: OnceLock<u64> = OnceLock::new();
+    *MOST.get_or_init(|| std::env::var("DARNER_KEPT_TEXTURES_MB").ok().and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(MOST_KEPT).saturating_mul(1 << 20))
+}
 /// The same if Windows does not say how much there is: bytes of such textures.
 const UNTOLD: u64 = 1 << 30;
 /// Bytes of loaded textures that wait for a thread to lay them out. (Past it whoever brings one does it himself.)
@@ -326,7 +334,9 @@ struct Plain {
     /// The [`sum`] of what it was made from the last time, and another one that was seen in its memory since.
     sum: Option<u64>,
     seen: Option<u64>,
-    /// It was written while the one before was on its way.
+    /// The one on its way has begun to be read: what is written from now on may not be in it.
+    begun: bool,
+    /// It was written since then: it comes once more.
     again: bool,
     /// The object it belonged to is gone: what lies in the memory now may be anything.
     left: bool,
@@ -603,9 +613,13 @@ fn with_copy<R>(address: u64, bytes: usize, look: impl FnOnce(Option<(u64, &[u8]
     /// So much is kept for the next one.
     const KEEP: usize = 8 << 20;
     COPY.with_borrow_mut(|copy| {
-        copy.resize(bytes, 0);
-        let done = copied(address, copy);
-        let r = look(done.then(|| (sum(copy), &copy[..])));
+        // (It only ever grows: what is there is written over, and to make it nought for each texture was 100 MB a second.)
+        if copy.len() < bytes {
+            copy.resize(bytes, 0);
+        }
+        let here = &mut copy[..bytes];
+        let done = copied(address, here);
+        let r = look(done.then(|| (sum(here), &*here)));
         if copy.capacity() > KEEP {
             *copy = Vec::new();
         }
@@ -909,7 +923,7 @@ impl Files {
             Some(&handle) => handle,
             None => {
                 let mut r = Record::new(key, Some(layout), Kind::Whole);
-                r.own = Some(Plain { address, sum: None, seen: None, again: false, left: true, alone: None });
+                r.own = Some(Plain { address, sum: None, seen: None, begun: false, again: false, left: true, alone: None });
                 let handle = books.insert(r)?;
                 books.plain.insert((address, key), handle);
                 handle
@@ -929,14 +943,15 @@ impl Files {
         self.books().plain.get(&(address, tiles::key(desc))).copied()
     }
 
-    /// What lies in the title's memory now is on its way to the card: at once, or behind the one that is.
+    /// What lies in the title's memory now is on its way to the card: at once, or behind the one that is. (One nobody has begun to read yet takes
+    /// it along: whoever waits for the last write waits for one less then.)
     fn read_again(&self, handle: u64, r: &mut Record) {
         let (Some(p), Some(layout)) = (&mut r.own, &r.layout) else { return };
-        p.again = r.flying > 0;
-        if p.again {
+        p.again = r.flying > 0 && p.begun;
+        if r.flying > 0 {
             return;
         }
-        r.flying = 1;
+        (r.flying, p.begun) = (1, false);
         let load = Load { handle, tex: Tex::new(&self.card, &r.key, layout, 0), layout: layout.clone(), bytes: Bytes::At(p.address) };
         lock(&self.loads.0).push_back(load);
         self.loads.1.notify_one();
@@ -945,6 +960,10 @@ impl Files {
     /// Lays out what lies in the title's memory, if it is not what is shown already.
     fn load_plain(&self, l: &Load, address: u64) {
         self.counts.plain.fetch_add(1, Relaxed);
+        // (Before a byte of it is read.)
+        if let Some(p) = self.books().get(l.handle).and_then(|r| r.own.as_mut()) {
+            p.begun = true;
+        }
         with_copy(address, l.layout.size as usize, |copy| {
             let new = {
                 let mut books = self.books();
@@ -1098,6 +1117,7 @@ impl Files {
 
     /// Sends textures to the card and shows them when they are there, until the process ends.
     pub(crate) fn work(&self) {
+        super::strayed::begin(self.card.luid());
         let mut worker = Worker::default();
         loop {
             if worker.turn(&self.card, &mut |d| self.done(d)) {
@@ -1176,9 +1196,14 @@ impl Files {
         }
     }
 
-    /// Textures nobody shows go when the card has no room for them.
+    /// Textures nobody shows go when the card has no room for them, or Windows hardly any memory left to promise: what lies on the card counts there too.
     fn trim(&self) {
         let budget = self.card.budget();
+        if let Some((room, used)) = budget
+            && super::strayed::comes_back()
+        {
+            self.card.fetch_back(super::strayed::bytes(), used, room);
+        }
         let (_, spare) = self.card.memory();
         // (While some lie beside the card, those nobody shows go first.)
         let (beside, _) = self.card.memory_beside();
@@ -1188,6 +1213,7 @@ impl Files {
             let others = used.saturating_sub(spare + kept);
             budget.saturating_sub(RESERVE).saturating_sub(others).saturating_sub(beside)
         });
+        let most = most.min(promise::may_stay(kept, spare)).min(most_kept());
         let gone = books.store.trim(most);
         self.counts.trimmed.fetch_add(gone, Relaxed);
     }

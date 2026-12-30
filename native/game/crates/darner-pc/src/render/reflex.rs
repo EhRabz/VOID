@@ -380,7 +380,7 @@ extern "system" fn ticking(state: usize) -> usize {
     let original: extern "system" fn(usize) -> usize = unsafe { std::mem::transmute(TICKING.load(Acquire)) };
     tick_begins();
     crate::phone::tick();
-    let done = original(state);
+    let done = super::tick::timed(|| original(state));
     tick_ends();
     done
 }

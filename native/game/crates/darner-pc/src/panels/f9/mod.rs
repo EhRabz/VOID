@@ -99,6 +99,8 @@ struct Counts {
     screen_fps: f64,
     /// How busy the processor is, once that is known.
     cpu: Option<cpu::Load>,
+    /// How unevenly the last seconds' frames came, in milliseconds ([`render::frames::unevenness`]).
+    uneven: Option<f32>,
 }
 
 impl Counts {
@@ -121,8 +123,18 @@ impl Counts {
             (n, sum) = (n + 1, sum + ms);
         }
         let (fps, frame_ms) = if sum > 0.0 { (f64::from(n) * 1000.0 / f64::from(sum), f64::from(sum) / f64::from(n)) } else { (0.0, 0.0) };
-        Counts { fps, frame_ms, lows: lows(times), generation: None, screen_fps: fps, cpu: None }
+        Counts { fps, frame_ms, lows: lows(times), generation: None, screen_fps: fps, cpu: None, uneven: uneven(times) }
     }
+}
+
+/// Of the last five seconds.
+fn uneven(times: &[f32]) -> Option<f32> {
+    let mut sum = 0.0;
+    let last = times.iter().rev().take_while(|&&ms| {
+        sum += ms;
+        sum <= 5000.0
+    });
+    render::frames::unevenness(&times[times.len() - last.count()..])
 }
 
 /// Mean times of the slowest hundredth and the slowest thousandth, and the longest.
@@ -203,6 +215,7 @@ mod tests {
         assert!(alone.size[0] < pane.size[0]);
         let busy = Counts { cpu: Some(cpu::Load { all: 34.0, most: 78.0 }), ..counts };
         assert!(line(&busy, [2560, 1440]).unwrap().size[0] > pane.size[0]);
+        assert_eq!((counts.uneven, uneven(&[20.0; 10])), (Some(0.0), None));
     }
 
     /// The small panel's texels in `VOID_F9_SHOT` (a .ppm file) over a grey picture, to compare with 1.0.5's.
@@ -210,7 +223,7 @@ mod tests {
     #[ignore = "writes a picture; run with VOID_F9_SHOT"]
     fn picture() {
         let Some(path) = std::env::var_os("VOID_F9_SHOT") else { return };
-        let counts = Counts { fps: 60.0, frame_ms: 16.7, lows: Some([1000.0 / 56.0; 3]), generation: Some((2, "MVFG")), screen_fps: 120.0, cpu: Some(cpu::Load { all: 34.0, most: 78.0 }) };
+        let counts = Counts { fps: 60.0, frame_ms: 16.7, lows: Some([1000.0 / 56.0; 3]), generation: Some((2, "MVFG")), screen_fps: 120.0, cpu: Some(cpu::Load { all: 34.0, most: 78.0 }), uneven: Some(1.2) };
         let pane = line(&counts, [2560, 1440]).unwrap();
         let mut ppm = b"P6 2560 1440 255\n".to_vec();
         for y in 0..1440 {

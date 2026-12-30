@@ -7,14 +7,16 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-TO = ('native/game/crates/darner-pc/src/panels/f10/options.rs', 'engine/crates/larp-hle/src/settings/options.rs')
+NATIVE, CLASSIC = 'native/game/crates/darner-pc/src/panels/f10/options.rs', 'engine/crates/larp-hle/src/settings/options.rs'
+# Native's own, which Classic's menu does not list.
+NOT_IN_CLASSIC = {'frame_pacing', 'neural_rendering_model', 'neural_rendering_style', 'tree_detail_distance'}
 
 
 def text(value):
     return json.dumps(value, ensure_ascii=False)
 
 
-def table(options):
+def table(options, native):
     lines = ['// Made by setup/make_options.py from launcher/src/engine-options.json. Change that list, not this file.',
              'use super::look::{BatchField, Extra};', '', 'pub(super) const EXTRA: &[Extra] = &[']
     for o in options:
@@ -32,7 +34,7 @@ def table(options):
 
 
 if __name__ == '__main__':
-    made = table(json.loads((ROOT / 'launcher/src/engine-options.json').read_text(encoding='utf-8')))
-    for path in TO:
-        (ROOT / path).write_text(made, encoding='utf-8', newline='\n')
+    options = json.loads((ROOT / 'launcher/src/engine-options.json').read_text(encoding='utf-8'))
+    for path, listed in ((NATIVE, options), (CLASSIC, [o for o in options if o['key'] not in NOT_IN_CLASSIC])):
+        (ROOT / path).write_text(table(listed, path == NATIVE), encoding='utf-8', newline='\n')
         print('Wrote', path)

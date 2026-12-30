@@ -150,12 +150,7 @@ impl Screen {
         slow::spent(On::Screen, began.elapsed());
         if let Err(why) = done {
             super::neural::not_run();
-            // (A device that is gone does not come back.)
-            // SAFETY: a plain query.
-            if unsafe { s.device.GetDeviceRemovedReason() }.is_err() {
-                super::neural::lost();
-                system::lost(&format!("a present: {why}{}", super::crash::told(&s.device)));
-            }
+            ends_if_gone(&s.device, &why);
             note(&mut s.whys, why);
         }
     }
@@ -174,6 +169,19 @@ impl Screen {
             s.air.all.len(),
             s.whys
         )
+    }
+}
+
+fn is_gone(device: &ID3D12Device) -> bool {
+    // SAFETY: a plain query.
+    unsafe { device.GetDeviceRemovedReason() }.is_err()
+}
+
+/// Something was not shown. If the card's device is gone, the game ends: it does not come back, and nothing would be seen of what runs on.
+fn ends_if_gone(device: &ID3D12Device, why: &str) {
+    if is_gone(device) {
+        super::neural::lost();
+        system::lost(&format!("a present: {why}{}", super::crash::told(device)));
     }
 }
 
@@ -276,7 +284,13 @@ impl State {
                 None => super::neural::over(&self.device, &list, &picture.resource, bright.then_some(chain.white), &mut flight.keeps),
             };
             let (texture, format_of_it) = worked.as_ref().map_or((&picture.resource, format), |(t, f)| (t, *f));
-            let turned = if self.generated.on() {
+            if told_of.is_none() {
+                self.warp.apart();
+            }
+            let turned = if let Some(of) = told_of.as_mut() {
+                let alone = warp::Picture { texture, size: picture_is, format: format_of_it };
+                self.warp.before_streamline(&self.device, &list, alone, of, size, &mut flight.keeps)
+            } else if self.generated.on() {
                 None
             } else {
                 self.warp.shows(&self.device, &list, warp::Picture { texture, size: picture_is, format: format_of_it }, &mut flight.keeps)

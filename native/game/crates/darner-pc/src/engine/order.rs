@@ -173,11 +173,16 @@ unsafe fn put_first(slots: *mut usize, len: usize, read: usize, chosen: usize) {
     }
 }
 
-/// The calling thread goes before the engine's others from now on. What it was before, if it has to be put back.
-fn raise() -> Option<i32> {
+/// The rank of a thread that goes before the engine's others.
+pub(crate) fn above_the_rest() -> THREAD_PRIORITY {
     static RANK: OnceLock<THREAD_PRIORITY> = OnceLock::new();
     // (Where there are few processors the driver's own threads need one too.)
-    let rank = *RANK.get_or_init(|| if std::thread::available_parallelism().map_or(1, |n| n.get()) > 12 { THREAD_PRIORITY_TIME_CRITICAL } else { THREAD_PRIORITY_HIGHEST });
+    *RANK.get_or_init(|| if std::thread::available_parallelism().map_or(1, |n| n.get()) > 12 { THREAD_PRIORITY_TIME_CRITICAL } else { THREAD_PRIORITY_HIGHEST })
+}
+
+/// The calling thread goes before the engine's others from now on. What it was before, if it has to be put back.
+fn raise() -> Option<i32> {
+    let rank = above_the_rest();
     // SAFETY: the calling thread's own.
     unsafe {
         let me = GetCurrentThread();
@@ -337,6 +342,7 @@ extern "system" fn made(job: usize, record: usize, number: u32, index: u32, coun
     unsafe { std::mem::transmute::<usize, extern "system" fn(usize, usize, u32, u32, u32)>(MADE.load(Acquire))(job, record, number, index, count) };
     if let Some(s) = STATE.get() {
         if index == 0 {
+            super::object_room::look();
             s.begins();
         }
         s.jobs.fetch_add(1, Relaxed);

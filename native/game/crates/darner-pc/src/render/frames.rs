@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use windows::Win32::System::Threading::{WaitOnAddress, WakeByAddressAll};
 
+use super::meanwhile::Meanwhile;
 use super::slow::Slow;
 
 /// Films, menus and the pictures while the game loads have a few hundred draws; the world has thousands.
@@ -22,6 +23,11 @@ static IN_THE_WORLD: AtomicBool = AtomicBool::new(false);
 /// At most so many frames a second from here on; none: as many as the engine likes.
 pub fn limit(most: Option<u32>) {
     MOST.store(most.unwrap_or(0), Relaxed);
+}
+
+/// Whether pictures are shown in even steps where the game cannot keep its rate ([`super::framepace`]).
+pub fn evenly(on: bool) {
+    super::framepace::set(on);
 }
 
 pub(crate) fn most() -> Option<u32> {
@@ -135,21 +141,27 @@ pub(super) fn shown() {
         if world_drawn() {
             crate::engine::jobs::frame(took);
         }
-        let felt = rate.slow.frame(so_far(), took, usual).filter(|_| world_drawn());
+        let since = rate.meanwhile.frame();
+        // (What the engine's thread made is shown one or two frames later.)
+        let felt = rate.slow.frame(so_far(), took, usual).filter(|_| world_drawn()).map(|line| {
+            let parts = [super::tick::longest(took + 2 * usual), since.map(|s| s.to_string())];
+            (line, parts.into_iter().flatten().map(|p| format!("; {p}")).collect::<String>())
+        });
         let past = rate.one(now, drawn);
         let slow = if past.is_some() { rate.slow.told() } else { Vec::new() };
         (past, slow, felt)
     };
-    if let Some(line) = felt {
+    if let Some((line, pc)) = felt {
         let memory = super::card::memory().map_or(String::new(), |memory| format!("; {}", super::card::memory_line(memory)));
-        tracing::info!("{line}{memory}; the driver's own threads worked {:.1} ms a second lately", super::driver::lately());
+        tracing::info!("{line}{memory}; the driver's own threads worked {:.1} ms a second lately{pc}", super::driver::lately());
     }
     if let Some(past) = past {
         let memory = super::card::memory();
         let all = with_generated().map_or(String::new(), |n| format!("; {n} fps with generated ones"));
-        tracing::info!("{past}{all}{}", memory.map_or(String::new(), |memory| format!("; {}", super::card::memory_line(memory))));
-        slow.iter().for_each(|long| tracing::info!("{long}"));
         let mut times: Vec<_> = SHOWN.back().take(past.frames as usize).map(ms).collect();
+        let pace = unevenness(&times).map_or(String::new(), |ms| format!(", uneven by {ms:.1} ms"));
+        tracing::info!("{past}{pace}{all}{}", memory.map_or(String::new(), |memory| format!("; {}", super::card::memory_line(memory))));
+        slow.iter().for_each(|long| tracing::info!("{long}"));
         crate::session::figures(&mut times, past.gone, past.draws, memory);
     }
 }
@@ -210,6 +222,13 @@ pub fn last_minute() -> Vec<f32> {
     SHOWN.last_minute()
 }
 
+/// How evenly frames come: by how many milliseconds one differs from the one before it, on average. A steady rate is near nought however low it is, and
+/// frames of 20 and 40 ms in turn have the rate of steady ones of 30 and are 20 apart. Nothing of too few. (Of the engine's own frames, where they are
+/// handed over: what the screen makes of generated ones is not seen from here.)
+pub fn unevenness(times: &[f32]) -> Option<f32> {
+    (times.len() >= 30).then(|| times.windows(2).map(|two| (two[1] - two[0]).abs()).sum::<f32>() / (times.len() - 1) as f32)
+}
+
 /// How fast frames come.
 struct Rate {
     since: Instant,
@@ -222,6 +241,7 @@ struct Rate {
     usual: Duration,
     long: u32,
     slow: Slow,
+    meanwhile: Meanwhile,
 }
 
 /// Some seconds of frames.
@@ -243,7 +263,7 @@ impl std::fmt::Display for Past {
 
 impl Rate {
     fn from(now: Instant, usual: Duration, drawn: u64) -> Rate {
-        Rate { since: now, last: now, drawn, frames: 0, longest: Duration::ZERO, usual, long: 0, slow: Slow::default() }
+        Rate { since: now, last: now, drawn, frames: 0, longest: Duration::ZERO, usual, long: 0, slow: Slow::default(), meanwhile: Meanwhile::default() }
     }
 
     /// Another frame, with so many draws since the start; what the last seconds were like, if it is time to say so.
@@ -259,7 +279,8 @@ impl Rate {
             return None;
         }
         let past = Past { frames: self.frames, gone, longest: self.longest, long: self.long, draws: drawn.saturating_sub(self.drawn) };
-        *self = Rate { slow: std::mem::take(&mut self.slow), ..Rate::from(now, gone / past.frames, drawn) };
+        let (slow, meanwhile) = (std::mem::take(&mut self.slow), std::mem::take(&mut self.meanwhile));
+        *self = Rate { slow, meanwhile, ..Rate::from(now, gone / past.frames, drawn) };
         Some(past)
     }
 }
@@ -288,6 +309,14 @@ mod tests {
         let said: Vec<_> = [5140, 5200, 5310].into_iter().chain((7..=100).map(|i| 5010 + i * 50)).filter_map(|ms| one(&mut rate, at(ms))).collect();
         assert_eq!(said, [("19.6 fps, 51.1 ms a frame, the longest 110.0 ms, 1 long".to_owned(), 98, 490)]);
         assert_eq!(one(&mut rate, at(17000)), Some(("0.1 fps, 6990.0 ms a frame, the longest 6990.0 ms, 1 long".to_owned(), 1, 5)));
+    }
+
+    #[test]
+    fn frames_of_the_same_rate_can_be_uneven() {
+        assert_eq!(unevenness(&[30.0; 29]), None);
+        assert_eq!(unevenness(&[30.0; 60]), Some(0.0));
+        let turns: Vec<f32> = (0..60).map(|i| if i % 2 == 0 { 20.0 } else { 40.0 }).collect();
+        assert_eq!(unevenness(&turns), Some(20.0));
     }
 
     #[test]

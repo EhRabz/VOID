@@ -45,7 +45,7 @@ pub static ROWS: &[Row] = &[
     now("audio_heap_lock", "DARNER_AUDIO_HEAP_LOCK", &["0", "1"]),
     now("skip_title_asserts", "DARNER_SKIP_TITLE_ASSERTS", &["0", "1"]),
     now("advisor", "DARNER_ADVISOR", &["1", "0"]),
-    always("rebar", "The game writes straight into the card's memory. The renderer needs that and has no other way."),
+    always("rebar", "The game writes straight into the card's memory. Without Resizable BAR the renderer copies it there, which is slower."),
     always("wc_no_back", "Only the few pictures the game itself reads are copied back."),
     always("inplace_view", "The card reads the game's memory where it is; nothing is copied for it first."),
     always("soft_views", "No Windows views of the memory are made or cut, so there is nothing to freeze at."),

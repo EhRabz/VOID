@@ -65,6 +65,20 @@ pub(crate) fn ask_part(part: f32) {
     PART.store(part.clamp(0.25, 1.0).to_bits(), Relaxed);
 }
 
+/// Which of the library's models works: 1 the full one, 2 the lighter one, 0 the library's own choice (2 in 310.9). It is made with it, so another one is
+/// made anew.
+pub(crate) fn ask_model(preset: u32) {
+    if std::mem::replace(&mut held(&OPTIONS).preset, preset) != preset {
+        EPOCH.fetch_add(1, Relaxed);
+        NO_USE.store(false, Relaxed);
+    }
+}
+
+/// Its look: 0 standard, 1 natural, 2 cinematic. The library reads it for every picture.
+pub(crate) fn ask_style(style: u32) {
+    held(&OPTIONS).style = style;
+}
+
 /// The model has worked since it was switched on.
 static WORKED: AtomicBool = AtomicBool::new(false);
 
@@ -596,7 +610,14 @@ impl Session {
         let made = Arc::new(Made { key, feature, between, out });
         self.made = Some(made.clone());
         (self.refused, self.last) = (None, None);
-        tracing::info!("neural rendering: made for a picture of {:?} (format {}{}), the model works at {:?}", key.size, key.format, if key.hdr { ", HDR10" } else { "" }, key.work);
+        let Options { preset, style, .. } = *held(&OPTIONS);
+        tracing::info!(
+            "neural rendering: made for a picture of {:?} (format {}{}), the model works at {:?}, model {preset}, style {style}",
+            key.size,
+            key.format,
+            if key.hdr { ", HDR10" } else { "" },
+            key.work
+        );
         Ok(made)
     }
 }

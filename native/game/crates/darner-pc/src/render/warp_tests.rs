@@ -111,6 +111,79 @@ fn the_field_says_where_everything_went() {
     assert!(rows.chunks(PITCH as usize).all(|row| row[..33 * 8].iter().all(|&b| b == 0)), "nothing turned");
 }
 
+/// A wall ten away, seen by two frames that Frame Warp turned by different angles: depth and movements are those of the turned cameras.
+#[test]
+fn streamline_is_told_of_a_frame_drawn_from_the_turned_camera() {
+    let Some(gpu) = Gpu::get() else { return };
+    const SIZE: [u32; 2] = [65, 37];
+    const PITCH: u32 = 768;
+    const AWAY: f64 = 10.0;
+    // The place in the world that is seen at a place of the picture, and what a camera says of one: where it is seen, and its depth.
+    let point = |v: &View, [x, y]: [f64; 2]| -> [f64; 3] {
+        let (x, y) = ((x * 2.0 - 1.0) / v.to_clip[0][0], (1.0 - y * 2.0) / v.to_clip[1][1]);
+        std::array::from_fn(|i| v.to_world[3][i] + AWAY * (x * v.to_world[0][i] + y * v.to_world[1][i] - v.to_world[2][i]))
+    };
+    let seen = |v: &View, p: [f64; 3]| {
+        let along = |axis: usize| (0..3).map(|i| (p[i] - v.to_world[3][i]) * v.to_world[axis][i]).sum::<f64>();
+        let away = -along(2);
+        let at = [0.5 + 0.5 * along(0) * v.to_clip[0][0] / away, 0.5 - 0.5 * along(1) * v.to_clip[1][1] / away];
+        (at, (v.to_clip[3][2] - v.to_clip[2][2] * away) / away)
+    };
+    let middle = |x: u32, y: u32| [(f64::from(x) + 0.5) / 65.0, (f64::from(y) + 0.5) / 37.0];
+    let was = test_view(AT, 0.0, 0.0);
+    let is = test_view([AT[0] + 0.05, AT[1] - 0.1, AT[2]], 0.03, -0.01);
+    let before = [was, build_target_view(&was, 0.012, 0.004)];
+    let now = [is, build_target_view(&is, 0.019, 0.011)];
+
+    let buffer = committed(&gpu.device, D3D12_HEAP_TYPE_DEFAULT, u64::from(PITCH) * 37, D3D12_RESOURCE_FLAG_NONE);
+    let texture = |format| generate::texture(&gpu.device, &generate::plain(SIZE, format, D3D12_RESOURCE_FLAG_NONE)).unwrap();
+    let filled = |format, texel: &dyn Fn(u32, u32) -> Vec<u8>| {
+        let t = texture(format);
+        let mut bytes = vec![0; (PITCH * 37) as usize];
+        for (x, y) in (0..37).flat_map(|y| (0..65).map(move |x| (x, y))) {
+            let texel = texel(x, y);
+            let at = y as usize * PITCH as usize + x as usize * texel.len();
+            bytes[at..][..texel.len()].copy_from_slice(&texel);
+        }
+        gpu.write_buffer(&buffer, 0, &bytes);
+        gpu.copy_rows(&t, &buffer, format, SIZE, PITCH, true);
+        t
+    };
+    let depth = seen(&is, point(&is, [0.5; 2])).1 as f32;
+    let copies = Copies::for_tests(
+        filled(DXGI_FORMAT_R32_FLOAT, &|_, _| depth.to_le_bytes().to_vec()),
+        filled(DXGI_FORMAT_R32G32_FLOAT, &|x, y| {
+            let at = middle(x, y);
+            let old = seen(&was, point(&is, at)).0;
+            [(old[0] - at[0]) * 65.0, (old[1] - at[1]) * 37.0].iter().flat_map(|v| (*v as f32).to_le_bytes()).collect()
+        }),
+    );
+    let said = generate::Said { render: SIZE, vectors_size: SIZE, vectors_scale: [1.0; 2], ..generate::tests::SAID_SMALL };
+    let inputs = Inputs { copies: Arc::new(copies), said, view: None, consumed: ConsumedInput::default() };
+    let mut warp = Warp::default();
+    let mut told = None;
+    gpu.run(|l| told = Some(warp.retold(&gpu.device, l, &inputs, &before, &now).unwrap()));
+    let told = told.unwrap();
+    let read = |t: &ID3D12Resource, format| {
+        gpu.copy_rows(t, &buffer, format, SIZE, PITCH, false);
+        gpu.read_buffer(&buffer, 0, u64::from(PITCH) * 37)
+    };
+    let (depths, vectors) = (read(&told.depth, DXGI_FORMAT_R32_FLOAT), read(&told.vectors, DXGI_FORMAT_R16G16_FLOAT));
+    for (x, y) in [(3, 5), (32, 18), (50, 30), (20, 8)] {
+        let at = middle(x, y);
+        let p = point(&is, seen_by(&now[1], &is, at));
+        let ((_, deep), (old, _)) = (seen(&now[1], p), seen(&before[1], p));
+        let i = (y * PITCH + x * 4) as usize;
+        let got = f64::from(f32::from_le_bytes(depths[i..i + 4].try_into().unwrap()));
+        assert!((got - deep).abs() < 1e-5 * deep, "{x},{y}: depth {got} for {deep}");
+        let moved = [0, 2].map(|n| half(u16::from_le_bytes([vectors[i + n], vectors[i + n + 1]])));
+        let want = [(old[0] - at[0]) * 65.0, (old[1] - at[1]) * 37.0];
+        assert!(moved.iter().zip(want).all(|(g, w)| (g - w).abs() < 0.05), "{x},{y}: moved {moved:?} for {want:?}");
+    }
+    let said = gpu.complaints();
+    assert!(said.is_empty(), "{}", said.join(" | "));
+}
+
 /// The library turns a picture as far as it was told, and the strip that comes into view is not black. Only with `HUSTLER_LATEWARP=1` and
 /// `DARNER_DLSS_PATH` naming a folder that has it (the driver's part stays for the whole process, which has not been seen to
 /// end by itself after this test: the library waits for something as Windows takes it out).

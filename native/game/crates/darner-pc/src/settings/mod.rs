@@ -324,18 +324,20 @@ fn tell(o: &Opt) {
         Target::Exposure => crate::render::laid::set_exposure(value.unwrap_or(0.0) as f32),
         Target::NeuralRendering => crate::render::neural::ask(value == Some(1.0)),
         Target::NeuralRenderingScale => crate::render::neural::ask_part(value.unwrap_or(1.0) as f32),
+        Target::NeuralRenderingModel => crate::render::neural::ask_model(value.map_or(crate::render::neural::DEFAULTS.preset, |v| v as u32)),
+        Target::NeuralRenderingStyle => crate::render::neural::ask_style(value.map_or(crate::render::neural::DEFAULTS.style, |v| v as u32)),
         Target::FrameGeneration => crate::render::generate::ask(value.unwrap_or(0.0) as u32),
         Target::FrameGenerator => crate::render::generate::ask_generator(value.map(|v| v as u32)),
         Target::TextureDetail => engine::leave_out_levels(value.unwrap_or(0.0) as u32),
         Target::FirstPerson => engine::first_person::set(value == Some(1.0)),
         Target::FirstPersonFov => engine::view_angle::set(value.map(|v| v as f32).filter(|&v| v > 0.0)),
+        Target::TreeDistance => engine::tree_lod::set(value.or_else(|| usual(o.def.key)).map_or(engine::tree_lod::DEFAULT, |v| v as f32)),
         Target::CrowdDensity => engine::crowds::set_people(value.map(|v| v as f32)),
         Target::TrafficDensity => engine::crowds::set_cars(value.map(|v| v as f32)),
         Target::Hdr => crate::render::hdr::set(value == Some(1.0)),
         Target::Reflex => crate::render::reflex::set(value),
         Target::FrameWarp => crate::render::warp::ask(value == Some(1.0)),
         Target::FrameWarpReach => crate::render::warp::ask_reach(value),
-        Target::NvapiCvv => crate::render::cvv::ask(value == Some(1.0)),
         Target::ScreenEffect(effect) => engine::effects::keep(effect, value != Some(0.0)),
         Target::Darkening => engine::effects::darken(value.map(|v| v as f32)),
         Target::Light(of) => crate::render::light::set(of, value),
@@ -362,6 +364,7 @@ fn tell_ours(what: Ours, value: Option<f64>) {
     match what {
         Ours::Adapter => crate::render::choose_card(value.map(|v| v as usize)),
         Ours::Pace => crate::render::refresh::set_pace(value.unwrap_or(0.0) as i32),
+        Ours::Evenly => crate::render::frames::evenly(value != Some(0.0)),
         Ours::DarkTitle => crate::system::comfort::dark_title(value.filter(|&v| v < 2.0).map(|v| v != 0.0)),
         Ours::KeepAwake => crate::system::comfort::keep_awake(value != Some(0.0)),
         Ours::PauseIdle => crate::render::idle::set(Duration::from_secs(value.unwrap_or(0.0) as u64)),
@@ -604,6 +607,17 @@ impl Block {
     }
 }
 
+/// What VOID gives an option that the player leaves alone, in place of the engine's own value; none: the engine's stays.
+fn usual(key: &str) -> Option<f64> {
+    match key {
+        // High: below it, the flat pictures of far trees are soft. Both menus call it "Default".
+        "imposter_quality" => Some(2.0),
+        // A little farther than the engine's own distance, which is 1.
+        "tree_detail_distance" => Some(1.25),
+        _ => None,
+    }
+}
+
 /// What the option for how far things are drawn makes of the engine's own value of a field; none: it does not concern this one.
 fn at_distance(key: &str, own: f64, scale: f64) -> Option<f64> {
     Some(match key {
@@ -629,7 +643,7 @@ unsafe fn applying(s: &mut State, block: Block) -> Option<String> {
         for o in &mut s.opts {
             let Some(was) = block.has(o.def.target) else { continue };
             let own = *o.own.get_or_insert(was);
-            let now = o.value().or_else(|| at_distance(o.def.key, own, scale?));
+            let now = o.value().or_else(|| usual(o.def.key)).or_else(|| at_distance(o.def.key, own, scale?));
             if let Some(v) = now {
                 block.takes(o.def.target, v);
                 ours.push(format!("{} = {} (it had {})", o.def.key, o.text(v), o.text(was)));
@@ -717,7 +731,7 @@ unsafe fn changing(s: &mut State, block: Block) -> String {
     for o in &s.opts {
         let key = o.def.key;
         let Some(own) = o.own.filter(|_| changed.contains(&key) || (farther && BY_DISTANCE.contains(&key))) else { continue };
-        let v = o.value().or_else(|| at_distance(key, own, scale?)).unwrap_or(own);
+        let v = o.value().or_else(|| usual(key)).or_else(|| at_distance(key, own, scale?)).unwrap_or(own);
         // SAFETY: by contract.
         unsafe { block.takes(o.def.target, v) };
         given.push(format!("{key} = {}", o.text(v)));
@@ -894,7 +908,7 @@ mod tests {
         let mut all = opts(theirs);
         let mut value = |key: &str| opt(&mut all, key).value();
         assert_eq!((value("resolution"), value("draw_distance"), value("texture_distance_all")), (Some(size(2560, 1440)), Some(0.7), Some(2.0)));
-        assert_eq!((value("nvapi_cvv"), value("frame_warp"), value("frame_warp_reach")), (Some(1.0), Some(1.0), Some(2.5)));
+        assert_eq!((value("frame_warp"), value("frame_warp_reach")), (Some(1.0), Some(2.5)));
         assert_eq!((value("upscaler"), value("frame_generator"), value("frame_generation")), (None, Some(3.0), Some(5.0)));
         let mut file = file::File::parse(theirs);
         // (Nobody is warned: each key and value is known here, or known to be another's.)
@@ -1049,6 +1063,34 @@ mod tests {
     }
 
     #[test]
+    fn far_trees_pictures_are_high_unless_the_player_says_otherwise() {
+        let Target::Field { at, kind } = setting("imposter_quality").target else { panic!() };
+        let mut bytes = vec![0u8; BLOCK_SIZE];
+        let block = Block(bytes.as_mut_ptr());
+        for (text, first) in [("", 2.0), ("imposter_quality = default\n", 2.0), ("imposter_quality = low\n", 0.0), ("imposter_quality = ultra\n", 3.0)] {
+            let mut s = State { path: PathBuf::new(), unread: None, turned_off: None, opts: opts(text), output: None, changed: Vec::new() };
+            // SAFETY: a block of this test's.
+            unsafe {
+                block.put(at, kind, 1.0);
+                applying(&mut s, block);
+                assert_eq!(block.get(at, kind), first, "{text}");
+                // Back to the default while the game runs: ours, not the engine's.
+                opt(&mut s.opts, "imposter_quality").pick = None;
+                s.changed.push("imposter_quality");
+                changing(&mut s, block);
+                assert_eq!(block.get(at, kind), 2.0, "{text}");
+            }
+        }
+        // The default is the same as High, and every step of the trees' distance is one the engine takes.
+        assert_eq!(usual("imposter_quality"), choice(setting("imposter_quality"), "high").flatten().map(|i| setting("imposter_quality").choices[i].value));
+        assert!(setting("tree_detail_distance").choices.iter().any(|c| usual("tree_detail_distance") == Some(c.value)));
+        for c in setting("tree_detail_distance").choices {
+            assert_eq!(c.text.parse::<f64>().unwrap(), c.value);
+            assert_eq!((c.value / f64::from(engine::tree_lod::STEP)).fract(), 0.0);
+        }
+    }
+
+    #[test]
     fn a_model_is_a_letter_or_its_number() {
         let of = |key: &str| SETTINGS.iter().find(|d| d.key == key).unwrap();
         for key in ["dlss_preset", "rr_preset"] {
@@ -1084,7 +1126,7 @@ mod tests {
     #[test]
     fn a_menu_has_only_what_does_something() {
         let hidden: Vec<_> = SETTINGS.iter().filter(|d| idle(d)).map(|d| d.key).collect();
-        let something = ["dark_edges", "reflex", "hdr", "ray_reconstruction", "neural_rendering", "neural_rendering_scale", "frame_generation", "frame_generator", "sync_interval", "scaling_mode", "pace"];
+        let something = ["dark_edges", "reflex", "hdr", "ray_reconstruction", "neural_rendering", "neural_rendering_scale", "neural_rendering_model", "neural_rendering_style", "tree_detail_distance", "frame_generation", "frame_generator", "sync_interval", "scaling_mode", "pace"];
         assert!(something.iter().all(|key| !hidden.contains(key)), "{hidden:?}");
         assert!(choose("no such thing", None).is_err());
         assert!(in_vain(Target::HudPlacement, (2560, 1440)) && !in_vain(Target::HudPlacement, (3440, 1440)));

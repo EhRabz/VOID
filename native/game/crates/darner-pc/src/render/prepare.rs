@@ -81,8 +81,8 @@ struct Ready {
 }
 
 impl Ready {
-    /// (2 did not know which pipelines fade in a first start: [`super::ahead::in_order`]. 3 could be said though Windows kept nothing:
-    /// [`driver::without_its_own`].)
+    /// (2 did not know which pipelines fade in a first start: [`super::ahead::in_order`]. 3 could be said though Windows kept nothing,
+    /// where its file was switched off.)
     const TAG: &[u8; 8] = b"HPCDONE4";
 
     /// `head`: names the card and what belongs to it ([`compiled::card`]). `files`: a file that is another one has another length or time.
@@ -494,7 +494,7 @@ impl ByGame {
 /// Compiles everything that is missing. This is all such a process does; behind [`super::card`].
 pub fn compile_everything(places: &Places, threads: usize) -> Result<(), String> {
     let card::Card { device, graphics, .. } = card::get().ok_or("PC renderer: there is no device")?;
-    let (compiled, _, drawn) = kept(device, graphics, folder(places).as_deref(), false);
+    let (compiled, _, drawn) = kept(device, graphics, folder(places).as_deref());
     let compiled = compiled.ok_or("PC renderer: pipelines cannot be kept")?;
     let finished = finished(device, folder(places).as_deref());
     let pack = Pack::open(&places.programs)?.with_others(std::env::var_os("DARNER_PC_RENDER_SWAP").map(Into::into));

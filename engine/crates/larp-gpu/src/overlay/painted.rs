@@ -7,7 +7,6 @@ mod canvas;
 mod paint;
 mod small;
 
-use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
@@ -17,11 +16,6 @@ use paint::Snapshot;
 
 /// How often the panel is painted anew.
 const EVERY: Duration = Duration::from_millis(500);
-/// What the 1 % low is of.
-const MINUTE_MS: f64 = 60_000.0;
-/// After the panel opens, frames are not counted for this long (the first frames after a load or
-/// a switch are not the game's usual ones).
-const WARM_MS: f64 = 2000.0;
 /// The shortest while a rate is figured over.
 const MIN_RATE_MS: f64 = 100.0;
 
@@ -31,13 +25,9 @@ static OUTPUT: AtomicU64 = AtomicU64::new(0);
 /// The frames recorded while the panel shows.
 struct Recorder {
     start: Instant,
-    /// The last minute's counted frames: when each ended (ms since `start`) and its time.
-    minute: VecDeque<(f64, f32)>,
     /// The presents' count and the time at the last paint, and the title's frames since.
     counts: (u64, f64, u32),
     last_paint: f64,
-    /// When the last frame was noted.
-    last_frame: Option<Instant>,
     to_paint: Sender<Snapshot>,
 }
 
@@ -53,26 +43,12 @@ pub(super) fn frame(presents: u64) {
     }
     let r = held.get_or_insert_with(|| Recorder {
         start: Instant::now(),
-        minute: VecDeque::new(),
         counts: (presents, 0.0, 0),
         last_paint: -1e9,
-        last_frame: None,
         to_paint: painter(),
     });
-    let at = Instant::now();
-    let now = at.duration_since(r.start).as_secs_f64() * 1000.0;
-    // (The time since the last frame: none at the first.)
-    let ms = r
-        .last_frame
-        .replace(at)
-        .map_or(0.0, |last| at.duration_since(last).as_secs_f32() * 1000.0);
+    let now = r.start.elapsed().as_secs_f64() * 1000.0;
     r.counts.2 += 1;
-    if ms > 0.0 && now >= WARM_MS {
-        r.minute.push_back((now, ms));
-        while r.minute.front().is_some_and(|f| now - f.0 > MINUTE_MS) {
-            r.minute.pop_front();
-        }
-    }
     // (Not at the first frames: a rate over a few milliseconds is not one.)
     if now - r.last_paint < EVERY.as_secs_f64() * 1000.0 || now - r.counts.1 < MIN_RATE_MS {
         return;
@@ -103,14 +79,11 @@ impl Recorder {
         let title = f64::from(frames) / secs;
         let screen = (presents - presents0) as f64 / secs;
         self.counts = (presents, now, 0);
-        let lows = super::perf::frame_lows(self.minute.iter().map(|f| f.1));
-        let (times, _, amd, streamline) = super::perf::generation();
+        let (times, _, _, streamline) = super::perf::generation();
         let (_, height) = output();
         Snapshot {
             fps: title,
-            frame_ms: if title > 0.0 { 1000.0 / title } else { 0.0 },
-            low1_fps: lows.map_or(0.0, |[ms, _, _]| 1000.0 / f64::from(ms)),
-            generation: (times, amd),
+            generation: times,
             // (Through Streamline our presents are the title's: the generated ones are its own.)
             screen_fps: if times > 1 && streamline {
                 title * f64::from(times)
@@ -120,8 +93,6 @@ impl Recorder {
                 title
             },
             cpu: super::cpu::load(),
-            counted: lows.is_some(),
-
             height,
         }
     }
@@ -225,31 +196,6 @@ fn shows(strip: Strip) -> super::Painter {
 mod tests {
     use super::*;
 
-    /// A recorder with `frames` counted frames in its last minute, as 10 ms ones.
-    fn recorder_with(frames: usize) -> Recorder {
-        let (to_paint, _) = std::sync::mpsc::channel();
-        Recorder {
-            start: Instant::now(),
-            minute: (0..frames).map(|i| (i as f64, 10.0)).collect(),
-            counts: (0, 0.0, 0),
-            last_paint: -1e9,
-            last_frame: None,
-            to_paint,
-        }
-    }
-
-    /// The 1 % low is shown from 100 frames and includes the whole slow tail.
-    #[test]
-    fn low_needs_enough_frames() {
-        assert!(!recorder_with(0).snapshot(1000.0, 0).counted);
-        assert!(!recorder_with(1).snapshot(1000.0, 0).counted);
-        assert!(!recorder_with(99).snapshot(1000.0, 0).counted);
-        assert!(recorder_with(100).snapshot(1000.0, 0).counted);
-        let mut r = recorder_with(200);
-        r.minute[0].1 = 90.0;
-        assert_eq!(r.snapshot(2000.0, 0).low1_fps, 20.0);
-    }
-
     /// The panel over a grey picture, at several screens' sizes, written where
     /// `LARP_PANEL_PICTURES` says (nothing is written without it).
     #[test]
@@ -266,12 +212,9 @@ mod tests {
         ] {
             let s = Snapshot {
                 fps: 60.0,
-                frame_ms: 16.7,
-                low1_fps: 56.0,
-                generation: (2, false),
+                generation: 2,
                 screen_fps: 120.0,
                 cpu: None,
-                counted: true,
                 height: h,
             };
             let mut canvas = small::paint(&s, h);

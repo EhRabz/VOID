@@ -684,8 +684,13 @@ pub(super) fn run(t: &mut Thread, c: &Ctx, key: &str) -> Option<&'static str> {
         "load_position" => {
             let Some(to) = s.saved else { return Some("trainer.done.no_saved_position") };
             let e = c.carried();
-            t.back = coords(e);
-            put(e, [to[0], to[1], to[2] + 0.3]);
+            let here = coords(e);
+            let to = [to[0], to[1], to[2] + 0.3];
+            if here.is_some_and(|here| super::is_far(here, to)) {
+                return Some(super::start_travel(t, c, to[0], to[1], Some(to[2])));
+            }
+            t.back = here;
+            put(e, to);
             "trainer.done.teleported"
         }
         "reveal_map" => {

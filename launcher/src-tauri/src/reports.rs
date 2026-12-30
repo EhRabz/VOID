@@ -137,7 +137,7 @@ pub(crate) const WARMING: &str = " | Warming only";
 
 /// What a log says of its session.
 #[derive(Default, Debug, PartialEq)]
-struct Facts { native: bool, card: String, started: bool, cannot: Option<String>, warmed: bool, only_warmed: bool, warm_minutes: Option<f64>, fps: Option<f64>, average: Option<f64>, stutters: usize, bad: usize, over_memory: usize, looks: usize }
+struct Facts { native: bool, card: String, bar: String, started: bool, cannot: Option<String>, warmed: bool, only_warmed: bool, warm_minutes: Option<f64>, fps: Option<f64>, average: Option<f64>, stutters: usize, bad: usize, over_memory: usize, looks: usize }
 
 /// `began`: when the session's log was made, in seconds since 1970.
 fn facts(log: &str, began: Option<f64>) -> Facts {
@@ -147,6 +147,7 @@ fn facts(log: &str, began: Option<f64>) -> Facts {
     for line in log.lines() {
         if line.starts_with("[VOID] Session ") { (f.native, f.only_warmed) = (line.contains("Native engine"), line.ends_with(WARMING)); }
         else if let Some(card) = line.strip_prefix("native ").filter(|l| l.contains(", driver ")) { if f.card.is_empty() { f.card = card.trim().to_owned(); } }
+        else if let Some(bar) = line.strip_prefix("native ").and_then(|l| l.trim_start().strip_prefix("Resizable BAR: ")) { if f.bar.is_empty() { f.bar = bar.trim().to_owned(); } }
         else if line.starts_with("VOID_WARM ") { f.warmed |= !played; }
         else if line == "VOID_NATIVE_STARTED" { (f.started, played) = (true, true); }
         else if let Some(why) = line.strip_prefix("VOID_NATIVE_CANNOT ") { f.cannot = Some(why.to_owned()); }
@@ -193,6 +194,7 @@ fn summary(f: &Facts, log: &str, ended: Option<&Session>) -> String {
     // (Two reports with the same one are of the same session.)
     say("Log", log.to_owned());
     if !f.card.is_empty() { say("Card", f.card.clone()); }
+    if !f.bar.is_empty() { say("Resizable BAR", f.bar.clone()); }
     if let Some(e) = ended {
         say("Ended", match e.code { _ if !e.over => "unseen, VOID or the PC stopped first".into(), _ if e.stopped => "stopped in the launcher".into(), Some(0) => "normally".into(), Some(c) => format!("with {:#010X}", c as u32), None => "without a code".into() });
         say("Minutes", format!("{:.1}", e.minutes));
@@ -207,6 +209,20 @@ fn summary(f: &Facts, log: &str, ended: Option<&Session>) -> String {
 
 /// When a log was begun, by its name.
 fn began(path: &Path) -> Option<f64> { path.file_name()?.to_str()?.strip_prefix("void-")?.split('-').next()?.parse::<f64>().ok().map(|ms| ms / 1000.0) }
+
+/// The log of the program that warmed the shaders for a session of the native engine, at most `most` bytes of it. It has a file of its own, which the
+/// next warming writes anew: it counts if it was written while this session ran.
+fn warming(path: &Path, f: &Facts, most: usize) -> String {
+    let there = || {
+        if !(f.native && f.warmed) { return None }
+        let own = path.with_file_name("native").join("game-pipelines.log");
+        let when = |of: &Path| fs::metadata(of).ok()?.modified().ok()?.duration_since(UNIX_EPOCH).ok().map(|t| t.as_secs_f64());
+        let (written, last) = (when(&own)?, when(path)?);
+        if written < began(path)? || written > last + 60.0 { return None }
+        read(&own).ok()
+    };
+    there().map_or(String::new(), |log| format!("\n[VOID] The log of the shader warming before play:\n{}", shortened(&log, most)))
+}
 
 /// A text as a zip file with it alone in it.
 fn packed(text: &str) -> Reply<Vec<u8>> {
@@ -264,7 +280,7 @@ fn report(root: &Path, mut session: Session) -> Option<String> {
     let f = facts(&log, began);
     // (Nothing was missing.)
     if f.only_warmed && !f.warmed && session.code == Some(0) { no_longer(root, &session.log); return None }
-    let text = format!("{}\n{}", summary(&f, &session.log, Some(&session)), shortened(&log, SENT));
+    let text = format!("{}\n{}{}", summary(&f, &session.log, Some(&session)), shortened(&log, SENT), warming(&path, &f, SENT / 4));
     Some(match send(kind(&f, &session), engine(&f), &clean(&text)) {
         Ok(()) => { no_longer(root, &session.log); format!("[VOID] Report sent: {}", session.log) }
         Err(e) => format!("[VOID] No report was sent: {e} VOID tries again when it opens next."),
@@ -312,7 +328,9 @@ pub(crate) fn catch_up(app: &AppHandle) {
     tauri::async_runtime::spawn_blocking(move || {
         let state: State<Launcher> = app.state();
         let path = newest(&state.root).ok_or("There is no log yet. Play once with Save session logs on.")?;
-        Ok(shortened(&clean(&read(&path)?), COPIED))
+        let log = read(&path)?;
+        let warmed = warming(&path, &facts(&log, began(&path)), COPIED / 4);
+        Ok(clean(&format!("{}{warmed}", shortened(&log, COPIED - warmed.len()))))
     }).await.map_err(err)?
 }
 
@@ -324,7 +342,7 @@ pub(crate) fn catch_up(app: &AppHandle) {
         let log = read(&path)?;
         let f = facts(&log, began(&path));
         let name = name(&path);
-        send("sent", engine(&f), &clean(&format!("{}\n{}", summary(&f, &name, None), shortened(&log, SENT))))?;
+        send("sent", engine(&f), &clean(&format!("{}\n{}{}", summary(&f, &name, None), shortened(&log, SENT), warming(&path, &f, SENT / 4))))?;
         // (It need not go out a second time. While it is still played it does: there will be more in it.)
         waiting(&state.root, |list| list.retain(|s| s.log != name || !s.over));
         Ok(())
@@ -379,15 +397,29 @@ pub(crate) fn catch_up(app: &AppHandle) {
         let mut zip = zip::ZipArchive::new(Cursor::new(packed)).unwrap();
         assert_eq!(std::io::read_to_string(zip.by_index(0).unwrap()).unwrap(), log);
     }
+    #[test] fn the_warmings_log_goes_along_with_its_session() {
+        let root = tempfile::tempdir().unwrap();
+        let logs = root.path().join("logs");
+        fs::create_dir_all(logs.join("native")).unwrap();
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis();
+        let of = |ms: u128| { let path = logs.join(format!("void-{ms}-1.log")); fs::write(&path, "x").unwrap(); path };
+        let (this, later) = (of(now - 60_000), of(now + 60_000));
+        let f = Facts { native: true, warmed: true, ..Default::default() };
+        assert_eq!(warming(&this, &f, 100), "", "there is none");
+        fs::write(logs.join("native").join("game-pipelines.log"), "why it failed\n").unwrap();
+        assert!(warming(&this, &f, 100).ends_with("\nwhy it failed\n"));
+        assert_eq!(warming(&later, &f, 100), "", "of an earlier session");
+        assert_eq!(warming(&this, &Facts { native: true, ..Default::default() }, 100), "", "nothing was warmed");
+    }
     #[test] fn a_log_says_how_it_went() {
         assert_eq!(time_of("1970-01-02T00:00:01.5Z x"), Some(86_401.5));
         assert_eq!(time_of("2026-12-26T03:24:16.0Z x"), Some(1_798_255_456.0));
         let line = |s: u32, what: &str| format!("2026-12-26T03:{:02}:{:02}.000000Z  INFO darner_pc::render::frames: {what}\n", 24 + s / 60, s % 60);
-        let mut log = String::from("[VOID] Session x | series-x | Native engine\nnative         NVIDIA GeForce RTX 3080 Ti, driver 1, programs for nvidia-32\nVOID_WARM step=1 steps=1 done=1 total=2\nVOID_NATIVE_STARTED\n");
+        let mut log = String::from("[VOID] Session x | series-x | Native engine\nnative         Resizable BAR: on, through Windows\nnative         NVIDIA GeForce RTX 3080 Ti, driver 1, programs for nvidia-32\nVOID_WARM step=1 steps=1 done=1 total=2\nVOID_NATIVE_STARTED\n");
         for s in (0..400).step_by(5) { log += &line(s, "31.0 fps, 32.3 ms a frame, the longest 50.3 ms; 62 fps with generated ones; 8237 of 10421 MiB on the card, 1684 beside it"); }
         for s in [20, 200, 200, 300] { log += &line(s, "long frame 5: 300.0 ms, usual 30.0; the longest of each kind: buffers 1 ms (1)"); }
         let f = facts(&log, Some(1_798_255_440.0 - 600.0));
-        assert_eq!(f.average, Some(31.0));
+        assert_eq!((f.average, f.bar.as_str()), (Some(31.0), "on, through Windows"));
         assert_eq!((f.native, f.started, f.fps, f.stutters, f.bad, f.over_memory), (true, true, Some(31.0), 2, 2, 0));
         assert!(f.looks > 40 && f.card.starts_with("NVIDIA") && f.warm_minutes == Some(10.0), "{f:?}");
         let end = |code, stopped| Session { over: true, code: Some(code), stopped, ..Default::default() };

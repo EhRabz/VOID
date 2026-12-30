@@ -98,7 +98,8 @@ extern "system" fn resolve(_: usize, _: usize, object: usize, bytes: usize) -> u
     object
 }
 /// The pipeline's record is what the layout says (its last field here).
-extern "system" fn look_up(key: *const u8, _: u8) -> usize {
+extern "system" fn look_up(key: *const u8, now: u8) -> usize {
+    assert_eq!(now, 1, "made here, not put on the engine's list");
     // SAFETY: the key begins with the layout, one of these tests'.
     unsafe { get::<usize>(key.cast::<usize>().read() + 0x80) }
 }
@@ -392,6 +393,27 @@ fn persistent(d: &Desk) {
 
 /// Every way a program gets at something, in a dispatch between draws; then what a change costs. Both kinds of programs: those that find
 /// a raw view's shift in a list, and those that find it in the table's word.
+/// Its arguments and what its shaders read come from a dispatch without a barrier of the engine's between them.
+#[test]
+fn a_draw_waits_for_another_threads_pipeline_but_not_for_long() {
+    use std::time::Duration;
+    let asked = std::cell::Cell::new(0);
+    let third = || {
+        asked.set(asked.get() + 1);
+        asked.get() == 3
+    };
+    assert!(soon(Duration::from_secs(5), third) && asked.get() == 3);
+    assert!(!soon(Duration::from_millis(1), || false));
+}
+
+#[test]
+fn only_the_far_windows_wait_unasked() {
+    let indirect = Work::Indirect { kind: 0, address: HIGH };
+    assert!(waits_for_windows(Some(0xa09d_cf11_2c93_45a7), indirect));
+    assert!(!waits_for_windows(Some(0xa09d_cf11_2c93_45a7), Work::Vertices { count: 3, instances: 1, first: 0 }));
+    assert!(!waits_for_windows(Some(0xa09d_cf11_2c93_45a6), indirect) && !waits_for_windows(None, indirect));
+}
+
 #[test]
 fn a_dispatch_reads_everything_the_engine_bound() {
     for (flags, raw) in [(0, "plain_raw"), (1, "packed_raw")] {
@@ -581,6 +603,79 @@ fn reads(name: &str, flags: u32, code: Vec<u8>) -> bool {
     d.r.frame();
     d.quiet();
     true
+}
+
+/// The same program finds its two tables at each other's slots in the same list, though neither table is another one: what was put together
+/// for the first call must not answer for the second.
+#[test]
+fn tables_that_change_places_show_what_they_hold_now() {
+    let Some(code) = compiled("cs_6_6", &format!("#define raw plain_raw\n{FINDS}{READS}")) else { return };
+    let data = Data {
+        stage: COMPUTE,
+        words: vec![
+            [0, u32::from(CONSTANTS), FROM_CONSTANTS, 2],
+            [1, u32::from(TABLE_A), TABLE, 0],
+            [2, u32::from(TABLE_B), TABLE, 0],
+            [4, 0, SHIFTS, 0],
+            [5, u32::from(CONSTANTS), FROM_CONSTANTS, 0],
+        ],
+        roots: [vec![128], vec![ROOT_SRV, 252, 253, 128], vec![ROOT_UAV]],
+        slot_views: vec![[u32::from(TABLE_A), 5], [u32::from(TABLE_B), 2]],
+        cbvs: vec![[128, u32::from(TABLE_A), 4]],
+        raw_srvs: vec![[128, u32::from(TABLE_A), 3, 0]],
+        srvs: [(2, 10), (2, 10), (7, 10), (1, 11), (2, 10), (3, 11)].iter().zip(0..).map(|(&(entry, shape), n)| [n, u32::from(TABLE_A), entry, shape]).collect(),
+        bundle: 2,
+        ..Data::default()
+    };
+    let object = Object { programs: vec![(5, 0xc0de)], parts: vec![] };
+    let Some(mut d) = Desk::new("tables-change-places", &[(0xc0de, 3, 0, data.written(), code)], &[object]) else { return };
+    persistent(&d);
+    d.write(HIGH + 0x100, &[0, 70, 71, 72, 73]);
+    d.write(HIGH + 0x200, &[0, 0, 80, 81, 82]);
+    d.write(HIGH + 0x300, &[0, 0.5f32.to_bits(), 0, 0, 9.25f32.to_bits(), 0, 0, 0]);
+    d.write(HIGH + 0x400, &[0, 0, 10.5f32.to_bits(), 0, 0, 0, 0, 0]);
+    d.write(HIGH + 0x500, &[0, 0, 0, 210, 211]);
+    d.write(HIGH + 0x1000, &[200, 201]);
+    d.write(HIGH + 0x1100, &[220, 221, 222]);
+    let a = d.layout(8, &[(3, 1), (4, 3), (5, 2), (6, 7)], &[], &[(1, 0), (2, 4), (9, 5), (11, 6)]);
+    let b = d.layout(3, &[(3, 0), (3, 1), (3, 2)], &[], &[]);
+    let program = d.m.take(0x130);
+    [0xffu8, 0xff, TABLE_A, TABLE_B].iter().enumerate().for_each(|(i, s)| put(program + 0x108 + i, *s));
+    put(program + 0xe8 + 16, a);
+    put(program + 0xe8 + 24, b);
+    put(program + 0x10e, [CONSTANTS, 4]);
+    put(program + 0x110, [ROOT_SRV, 1]);
+    put(program + 0x112, [ROOT_UAV, 1]);
+    put(program + 0x120, 1usize);
+    d.set(at::PROGRAM, program);
+    [(3, 7), (4, 8), (5, 9), (6, 10)].iter().for_each(|&(slot, record)| d.bind(0, slot, d.record(record)));
+    d.arena_words(0x40, &[11, 12, 13, 14]);
+    d.arena_words(0x100, &[0, 0, 0, 42]);
+    d.arena_words(0x200, &[0, 0, 0, 0, 0, 52]);
+    d.constants(1, ARENA + 0x40, 16);
+    d.constants(2, d.arena as u64 + 0x100, 16);
+    d.constants(9, ARENA + 0x200, 64);
+    let (ready, constants, shader, unordered) = Pipe::Compute.values();
+    d.set(ready + 24, d.record(20) as u64 + 0x7000_0000_0000);
+    d.set(constants, [1u32, 2, 1234, 4]);
+    d.set(shader, HIGH + 0x204);
+    d.set(unordered, RESULTS);
+    // SAFETY: the context is as the engine leaves it before a dispatch, and this is its thread.
+    unsafe {
+        d.rec.dispatch([1, 1, 1], None);
+        // Swap which root slot (0/1) names table a and table b. Layouts, ready tables and their stamps stay the same.
+        put(program + 0x108 + 2, TABLE_B);
+        put(program + 0x108 + 3, TABLE_A);
+        d.rec.tracker.memory();
+        d.rec.dispatch([1, 1, 1], None);
+    }
+    let same_list = d.results(18);
+    // SAFETY: as above; a fresh list resolves the swapped mapping without any cached run.
+    unsafe { d.rec.dispatch([1, 1, 1], None) };
+    let fresh_list = d.results(18);
+    assert_eq!(same_list, fresh_list, "a list goes on with what a new one would show");
+    d.rec.segment();
+    d.r.frame();
 }
 
 const PLACES: &str = "

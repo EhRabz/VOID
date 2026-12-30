@@ -19,6 +19,8 @@ use crate::{achievements, advice, engine, impulse, mods, online, panels, phone, 
 /// Everything of ours is in place when this comes back: with where the thread goes on, at the engine's own entry point. If the game cannot start, the
 /// process ends here and says why.
 pub fn begin() -> usize {
+    // (Before anybody else is given an address.)
+    render::space::keep_low();
     darner_core::logging::init();
     tracing::info!("the game's PC version, build {}", option_env!("DARNER_BUILD_ID").unwrap_or("dev"));
     let why = match std::panic::catch_unwind(set_up) {
@@ -297,6 +299,14 @@ fn crashes(at: &Folders, base: usize) {
     // (A mission's script that calls on something already gone.)
     let on = darner_loader::answer_gone_objects(base);
     tracing::info!("a script's call on an object that is gone is {}", if on { "answered (DARNER_SCRIPT_NULL=0: not)" } else { "left to crash" });
+    // (A frame so long that its jobs find the ones before still at work.)
+    if !darner_loader::wait_for_contexts(base) {
+        tracing::warn!("jobs that find no context free are left to crash: another program");
+    }
+    // (A thread that asks for a frame's memory before another has set its pools up: a few starts in a hundred.)
+    if !darner_loader::wait_for_pools(base) {
+        tracing::warn!("a frame pool asked before it is set up is left to crash: another program");
+    }
     // An end the C library brings about (a library's own check that failed, an exception nobody took) passes every handler of crashes by.
     extern "C" fn aborted(_: i32) {
         let mut callers = [std::ptr::null_mut(); 40];

@@ -70,8 +70,8 @@ fn undone(entry: &[u8], place: usize) -> Vec<u8> {
             }
             // mov r9, rcx: nobody misses it. (Its fourth argument is none.) test r8, r8.
             [0x49, 0x89, 0xC9, ..] | [0x4D, 0x85, 0xC0, ..] => i += 3,
-            // test dl, dl
-            [0x84, 0xD2, ..] => i += 2,
+            // test dl, dl; mov eax, edx.
+            [0x84, 0xD2, ..] | [0x89, 0xD0, ..] => i += 2,
             // lea rax, [r8 + 56]
             [0x49, 0x8D, 0x40, 0x38, ..] => i += 4,
             // mov r8, rcx; mov rcx, [rcx + 16]
@@ -185,6 +185,10 @@ const TRANSIENT_HALF: usize = 0x75A_4824;
 /// A function with the copy of a file's structure in it: `sub rsp, 40`, the call, `add rsp, 40`, `ret`.
 const COPIES: usize = 0x4EE_17BD - 4;
 const COPIES_CODE: &[u8] = &[0x48, 0x83, 0xEC, 0x28, 0xE8, 0x9E, 0xED, 0x05, 0x01, 0x48, 0x83, 0xC4, 0x28, 0xC3];
+/// The engine's own function for memory it cannot do without, which stops it (`int3`) when there is none.
+const INSISTS: usize = 0x56A_BF90;
+const INSISTS_CODE: &[u8] =
+    &[0x48, 0x83, 0xEC, 0x28, 0xB2, 0x01, 0xE8, 0x95, 0x92, 0x9C, 0xFA, 0x48, 0x85, 0xC0, 0x74, 0x05, 0x48, 0x83, 0xC4, 0x28, 0xC3, 0xCC, 0xEB, 0xF8];
 
 /// The engine's allocator for buffers: what it was asked for last, and what it gives.
 const MEMORY: usize = 0x247_4690;
@@ -192,6 +196,8 @@ const MEMORY: usize = 0x247_4690;
 const FRAMES_WANTED: usize = 0xA94_3918;
 const FRAMES_LAID_OUT: usize = 0x5C5_FF00;
 const FRAMES_SHARED_OUT: usize = 0xCC_8170;
+/// Room in one of the frame heaps.
+const HEAP_ROOM: usize = 0x4E3_19C0;
 /// Room for a material's constants, and the variables of their pool. A page of the frames' memory.
 const MATERIAL_ROOM: usize = 0xF_9F00;
 const MATERIALS: usize = 0x760_E158;
@@ -227,6 +233,14 @@ extern "system" fn call_back(ctx: usize, _: u64, texture: usize) {
     put(b + block::GROUP_COUNT, 1u32);
     at_place!(FLUSH, fn(usize))(b);
     at_place!(DRAW, fn(usize, u32, u32, u32))(ctx, 3, 1, 0);
+}
+
+#[test]
+fn what_never_comes_true_is_waited_for_no_longer_than_that() {
+    use std::{sync::atomic::AtomicBool, time::Duration};
+    let (is, time) = hooks::comes_true(&AtomicBool::new(false), Duration::from_millis(20));
+    assert!(!is && time >= Duration::from_millis(20));
+    assert!(hooks::comes_true(&AtomicBool::new(true), Duration::ZERO).0);
 }
 
 #[test]
@@ -266,10 +280,10 @@ fn the_engines_calls_reach_the_recorder_and_its_own_functions_as_they_should() {
 
     // With one function that is another than it should be nothing is put in.
     let functions = hooks::places();
-    assert_eq!(functions.len(), 84);
+    assert_eq!(functions.len(), 85);
     // (The engine's allocator is only called: it goes on to the test's.)
     let there = [&[0x48, 0xB8][..], &(memory as *const () as usize).to_le_bytes(), &[0xFF, 0xE0]].concat();
-    let all = [functions, vec![(MEMORY, &*there.leak(), false), (COPIES, COPIES_CODE, false), (HEAPS_TURN, HEAPS_TURN_CODE, true), (HEAPS_TURNED_TOO, HEAPS_TURNED_TOO_CODE, false), (HEAPS_TURNED, HEAPS_TURNED_CODE, false), (DESCRIBE_DRAW, HEAPS_TURN_CODE, true), (DESCRIBES, DESCRIBES_CODE, false)]].concat();
+    let all = [functions, vec![(MEMORY, &*there.leak(), false), (COPIES, COPIES_CODE, false), (INSISTS, INSISTS_CODE, false), (HEAPS_TURN, HEAPS_TURN_CODE, true), (HEAPS_TURNED_TOO, HEAPS_TURNED_TOO_CODE, false), (HEAPS_TURNED, HEAPS_TURNED_CODE, false), (DESCRIBE_DRAW, HEAPS_TURN_CODE, true), (DESCRIBES, DESCRIBES_CODE, false)]].concat();
     let all = [all, on256::places().into_iter().map(|(place, was)| (place, was, false)).collect()].concat();
     let base = image(&all, &[0xA94_3AA8, 0xA94_37B0, 0x75E_7408, FRAMES, SIZES, LISTS_GONE, TRANSIENT, MATERIALS, FRAME_HEAPS, COUNTED, COUNT, VIEW_POOL]);
     BASE.store(base, Relaxed);
@@ -401,6 +415,24 @@ fn the_engines_calls_reach_the_recorder_and_its_own_functions_as_they_should() {
     // The frames' data is laid out larger than the engine's settings say, and what is more goes to the materials' constants.
     let shares = d.m.of([1u32, 2, 3, 4, 5, 6, 7, 18 << 10, 9]);
     let share = at_place!(FRAMES_SHARED_OUT, fn(usize, u64, i32) -> u64);
+    // Who wants room in a frame heap that has no size yet waits until they are shared out. In one that has a size there is room at once.
+    let room = at_place!(HEAP_ROOM, fn(u64, u64, u64) -> u64);
+    put(base + FRAME_HEAPS + 8, 0x7700_0000_0000u64);
+    put(base + FRAME_HEAPS + 16, 0u64);
+    assert_eq!((room(0x7fc, 4, 1), calls().len()), (0x101, 1));
+    let from = std::time::Instant::now();
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            std::thread::sleep(std::time::Duration::from_millis(40));
+            assert_eq!(share(shares, 5, 6), 0x101);
+        });
+        assert_eq!(room(0x7fc, 4, 2), 0x101);
+    });
+    assert!(from.elapsed() >= std::time::Duration::from_millis(40));
+    let was = calls();
+    assert_eq!(was.iter().map(|c| (c.0, c.1[..3].to_vec())).collect::<Vec<_>>(), [(FRAMES_SHARED_OUT, vec![shares as u64, 5, 6]), (HEAP_ROOM, vec![0x7fc, 4, 2])]);
+    // (From then on nobody waits, whatever the word says.)
+    assert_eq!((room(8, 4, 2), calls().len()), (0x101, 1));
     assert_eq!(share(shares, 5, 6), 0x101);
     // SAFETY: the test's own numbers.
     assert_eq!(unsafe { get::<[u32; 9]>(shares) }, [1, 2, 3, 4, 5, 6, 7, 18 << 10, 9], "nothing was made larger yet");
@@ -473,8 +505,7 @@ fn the_engines_calls_reach_the_recorder_and_its_own_functions_as_they_should() {
     put(buffer + 0x18, AT);
     put(AT, 31u32);
     plain(CREATE, buffer, 0);
-    // SAFETY: the card's memory behind the buffer.
-    let on_card = |d: &Desk| unsafe { d.r.space.pointer(AT as u64).unwrap().cast::<u32>().read() };
+    let on_card = |d: &Desk| d.gpu.word_at(&d.r.space, AT as u64);
     assert_eq!(on_card(&d), 31);
     put(AT, 32u32);
     let lock = d.m.take(0x40);
@@ -514,6 +545,12 @@ fn the_engines_calls_reach_the_recorder_and_its_own_functions_as_they_should() {
     plain(RELEASE, buffer, 0);
     (0..10).for_each(|_| d.r.space.frame());
     assert!(!d.r.space.backed(AT as u64, 16));
+    if !d.r.rays.on() {
+        structures_without_rays(&mut d, base, b);
+        let said = d.gpu.complaints();
+        assert!(said.is_empty(), "{}", said.join(" | "));
+        return;
+    }
     structures(&mut d, base, b);
     // Four things were refused, all on purpose; the card has nothing to complain of.
     let line = d.r.line();
@@ -531,6 +568,44 @@ fn the_engines_calls_reach_the_recorder_and_its_own_functions_as_they_should() {
     assert!(said.is_empty(), "{}", said.join(" | "));
 }
 
+/// The same in a process of its own that has ray tracing off, which is settled once.
+#[test]
+fn the_engine_gets_the_memory_it_insists_on_with_ray_tracing_off() {
+    const OFF: &str = "DARNER_PC_RENDER_RAYS";
+    let test = concat!(module_path!(), "::the_engines_calls_reach_the_recorder_and_its_own_functions_as_they_should");
+    let test = test.split_once("::").unwrap().1;
+    let ran = std::process::Command::new(std::env::current_exe().unwrap()).args(["--exact", test, "--nocapture"]).env(OFF, "0").output().unwrap();
+    let said = String::from_utf8_lossy(&ran.stdout);
+    assert!(ran.status.success() && said.contains("1 passed"), "{said}{}", String::from_utf8_lossy(&ran.stderr));
+}
+
+/// What the engine does at its start with a structure it always makes, while none are built.
+fn structures_without_rays(d: &mut Desk, base: usize, b: usize) {
+    use super::super::super::rays::Inputs;
+    d.write(HIGH + 0x900, &[0f32, 0.0, 5.0, 1.0, 0.0, 5.0, 0.0, 1.0, 5.0].map(f32::to_bits));
+    let geometry = d.m.of([1u64 << 32, 0, 6 << 32, 3 << 32, 0, HIGH + 0x900, 12]);
+    let record = d.m.take(0x40);
+    put(record + 0x28, Inputs::new(1, 0x14, 1, geometry as u64));
+    let mut sizes = [1u64; 3];
+    // SAFETY: the test's image, whose import is a function of these arguments now; a record of the test's.
+    unsafe {
+        let ask: extern "system" fn(usize, usize, usize, *mut [u64; 3]) = std::mem::transmute(get::<usize>(base + SIZES));
+        ask(0x99, record + 0x28, 0, &mut sizes);
+    }
+    assert_eq!(sizes, [0; 3]);
+    // Where the engine can do without there is none; where it insists there is some, or its own function stops the program.
+    assert_eq!(at_place!(STRUCTURE_MEMORY, fn(u64, u8) -> u64)(sizes[0], 1), 0);
+    let at = at_place!(INSISTS, fn(u64) -> u64)(sizes[0]);
+    assert!(d.r.rays.at(at).is_some_and(|(len, built)| len >= 256 && built.is_none()));
+    // It has it built then: nothing is, and nothing goes wrong.
+    put(record, sizes);
+    let lists = [d.m.of(at), d.m.of(record), d.m.of(0u8)];
+    at_place!(BUILD, fn(usize, usize, usize, usize, u32, u64, u64, u8))(b, lists[1], lists[0], lists[2], 1, 0, 0, 1);
+    assert!(d.r.rays.at(at).is_some_and(|(_, built)| built.is_none()));
+    at_place!(STRUCTURE_MEMORY_BACK, fn(u64))(at);
+    assert!(d.r.rays.at(at).is_none());
+}
+
 /// What the engine does with structures for rays, by its own calls.
 fn structures(d: &mut Desk, base: usize, b: usize) {
     use super::super::super::rays::Inputs;
@@ -540,6 +615,11 @@ fn structures(d: &mut Desk, base: usize, b: usize) {
     // From the heap for everything: ours, and the engine's own function does not hear of it.
     let at = take(1000, 1);
     assert!(rays.holds(at) && rays.at(at).is_some_and(|(len, built)| len == 1000 && built.is_none()));
+    back(at);
+    assert_eq!((rays.at(at).is_none(), calls().len()), (true, 0));
+    // So is what the engine insists on.
+    let at = at_place!(INSISTS, fn(u64) -> u64)(1000);
+    assert!(rays.at(at).is_some_and(|(len, built)| len == 1000 && built.is_none()));
     back(at);
     assert_eq!((rays.at(at).is_none(), calls().len()), (true, 0));
     // Somebody else's goes on. A piece of the engine's stretch that is not in ours is given back to it.

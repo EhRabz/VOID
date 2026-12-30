@@ -3,11 +3,14 @@ use super::{err, Launcher, Reply};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest,Sha256};
 use std::{collections::{BTreeMap,BTreeSet},fs,io::{Read,Write},path::{Path,PathBuf,Component},process::Command};
-use tauri::State;
+use tauri::{AppHandle,Manager,State};
+#[path="mod_scan.rs"] mod scan;
 
 const MAX: u64 = 512 * 1024 * 1024;
 #[derive(Clone,Serialize,Deserialize)]
-pub(super) struct ModEntry { id:String, name:String, enabled:bool, files:Vec<String> }
+pub(super) struct ModEntry { id:String, name:String, enabled:bool, files:Vec<String>,
+    /// The folder the scan found it in.
+    #[serde(default,skip_serializing_if="Option::is_none")] found:Option<String> }
 fn home(root:&Path)->PathBuf {root.join("managed-mods")}
 fn regular(p:&Path)->Reply<()> {
     let m=fs::symlink_metadata(p).map_err(err)?;
@@ -103,7 +106,7 @@ fn import(root:&Path,source:&Path)->Reply<Vec<ModEntry>> {
     let dest=packages.join(&id);
     if dest.exists(){return Err("Mod package already exists on disk; recover or remove it first".into())}
     fs::rename(&stage,&dest).map_err(err)?;
-    list.push(ModEntry{id,name,enabled:false,files});
+    list.push(ModEntry{id,name,enabled:false,files,found:None});
     if let Err(e)=save(root,&list){let _=fs::remove_dir_all(dest);return Err(e)}
     Ok(list)
 }
@@ -114,6 +117,13 @@ fn stopped(s:&Launcher)->Reply<()>{
     Ok(())
 }
 #[tauri::command] pub(super) fn mods_list(state:State<Launcher>)->Reply<Vec<ModEntry>>{let _g=state.operation.lock().map_err(err)?;entries(&state.root)}
+/// Adds mods that lie in VOID's folders or the game's, switched off. Does nothing while the game runs.
+#[tauri::command] pub(super) async fn mods_scan(app:AppHandle)->Reply<scan::Found>{tauri::async_runtime::spawn_blocking(move||{
+    let state=app.state::<Launcher>();let _g=state.operation.lock().map_err(err)?;
+    if stopped(&state).is_err(){return scan::unchanged(&state.root)}
+    let game={let _io=state.io.lock().map_err(err)?;super::load_config(&state.root).game};
+    scan::run(&state.root,state.data.parent(),(super::game_ok(Path::new(&game))||Path::new(&game).is_absolute()&&!Path::new(&game).exists()).then_some(Path::new(&game)))
+}).await.map_err(err)?}
 #[tauri::command] pub(super) fn mods_import(state:State<Launcher>,path:String)->Reply<Vec<ModEntry>>{let _g=state.operation.lock().map_err(err)?;stopped(&state)?;import(&state.root,Path::new(&path))}
 #[tauri::command] pub(super) fn mods_toggle(state:State<Launcher>,id:String,enabled:bool)->Reply<Vec<ModEntry>>{
     let _g=state.operation.lock().map_err(err)?;stopped(&state)?;let mut list=entries(&state.root)?;
@@ -480,7 +490,7 @@ pub(super) fn configure(root:&Path,beside:&str,cmd:&mut Command,allow:bool)->Rep
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn fixture(export:&[u8])->Vec<u8>{
+    pub(super) fn fixture(export:&[u8])->Vec<u8>{
         let mut b=vec![0u8;1024];b[..2].copy_from_slice(b"MZ");
         b[0x3c..0x40].copy_from_slice(&0x80u32.to_le_bytes());
         b[0x80..0x84].copy_from_slice(b"PE\0\0");
@@ -561,7 +571,7 @@ mod tests {
         fs::write(pkg.join("bin/bbc_mods.dll"),payload).unwrap();
         fs::write(pkg.join("bin/xinput1_4.dll"),proxy).unwrap();
         fs::write(pkg.join("mods/sample/data.json"),b"{}").unwrap();
-        let m=ModEntry{id,name:"test".into(),enabled:true,files:vec!["bin/bbc_mods.dll".into(),"bin/xinput1_4.dll".into(),"mods/sample/data.json".into()]};
+        let m=ModEntry{id,name:"test".into(),enabled:true,files:vec!["bin/bbc_mods.dll".into(),"bin/xinput1_4.dll".into(),"mods/sample/data.json".into()],found:None};
         let p=plan(t.path(),&[m]).unwrap();assert!(p.native.is_empty());assert!(p.vise.is_empty());assert_eq!(p.title.len(),1);assert_eq!(p.assets.len(),1);
     }
     #[test] fn asset_ownership_never_deletes_user_files(){

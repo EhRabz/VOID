@@ -65,15 +65,14 @@ pub(super) fn known(places: &Places) -> Vec<PathBuf> {
 }
 
 /// What the driver made of pipelines in earlier runs, and what those drew with. Without a folder, or if somebody else is at its files, the renderer
-/// does without: all is compiled at its first use. `plays`: this is the game, and not the process that compiles before it.
-pub(super) fn kept(device: &ID3D12Device, queue: &ID3D12CommandQueue, folder: Option<&Path>, plays: bool) -> (Option<Compiled>, Option<Drawn>, Vec<Wanted>) {
+/// does without: all is compiled at its first use.
+pub(super) fn kept(device: &ID3D12Device, queue: &ID3D12CommandQueue, folder: Option<&Path>) -> (Option<Compiled>, Option<Drawn>, Vec<Wanted>) {
     let Some(folder) = folder else { return (None, None, Vec::new()) };
     let say = |why: String| tracing::warn!(why, "PC renderer: pipelines are not kept");
     let compiled = compiled::card(device).and_then(|head| Compiled::open(folder, head));
     let compiled = compiled.and_then(|all| sampler_places::hold(device, queue, folder).map(|()| all)).map_err(say).ok();
     if compiled.is_some() {
-        let off = if plays { driver::without_its_own(device) } else { "stays on while they are compiled" };
-        tracing::info!(off, "PC renderer: compiled pipelines are kept in {}; the driver's own cache", folder.display());
+        tracing::info!("PC renderer: compiled pipelines are kept in {}; the driver's own cache stays on", folder.display());
     }
     match Drawn::open(folder) {
         Ok((drawn, before)) => (compiled, Some(drawn), before),
@@ -93,7 +92,7 @@ pub unsafe fn install(base: usize, places: &Places) -> Result<(), String> {
     let device = device.clone();
     let folder = folder(places);
     prepare::before_play(&device, places);
-    let (compiled, drawn, before) = kept(&device, graphics, folder.as_deref(), true);
+    let (compiled, drawn, before) = kept(&device, graphics, folder.as_deref());
     let pack = Arc::new(Pack::open(&places.programs)?.with_others(std::env::var_os("DARNER_PC_RENDER_SWAP").map(Into::into)));
     let most = std::env::var("DARNER_PC_RENDER_PIPELINES").ok().and_then(|v| v.trim().parse().ok()).unwrap_or_else(kept_here);
     let pipelines = Pipelines::with(&device, pack.clone(), PIPELINE_THREADS, compiled)?.at_most(most);
@@ -107,6 +106,7 @@ pub unsafe fn install(base: usize, places: &Places) -> Result<(), String> {
     let wait = if std::env::var("DARNER_PC_RENDER_WAIT").is_ok_and(|v| v.trim() == "0") { Duration::ZERO } else { WAIT };
     let programs = Programs::new(pipelines, Box::new(device::described), wait).noted_in(drawn);
     super::clock::start(&device);
+    crate::panels::card_in_the_log();
     {
         let space = space.clone();
         super::crash::ask(Box::new(move |va| space.what_is(va)));
@@ -156,7 +156,9 @@ pub unsafe fn install(base: usize, places: &Places) -> Result<(), String> {
     {
         let (r, mapper) = (r.clone(), r.space.mapper().clone());
         thread("pc-memory".into(), Box::new(move || r.space.work()))?;
+        let copies = mapper.clone();
         thread("pc-mapping".into(), Box::new(move || mapper.work()))?;
+        thread("pc-copies".into(), Box::new(move || copies.work_copies()))?;
     }
     {
         let (r, lists) = (r.clone(), lists.clone());
@@ -199,7 +201,11 @@ pub unsafe fn install(base: usize, places: &Places) -> Result<(), String> {
         let ahead = move || {
             r.programs.ahead(&before);
             match driver::wake(&device) {
-                Ok(took) => tracing::info!("PC renderer: the driver's compiler is awake after {:.0} ms", took.as_secs_f64() * 1000.0),
+                Ok(took) => {
+                    // (Its own files are open now.)
+                    let own = driver::kept(&driver::files()) >> 20;
+                    tracing::info!("PC renderer: the driver's compiler is awake after {:.0} ms; its own cache has {own} MiB", took.as_secs_f64() * 1000.0);
+                }
                 Err(why) => tracing::warn!(why, "PC renderer: the driver's compiler was not woken"),
             }
             let new = r.programs.keep(&own);

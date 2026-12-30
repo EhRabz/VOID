@@ -27,7 +27,7 @@ const GO_ON: (usize, [u8; 12]) = (0x3de_5e47, [0x4c, 0x8d, 0x25, 0xb2, 0xda, 0x7
 /// The most arguments a call may have here (the count is a byte of the step).
 const MOST_ARGS: u64 = 255;
 
-fn read<const N: usize>(at: usize) -> Option<[u8; N]> {
+pub(crate) fn read<const N: usize>(at: usize) -> Option<[u8; N]> {
     let mut b = [0; N];
     diagnostic_read(at, &mut b).then_some(b)
 }

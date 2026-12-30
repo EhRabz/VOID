@@ -35,11 +35,45 @@ fn public_manifest(v: &Value, wanted: &str) -> Reply<()> {
     version(wanted)?; Ok(())
 }
 fn client()->Reply<Client>{Client::builder().user_agent("VOID-Native-Updater").timeout(Duration::from_secs(120)).build().map_err(err)}
-fn read_url(c:&Client,url:&str,limit:u64)->Reply<Vec<u8>>{
-    let mut response=c.get(url).send().map_err(err)?.error_for_status().map_err(err)?;
+const BUSY: &str = "GitHub is busy right now. Try again in a few minutes.";
+/// Between tries of a small question to GitHub, in seconds. After so many seconds in all there is no further one.
+const WAITS: [u64;4] = [1,2,4,8];
+const PATIENCE: Duration = Duration::from_secs(60);
+enum Failed{Again(String,u64),Never(String)}
+fn read_once(c:&Client,url:&str,accept:Option<&str>,limit:u64)->Result<Vec<u8>,Failed>{
+    let mut ask=c.get(url);if let Some(a)=accept{ask=ask.header("accept",a);}
+    let mut response=ask.send().map_err(|e|Failed::Again(err(e),0))?;
+    let head=|name:&str|response.headers().get(name).and_then(|v|v.to_str().ok()).and_then(|v|v.trim().parse::<u64>().ok());
+    match response.status().as_u16(){
+        200..=299=>{}
+        // GitHub answers so many questions an hour from one address, and waiting a few seconds does not change that.
+        403|429 if head("x-ratelimit-remaining")==Some(0)=>return Err(Failed::Never("GitHub has had too many questions from your connection. Try again in an hour.".into())),
+        408|429|500..=599=>return Err(Failed::Again(BUSY.into(),head("retry-after").unwrap_or(0))),
+        _=>return Err(Failed::Never(response.error_for_status().map_or_else(err,|r|format!("GitHub answered {}",r.status())))),
+    }
     let mut data=Vec::new();
-    (&mut response).take(limit+1).read_to_end(&mut data).map_err(err)?;
-    if data.len() as u64>limit{return Err("Download exceeds limit".into())} Ok(data)
+    (&mut response).take(limit+1).read_to_end(&mut data).map_err(|e|Failed::Again(err(e),0))?;
+    if data.len() as u64>limit{return Err(Failed::Never("Download exceeds limit".into()))} Ok(data)
+}
+/// Asks again, later each time, when GitHub is busy or the connection fails.
+fn patiently<T>(waits:&[u64],mut once:impl FnMut()->Result<T,Failed>)->Reply<T>{
+    let began=Instant::now();let mut waits=waits.iter();
+    loop{match once(){
+        Ok(v)=>return Ok(v),Err(Failed::Never(e))=>return Err(e),
+        Err(Failed::Again(e,least))=>match waits.next().map(|w|Duration::from_secs((*w).max(least.min(15)))){
+            Some(wait) if began.elapsed()+wait<PATIENCE=>std::thread::sleep(wait),
+            _=>return Err(e),
+        }
+    }}
+}
+fn read_url(c:&Client,url:&str,limit:u64)->Reply<Vec<u8>>{patiently(&WAITS,||read_once(c,url,None,limit))}
+/// `update.json` as it is at a commit or a tag. When the place for plain files stays busy, GitHub's API has it too, from other servers.
+fn manifest(c:&Client,at:&str)->Reply<Value>{
+    let data=match patiently(&WAITS[..2],||read_once(c,&format!("{RAW}{at}/update.json"),None,65536)){
+        Ok(data)=>data,
+        Err(_)=>patiently(&WAITS,||read_once(c,&format!("{API}/contents/update.json?ref={at}"),Some("application/vnd.github.raw+json"),65536))?,
+    };
+    serde_json::from_slice(&data).map_err(err)
 }
 fn api(c:&Client,path:&str)->Reply<Value>{serde_json::from_slice(&read_url(c,&format!("{API}{path}"),16*1024*1024)?).map_err(err)}
 fn raw(commit:&str,name:&str)->Reply<String>{
@@ -154,9 +188,8 @@ fn release(c:&Client,selected:Option<&str>)->Reply<Option<Plan>>{
     if a["browser_download_url"].as_str()!=Some(url.as_str())||a["state"].as_str()!=Some("uploaded"){return Err("Invalid release asset".into())}
     // The release tag, not the potentially newer main branch, defines this binary's snapshot.
     let commit=api(c,&format!("/commits/{tag}"))?["sha"].as_str().ok_or("Missing release commit")?.to_owned();
-    let manifest:Value=serde_json::from_slice(&read_url(c,&raw(&commit,"update.json")?,65536)?).map_err(err)?;
-    public_manifest(&manifest,v)?;
     if !hex(&commit,40){return Err("Invalid release commit".into())}
+    public_manifest(&manifest(c,&commit)?,v)?;
     let tree=api(c,&format!("/git/commits/{commit}"))?["tree"]["sha"].as_str().filter(|s|hex(s,40)).ok_or("Invalid tree")?.to_owned();
     let tree=api(c,&format!("/git/trees/{tree}?recursive=1"))?;
     if tree["truncated"].as_bool()!=Some(false){return Err("Incomplete repository tree".into())}
@@ -333,8 +366,7 @@ fn latest_notice(r:&Value, local:&str)->Reply<Value>{
 fn public_tag(c:&Client,tag:&str)->Reply<()>{
     let v=tag.strip_prefix('v').unwrap_or(tag);
     version(v)?;
-    let data:Value=serde_json::from_slice(&read_url(c,&format!("{RAW}{tag}/update.json"),65536)?).map_err(err)?;
-    public_manifest(&data,v)
+    public_manifest(&manifest(c,tag)?,v)
 }
 fn check()->Reply<Value>{
     let c=Client::builder().user_agent("VOID-Native-Updater").timeout(Duration::from_secs(8)).build().map_err(err)?;
@@ -554,6 +586,16 @@ pub(super)fn worker_mode()->bool{
 }
 #[cfg(test)]mod tests{
     use super::*;
+    #[test]
+    fn a_busy_server_is_asked_again(){
+        let mut n=0;
+        assert_eq!(patiently(&[0,0],||{n+=1;if n<3{Err(Failed::Again("busy".into(),0))}else{Ok(n)}}),Ok(3));
+        let mut n=0;
+        assert_eq!(patiently(&[0,0],||{n+=1;Err::<u8,_>(Failed::Again(format!("busy {n}"),0))}),Err("busy 3".into()));
+        let mut n=0;
+        assert_eq!(patiently(&[0,0],||{n+=1;Err::<u8,_>(Failed::Never("gone".into()))}),Err("gone".into()));
+        assert_eq!(n,1);
+    }
     #[test]
     fn notices_accept_unpublished_local_versions(){
         for (tag,offer) in [("5.9.9",false),("6.0.0",false),("v6.0.1",true),("10.0.0",true)]{

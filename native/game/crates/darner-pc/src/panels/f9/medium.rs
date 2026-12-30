@@ -212,6 +212,8 @@ impl Facts {
             let tone = if i < 2 && self.counts.lows.is_some() { Tone::Value } else { Tone::Dim };
             rows.push(line(i18n::text(key), self.counts.lows.map_or("-".into(), |lows| rate_and_time(lows[i])), tone));
         }
+        // (By how much one frame differs from the next: a steady rate is near nought.)
+        rows.extend(self.counts.uneven.map(|ms| line("Frame pacing", format!("±{ms:.1} ms"), Tone::Value)));
         rows.extend(self.busy.map(|busy| line("GPU", format!("{busy:.0}%"), Tone::Value)));
         if let Some(cpu) = self.counts.cpu {
             rows.push(line("CPU", format!("{:.0}%", cpu.all), Tone::Value));

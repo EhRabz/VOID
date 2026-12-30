@@ -1,5 +1,5 @@
 """VOID binary release updater; no source compilation."""
-import ctypes, hashlib, json, os, re, shutil, subprocess, sys, urllib.request, urllib.parse, uuid
+import ctypes, hashlib, json, os, re, shutil, subprocess, sys, time, urllib.error, urllib.request, urllib.parse, uuid
 from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 
@@ -23,8 +23,19 @@ def version(v):
 
 def get(url, limit):
     req = urllib.request.Request(url, headers={'User-Agent': 'VOID-Updater/1', 'Accept': 'application/json' if url.startswith(API) else '*/*'})
-    with urllib.request.urlopen(req, timeout=40) as response:
-        data = response.read(limit + 1)
+    # GitHub is busy at times: ask again, later each time.
+    for wait in (1, 2, 4, 8, None):
+        try:
+            with urllib.request.urlopen(req, timeout=40) as response:
+                data = response.read(limit + 1)
+            break
+        except urllib.error.HTTPError as e:
+            if wait is None or e.code not in (408, 429) and e.code < 500:
+                raise
+        except (urllib.error.URLError, TimeoutError, ConnectionError):
+            if wait is None:
+                raise
+        time.sleep(wait)
     if len(data) > limit:
         raise ValueError('GitHub response exceeds allowed size')
     return data

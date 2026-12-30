@@ -4,12 +4,20 @@
 //! goes on without, and the turn of the screen's picture, for which it does wait before each present. That holds it to its rate. Here one clock
 //! stands for all of them. It ticks once in the length of a frame, counted from its start, so that being late once does not add up; and an event
 //! happens once a tick, so no two waits for the same one end on one tick.
+//!
+//! In the city the game does not keep a high rate, and one frame takes half as long again as the next. Shown as they come, that is what an eye sees as
+//! jitter, at whatever rate. So the turn of the picture is held back a little then, to even steps the game does keep ([`framepace`]): a late frame is
+//! never held. (After Vodka Continued 1.1.3, GPL-3.0-or-later.)
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use super::framepace::{self, Pacer};
+
 /// What a wait of the engine's is for: that one counts its frames.
 const FRAME: u32 = 0;
+/// The turn of the screen's picture.
+const PICTURE: u32 = 2;
 /// The engine begins its frame although the wait's time was up.
 const BEGINS_ANYWAY: u32 = 2;
 /// The shortest frame the engine asks for.
@@ -64,6 +72,8 @@ impl Clock {
 /// See the module.
 pub(super) struct Pace {
     clock: Mutex<Clock>,
+    /// With the length of a frame it was begun for. (Only the thread that shows pictures asks it.)
+    even: Mutex<(Duration, Pacer)>,
     /// The most frames a second the player wants.
     cap: fn() -> Option<u32>,
     /// Is told that a frame begins, with the length it should have, and says its number.
@@ -75,7 +85,7 @@ pub(super) struct Pace {
 impl Pace {
     pub(super) fn new(cap: fn() -> Option<u32>, begins: fn(Duration) -> u64) -> Pace {
         let clock = Clock { asked: SIXTIETH, every: SIXTIETH, since: Instant::now(), first: 0, last: [0; 3] };
-        Pace { clock: Mutex::new(clock), cap, begins, counts: Default::default() }
+        Pace { clock: Mutex::new(clock), even: Mutex::new((SIXTIETH, Pacer::default())), cap, begins, counts: Default::default() }
     }
 
     fn clock(&self) -> std::sync::MutexGuard<'_, Clock> {
@@ -98,9 +108,9 @@ impl Pace {
     pub(super) fn wait(&self, event: u32, milliseconds: u32, how: u32) -> (bool, Option<u64>) {
         let place = (event as usize).min(2);
         let limit = Duration::from_millis(milliseconds.into());
+        let now = Instant::now();
         let (tick, left, every) = {
             let mut c = self.clock();
-            let now = Instant::now();
             // (The player may have changed it.)
             let every = length(c.asked, (self.cap)());
             if every != c.every {
@@ -110,8 +120,21 @@ impl Pace {
             (tick, left, every)
         };
         let came = left <= limit;
-        let slept = left.min(limit);
+        let evens = event == PICTURE && came && limit >= every && framepace::enabled() && !held_by_others();
+        let mut even = evens.then(|| self.even.lock().unwrap_or_else(PoisonError::into_inner));
+        let mut held = Duration::ZERO;
+        if let Some((of, pacer)) = even.as_deref_mut() {
+            if *of != every {
+                (*of, *pacer) = (every, Pacer::default());
+            }
+            held = pacer.arrived(now, every.as_micros() as u32).unwrap_or_default();
+        }
+        let slept = left.max(held).min(limit).saturating_sub(now.elapsed());
         sleep(slept);
+        if let Some((_, pacer)) = even.as_deref_mut() {
+            pacer.released(Instant::now());
+        }
+        drop(even);
         if came {
             let mut c = self.clock();
             c.last[place] = c.last[place].max(tick);
@@ -132,6 +155,11 @@ impl Pace {
         let [with, at_once, without, time] = self.counts.each_ref().map(|c| c.load(Relaxed));
         format!("pace: a frame every {every:?} (the engine asks for {asked:?}); {with} waits for an event, {at_once} of them over at once, {without} that only looked; slept {} ms in all", time / 1000)
     }
+}
+
+/// Generated pictures have a pace of their own, and so has a frame that stays for a number of the screen's refreshes.
+fn held_by_others() -> bool {
+    super::refresh::paces() || super::generate::asked().0 > 0 && super::generate::wanted().is_ok()
 }
 
 fn sleep(time: Duration) {
@@ -193,6 +221,27 @@ mod tests {
         c.set(20 * MS, start + 50 * MS);
         assert_eq!(c.next(2, ever, start + 55 * MS), (4, 15 * MS));
         assert_eq!(c.next(0, ever, start + 55 * MS), (3, Duration::ZERO));
+    }
+
+    /// Frames that take 12 and 20 ms in turn, at a limit of 125: the pictures come in even steps, and no fewer of them than there are frames.
+    #[test]
+    fn uneven_frames_are_shown_in_even_steps() {
+        let p = Pace::new(|| Some(125), |_| 0);
+        p.set(16_667);
+        let (mut shown, began) = (Vec::new(), Instant::now());
+        // (What works is another thread's, as the engine's: it is not held up by the picture before.)
+        let mut ready = began;
+        for n in 0..140 {
+            ready = ready.max(Instant::now() - 8 * MS) + if n % 2 == 0 { 12 * MS } else { 20 * MS };
+            sleep(ready.saturating_duration_since(Instant::now()));
+            assert!(p.wait(PICTURE, u32::MAX, 0).0);
+            shown.push(Instant::now());
+        }
+        let steps: Vec<f64> = shown[80..].windows(2).map(|w| (w[1] - w[0]).as_secs_f64() * 1000.0).collect();
+        let jump = steps.windows(2).map(|w| (w[0] - w[1]).abs()).sum::<f64>() / (steps.len() - 1) as f64;
+        assert!(jump < 4.0, "from one picture to the next the time changes by {jump:.1} ms: {steps:.1?}");
+        let mean = steps.iter().sum::<f64>() / steps.len() as f64;
+        assert!(mean < 18.5, "{mean:.1} ms a picture");
     }
 
     #[test]

@@ -6,8 +6,9 @@
 //! - right: wheelspin, sliding sideways, a pulse at each upshift (guessed from the speed), the shake of a damaged engine;
 //! - both: a short pulse on impacts and landings.
 //!
-//! The four motors go out through Windows.Gaming.Input every 12 ms while exactly one Xbox pad is there; otherwise the grips stay with whoever
-//! reads the pads ([`crate::pads`]). Bluetooth pads may not show Windows their trigger motors. What the vehicle does is read by the program
+//! The four motors go out through Windows.Gaming.Input while exactly one Xbox pad is there, whenever what they are to do changes (looked at every
+//! 12 ms); otherwise the grips stay with whoever reads the pads ([`crate::pads`]). Until 2.0.4 the pad was told every 12 ms whether anything had changed
+//! or not, over Bluetooth too, from the first seconds on. Windows.Gaming.Input is not begun with before the world is there. Bluetooth pads may not show Windows their trigger motors. What the vehicle does is read by the program
 //! around us, on the game's script thread ([`vehicle`]).
 //!
 //! `DARNER_IMPULSE_TRIGGERS=0`: off. `DARNER_IMPULSE_WHEELS=0`: slip guessed from the body's speed. `DARNER_IMPULSE_GAIN` (0 to 2, 1): how strong.
@@ -28,6 +29,8 @@ mod wheels;
 /// The output period (about 80 Hz) and how often the pad is looked for.
 const OUTPUT: Duration = Duration::from_millis(12);
 const LOOK_FOR_PAD: Duration = Duration::from_secs(2);
+/// Motors that turn as before are told so again after so long.
+const AGAIN: Duration = Duration::from_millis(500);
 /// The vehicle's levels end when none came for so long: the game's scripts stand still.
 const STALE_MS: u64 = 250;
 /// Readings closer than this are one: the game runs its scripts in several parts a frame.
@@ -116,6 +119,13 @@ pub fn wants_vehicle() -> bool {
 /// # Safety
 /// On the game's script thread, after its update; `base` is where the program of our build is mapped.
 pub unsafe fn vehicle(base: usize, now: Option<Vehicle>) {
+    // The scripts go on behind the map, where the left trigger zooms: nothing is felt of the vehicle there. The model stays as it is, as in the
+    // pause menu, where the scripts rest. (Darner's, from Suspect 3.0.1.)
+    // SAFETY: the caller's promise.
+    if unsafe { crate::mouselook::paused(base) } {
+        rest(now_ms());
+        return;
+    }
     let pad = frame::pads_now();
     let (throttle, brake) = (pad.right_trigger, pad.left_trigger);
     let mut model = MODEL.lock().unwrap_or_else(PoisonError::into_inner);
@@ -136,6 +146,13 @@ pub unsafe fn vehicle(base: usize, now: Option<Vehicle>) {
     VEHICLE_LT.store(vibration::vehicle_trigger(lt).to_bits(), Ordering::Relaxed);
     VEHICLE_RT.store(vibration::vehicle_trigger(rt).to_bits(), Ordering::Relaxed);
     VEHICLE_AT.store(now_ms, Ordering::Relaxed);
+}
+
+/// Nothing of the vehicle in the triggers from `now` on.
+fn rest(now: u64) {
+    VEHICLE_LT.store(0, Ordering::Relaxed);
+    VEHICLE_RT.store(0, Ordering::Relaxed);
+    VEHICLE_AT.store(now, Ordering::Relaxed);
 }
 
 /// The one Xbox pad there is: ours in the first place, and the only one of Windows.Gaming.Input's (the same, then).
@@ -164,8 +181,13 @@ pub(crate) fn start() {
 fn output() {
     let mut pad: Option<Gamepad> = None;
     let mut looked: Option<Instant> = None;
+    let mut told: Option<(GamepadVibration, Instant)> = None;
     while !OVER.load(Ordering::Acquire) {
         std::thread::sleep(if pad.is_some() { OUTPUT } else { LOOK_FOR_PAD / 4 });
+        // (Not while the game starts.)
+        if pad.is_none() && !test_mode() && !crate::progress().1 {
+            continue;
+        }
         if looked.is_none_or(|at| at.elapsed() >= LOOK_FOR_PAD) {
             looked = Some(Instant::now());
             let found = find_pad();
@@ -177,11 +199,17 @@ fn output() {
                 }
                 _ => {}
             }
+            if pad.is_none() || found.is_none() {
+                told = None;
+            }
             pad = found;
             DRIVING.store(pad.is_some(), Ordering::Release);
         }
         if let Some(pad) = &pad {
-            let _ = pad.SetVibration(levels(now_ms()));
+            let now = levels(now_ms());
+            if is_news(&now, told.as_ref().map(|(last, at)| (last, at.elapsed()))) && pad.SetVibration(now).is_ok() {
+                told = Some((now, Instant::now()));
+            }
         }
     }
     // The end: this thread told the pad last, so it says the last word.
@@ -189,6 +217,11 @@ fn output() {
         let _ = pad.SetVibration(GamepadVibration::default());
     }
     DRIVING.store(false, Ordering::Release);
+}
+
+/// Whether the pad has to be told: something else than it was told last, so long ago, or motors that still turn. One at rest is left alone.
+fn is_news(now: &GamepadVibration, told: Option<(&GamepadVibration, Duration)>) -> bool {
+    told.is_none_or(|(last, since)| now != last || *now != GamepadVibration::default() && since >= AGAIN)
 }
 
 /// The motors now. The triggers rest while another window is in front, and with the game's own strength at zero, as the grips do.

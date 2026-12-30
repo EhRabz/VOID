@@ -144,6 +144,8 @@ fn paces(screen: Weak<Mutex<State>>, wake: Arc<Condvar>) {
                         && let Err(why) = s.put(one)
                     {
                         s.generated.pace.over();
+                        // (The engine's own thread hands its frames over to this one, and hears of no failure here.)
+                        ends_if_gone(&s.device, &format!("a generated frame: {why}"));
                         note(&mut s.whys, format!("a generated frame: {why}"));
                     }
                     continue;
@@ -233,7 +235,7 @@ impl State {
         if by_streamline {
             let g = &mut self.generated;
             (g.pictures, g.maker, g.frame, g.earlier) = (None, None, None, None);
-            g.told_of = generate::take().and_then(|i| Some(streamline::Frame { copies: i.copies, said: i.said, view: i.view?, bare: None }));
+            g.told_of = generate::take().and_then(|i| Some(streamline::Frame { copies: i.copies, said: i.said, view: i.view?, bare: None, consumed: i.consumed }));
             return Ok(false);
         }
         let now = Instant::now();
@@ -338,6 +340,7 @@ impl State {
         }
         g.frame = Some(Frame { pictures, canvas: of.canvas, bright: of.bright, over_bright: of.over.is_some_and(|o| o.2), begun: false, panes: of.panes.to_vec() });
         if let Err(why) = done {
+            ends_if_gone(&self.device, &format!("a generated frame: {why}"));
             if field.is_some() {
                 // (It may be what DLSS does not take: the next goes without.)
                 self.warp.refuses(of.size);

@@ -459,6 +459,8 @@ pub(super) struct Frame {
     pub(super) view: View,
     /// What the window shows, without the interface and the panels.
     pub(super) bare: Option<ID3D12Resource>,
+    /// What the engine had taken of the mouse and the stick when its camera was read, for Frame Warp.
+    pub(super) consumed: super::warp::ConsumedInput,
 }
 
 #[derive(Default)]
@@ -516,10 +518,15 @@ fn left_handed(view: &View) -> [M4; 2] {
     [to, from]
 }
 
+/// Makes parts of the picture's size of the engine's movements.
+pub(super) fn vectors_scale(said: &Said) -> [f32; 2] {
+    let scale = |v: f32| if v == 0.0 { 1.0 } else { v };
+    [0, 1].map(|i| scale(said.vectors_scale[i]) / said.vectors_size[i].max(1) as f32)
+}
+
 fn constants(view: &View, said: &Said, earlier: Option<&View>) -> abi::Constants {
     let [right, up, forward, at] = view.axes();
     let [to_clip, from_clip] = left_handed(view);
-    let scale = |v: f32| if v == 0.0 { 1.0 } else { v };
     let before = earlier.unwrap_or(view);
     abi::Constants {
         base: abi::BaseStructure::new(abi::CONSTANTS, 2),
@@ -529,7 +536,7 @@ fn constants(view: &View, said: &Said, earlier: Option<&View>) -> abi::Constants
         clip_to_prev_clip: single(&view.to(before)),
         prev_clip_to_clip: single(&before.to(view)),
         jitter_offset: said.jitter,
-        mvec_scale: [0, 1].map(|i| scale(said.vectors_scale[i]) / said.vectors_size[i].max(1) as f32),
+        mvec_scale: vectors_scale(said),
         camera_pinhole_offset: [0.0; 2],
         camera_pos: at,
         camera_up: up,

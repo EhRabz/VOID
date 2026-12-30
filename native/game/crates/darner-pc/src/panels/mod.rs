@@ -12,6 +12,9 @@ mod page;
 mod paint;
 pub(crate) mod phone;
 mod specs;
+/// What the card itself does, for the log.
+mod temps;
+pub(crate) use temps::for_the_log as card_in_the_log;
 pub(crate) mod waiting;
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::*};

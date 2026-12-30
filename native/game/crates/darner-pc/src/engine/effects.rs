@@ -161,6 +161,31 @@ extern "system" fn haze(settings: usize) -> u8 {
     }
 }
 
+/// What the engine knows of a frame's shimmering air ([`haze`]'s `settings`), as far as its programs are given any of it.
+type Air = [u32; 0x150 / 4];
+/// How much of it stands before the surfaces of the engine's third kind, for each of its three distances. All others have to be warm and turned the
+/// right way for it; these get it by how far away they are and nothing else, which smears far trees. (That the third kind is the trees is not proven.)
+const BY_DISTANCE_ALONE: [usize; 3] = [0x60 / 4, 0xAC / 4, 0xF8 / 4];
+static ENGINES_WARM: AtomicUsize = AtomicUsize::new(0);
+
+/// The engine reads some of it sixteen bytes at a time and insists on the place.
+#[repr(C, align(16))]
+struct Placed(Air);
+
+/// The engine draws where in the picture the air shimmers. It gets a copy without what is there by distance alone; its own stays as it is. Under
+/// water (the first byte says so) it draws something else with this, which is left alone.
+extern "system" fn warm(settings: usize, eye: usize, view: usize) -> usize {
+    // SAFETY: the engine's function, with its own arguments; it reads its settings, which are that long, and keeps no pointer to them.
+    unsafe {
+        let mut placed = Placed((settings as *const Air).read_unaligned());
+        if placed.0[0] & 0xFF == 0 {
+            BY_DISTANCE_ALONE.iter().for_each(|&at| placed.0[at] = 0);
+        }
+        let engine: extern "system" fn(usize, usize, usize) -> usize = std::mem::transmute(ENGINES_WARM.load(Acquire));
+        engine(&raw const placed as usize, eye, view)
+    }
+}
+
 /// What blurs that which is out of focus.
 mod focus {
     /// Where the engine keeps it.
@@ -199,6 +224,9 @@ pub(super) unsafe fn install(base: usize) -> Result<(), String> {
         let entry = &[0x56, 0x57, 0x53, 0x48, 0x81, 0xEC, 0xA0, 0, 0, 0];
         super::before(base, &at(0x67_E110, entry), corners as *const () as usize, &ENGINES_CORNERS, "the darker corners")?;
         super::before(base, &at(0xAA_1290, &[0x56, 0x48, 0x83, 0xEC, 0x20]), haze as *const () as usize, &ENGINES_HAZE, "the shimmering air")?;
+        let entry = &[0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53, 0x48, 0x81, 0xEC, 0x08, 0x02, 0, 0];
+        super::before(base, &at(0x28E_DF70, entry), warm as *const () as usize, &ENGINES_WARM, "where the air shimmers")?;
+        tracing::info!("the engine: 205 final fix 2: no shimmering air by distance alone");
         let entry = &[0x56, 0x57, 0x48, 0x83, 0xEC, 0x38];
         super::before(base, &at(0x1FB_4190, entry), overlay as *const () as usize, &ENGINES_OVERLAY, "what is laid over the picture")?;
         for (rva, entry) in [(flares::FIND, &flares::FIND_ENTRY[..]), (flares::APPLY, &flares::APPLY_ENTRY[..])] {
@@ -297,6 +325,29 @@ mod tests {
         let (always, other) = without(ScreenEffect::Vignette, || (ask(ALWAYS), ask(ALWAYS + 0x110)));
         assert_eq!(always, std::array::from_fn(|i| if i == HOW_MUCH { 0.0 } else { 3.0 }));
         assert_eq!(other, [3.0; 16]);
+    }
+
+    #[test]
+    fn no_air_shimmers_by_distance_alone_and_the_engines_own_numbers_stay() {
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        static GOT: Mutex<Air> = Mutex::new([0; 0x150 / 4]);
+        extern "system" fn engine(settings: usize, eye: usize, view: usize) -> usize {
+            assert_eq!(settings % 16, 0);
+            // SAFETY: this test's.
+            *GOT.lock().unwrap() = unsafe { (settings as *const Air).read() };
+            eye + view
+        }
+        ENGINES_WARM.store(engine as *const () as usize, Release);
+        for under_water in [0, 1] {
+            let own: Air = std::array::from_fn(|i| if i == 0 { under_water } else { i as u32 });
+            let before = own;
+            assert_eq!(warm(&raw const own as usize, 5, 7), 12);
+            let got = *GOT.lock().unwrap();
+            for (i, (&got, &was)) in got.iter().zip(&own).enumerate() {
+                assert_eq!(got, if under_water == 0 && [24, 43, 62].contains(&i) { 0 } else { was }, "{i}");
+            }
+            assert_eq!(own, before);
+        }
     }
 
     #[test]

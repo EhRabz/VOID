@@ -8,8 +8,8 @@
 //! The interface is no part of the picture and stays where it is, except where the engine draws it into the picture (3840x2160).
 //!
 //! A frame's depth and camera come from [`generate`], as those for generated pictures do. With DLSS making those, the engine's picture is turned before
-//! they are made, about the eye alone, and DLSS is told of the turn by a field of where everything went. From Darner's `dlss/framewarp.rs`
-//! (GPL-3.0-or-later).
+//! they are made, about the eye alone. Ours is told of the turn by a field of where everything went. Streamline is told of a frame that was drawn from the
+//! turned camera, with depth and movements to match ([`Warp::before_streamline`]). From Darner's `dlss/framewarp.rs` (GPL-3.0-or-later).
 use std::any::Any;
 use std::ffi::{CString, c_void};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering::*};
@@ -20,8 +20,9 @@ use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::core::Interface;
 
 use super::dlss::{self, Map, NGX, ONE, Params, held, well};
-use super::generate::{self, Inputs, Lie, View, turn};
+use super::generate::{self, Copies, Inputs, Lie, View, turn};
 use super::passes::{self, Pass};
+use super::streamline;
 
 mod foretell;
 
@@ -268,9 +269,7 @@ fn stick(right: f32, up: f32, drives: bool) {
     DRIVES.store(drives, Relaxed);
     if !locked() {
         let now = now_ns();
-        let mut pose = pose();
-        let (x, y) = pose.integrate_stick(now, right, up);
-        (pose.consumed.stick_x, pose.consumed.stick_y, pose.consumed.stick_ts) = (x, y, now);
+        pose().read_stick(now, right, up);
     }
 }
 
@@ -421,36 +420,53 @@ struct Made {
 #[derive(Clone)]
 pub(super) struct Field {
     pub(super) texture: ID3D12Resource,
-    size: [u32; 2],
+    pub(super) size: [u32; 2],
 }
 
 const EDGES: &[u8] = include_bytes!("../../shaders/warp_edges.dxil");
 const FIELD: &[u8] = include_bytes!("../../shaders/warp_field.dxil");
 const FIELD_WORDS: usize = 35;
+const RETOLD: &[u8] = include_bytes!("../../shaders/warp_retold.dxil");
+const RETOLD_WORDS: usize = 54;
 
 /// A matrix as the library and our program read it: row by row.
 fn floats(m: &[[f64; 4]; 4]) -> [f32; 16] {
     std::array::from_fn(|i| m[i / 4][i % 4] as f32)
 }
 
-/// What the field's program is told; none: it cannot say this turn at every place of the picture.
-fn field_words(drawn: &View, turned: &View, size: [u32; 2]) -> Option<[u32; FIELD_WORDS]> {
-    let to = |from: &View, to: &View| -> Option<[f32; 16]> {
-        let m = floats(&from.to(to));
-        // (Both numbers are largest at a corner, as long as nothing there is behind the camera.)
-        let fits = |x: f32, y: f32| {
-            let of = |i: usize| x * m[i] + y * m[i + 4] + m[i + 12];
-            of(3) > 1e-6 && [0, 1].iter().all(|&i| (of(i) / of(3)).abs() <= 65504.0)
-        };
-        (m.iter().all(|v| v.is_finite()) && fits(-1.0, -1.0) && fits(1.0, -1.0) && fits(-1.0, 1.0) && fits(1.0, 1.0)).then_some(m)
-    };
-    if drawn.to_world[3] != turned.to_world[3] || drawn.to_clip != turned.to_clip {
+/// From one camera's screen to another's that differs from it by a turn about the eye alone; none: it does not, or a place of the picture is behind it.
+fn about_the_eye(from: &View, to: &View) -> Option<[f32; 16]> {
+    if from.to_world[3] != to.to_world[3] || from.to_clip != to.to_clip {
         return None;
     }
+    let m = floats(&from.to(to));
+    // (Both numbers are largest at a corner, as long as nothing there is behind the camera.)
+    let fits = |x: f32, y: f32| {
+        let of = |i: usize| x * m[i] + y * m[i + 4] + m[i + 12];
+        of(3) > 1e-6 && [0, 1].iter().all(|&i| (of(i) / of(3)).abs() <= 65504.0)
+    };
+    (m.iter().all(|v| v.is_finite()) && fits(-1.0, -1.0) && fits(1.0, -1.0) && fits(-1.0, 1.0) && fits(1.0, 1.0)).then_some(m)
+}
+
+/// What the field's program is told; none: it cannot say this turn at every place of the picture.
+fn field_words(drawn: &View, turned: &View, size: [u32; 2]) -> Option<[u32; FIELD_WORDS]> {
     let mut words = [0; FIELD_WORDS];
-    let matrices = [to(turned, drawn)?, to(drawn, turned)?];
+    let matrices = [about_the_eye(turned, drawn)?, about_the_eye(drawn, turned)?];
     words.iter_mut().zip(matrices.iter().flatten()).for_each(|(w, v)| *w = v.to_bits());
     words[32..].copy_from_slice(&[size[0], size[1], u32::from(drawn.to_world == turned.to_world)]);
+    Some(words)
+}
+
+/// A camera a frame was drawn from, and the one its picture was turned to (the same if it was not).
+type Turned = [View; 2];
+
+/// What `warp_retold.hlsl` is told of a frame and the one before it; none: it cannot say this turn at every place of the picture.
+fn retold_words(before: &Turned, now: &Turned, said: &generate::Said) -> Option<[u32; RETOLD_WORDS]> {
+    let mut words = [0; RETOLD_WORDS];
+    let matrices = [about_the_eye(&now[1], &now[0])?, about_the_eye(&now[0], &now[1])?, about_the_eye(&before[0], &before[1])?];
+    words.iter_mut().zip(matrices.iter().flatten()).for_each(|(w, v)| *w = v.to_bits());
+    let ([dw, dh], [vw, vh], [x, y]) = (said.render, said.vectors_size, streamline::vectors_scale(said).map(f32::to_bits));
+    words[48..].copy_from_slice(&[dw, dh, vw, vh, x, y]);
     Some(words)
 }
 
@@ -465,6 +481,9 @@ pub(super) struct Picture<'a> {
 /// What a list needs until it has run.
 pub(super) type Keeps = Vec<Box<dyn Any + Send>>;
 
+/// So many frames' depths and movements go round between Frame Warp and Streamline.
+const GIVEN: usize = 3;
+
 /// The present's.
 #[derive(Default)]
 pub(super) struct Warp {
@@ -472,6 +491,11 @@ pub(super) struct Warp {
     fields: Option<Pass>,
     made: Option<Arc<Made>>,
     field: Option<Field>,
+    retells: Option<Pass>,
+    /// What Streamline was told of last, which it reads in its own time.
+    given: std::collections::VecDeque<Arc<Copies>>,
+    /// The cameras of the last frame, if that was one Streamline was told of.
+    before: Option<Turned>,
     /// The picture that is shown instead of the engine's.
     shown: Option<(ID3D12Resource, [u32; 2], DXGI_FORMAT)>,
     /// With mirrored edges it failed; it goes on without.
@@ -498,6 +522,12 @@ impl Warp {
             return None;
         };
         let to = foretold(&view, inputs.consumed, inputs.said.reset, false)?;
+        let texture = self.another(device, picture, keeps)?;
+        self.turned(device, list, picture, &inputs, &view, &to, &texture, keeps).then_some(texture)
+    }
+
+    /// Ours that is shown in `picture`'s place.
+    fn another(&mut self, device: &ID3D12Device, picture: Picture, keeps: &mut Keeps) -> Option<ID3D12Resource> {
         let shown = match self.shown.take().filter(|s| (s.1, s.2) == (picture.size, picture.format)) {
             Some(shown) => shown,
             None => match generate::texture(device, &generate::plain(picture.size, picture.format, D3D12_RESOURCE_FLAG_NONE)) {
@@ -511,7 +541,109 @@ impl Warp {
         let texture = shown.0.clone();
         keeps.push(Box::new(texture.clone()));
         self.shown = Some(shown);
-        self.turned(device, list, picture, &inputs, &view, &to, &texture, keeps).then_some(texture)
+        Some(texture)
+    }
+
+    /// This frame is not one that Streamline is told of.
+    pub(super) fn apart(&mut self) {
+        self.before = None;
+    }
+
+    /// The same for a picture Streamline makes others of, about the eye. `of` says afterwards what Streamline is to be told: a frame as if it had been drawn
+    /// from the turned camera. (Streamline knows a field too, but that is for what a lens does, the same in each picture. A turn is another one in each: told of
+    /// by a field it made pictures that did not lie between the two they were made of, and all of it stuttered.) `window`: the size of its buffers, which
+    /// the picture has to fill.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn before_streamline(
+        &mut self,
+        device: &ID3D12Device,
+        list: &ID3D12GraphicsCommandList7,
+        picture: Picture,
+        of: &mut streamline::Frame,
+        window: [u32; 2],
+        keeps: &mut Keeps,
+    ) -> Option<ID3D12Resource> {
+        let (before, drawn) = (self.before.take(), of.view);
+        let inputs = Inputs { copies: of.copies.clone(), said: of.said, view: None, consumed: of.consumed };
+        let to = if !wanted() {
+            (self.made, self.shown) = (None, None);
+            None
+        } else if !tuning().generated || picture.size != window {
+            note(Now::Aside);
+            None
+        } else {
+            foretold(&drawn, inputs.consumed, inputs.said.reset, true)
+        };
+        let (before, now) = (before.unwrap_or([drawn; 2]), [drawn, to.unwrap_or(drawn)]);
+        // (The first that is not turned any more still comes after one that was.)
+        if to.is_none() && before[0] == before[1] {
+            if !wanted() {
+                self.given.clear();
+            }
+            self.before = Some(now);
+            return None;
+        }
+        // That comes first: a picture that was turned without a word of it would be wrong.
+        let told = match self.retold(device, list, &inputs, &before, &now) {
+            Ok(told) => told,
+            Err(why) => {
+                give_up(&why);
+                return None;
+            }
+        };
+        keeps.push(Box::new((inputs.copies.clone(), told.clone())));
+        let texture = match to {
+            Some(to) => {
+                let texture = self.another(device, picture, keeps)?;
+                if !self.turned(device, list, picture, &inputs, &drawn, &to, &texture, keeps) {
+                    return None;
+                }
+                static ONCE: std::sync::Once = std::sync::Once::new();
+                ONCE.call_once(|| tracing::info!("Frame Warp: Streamline is told of turned pictures as if they had been drawn from there"));
+                Some(texture)
+            }
+            None => None,
+        };
+        (of.copies, of.view, self.before) = (told, now[1], Some(now));
+        texture
+    }
+
+    /// Records a frame's depth and movements as they are for its turned picture, after one that was turned as `before` says. The caller keeps both until
+    /// the list has run.
+    fn retold(&mut self, device: &ID3D12Device, list: &ID3D12GraphicsCommandList7, inputs: &Inputs, before: &Turned, now: &Turned) -> Result<Arc<Copies>, String> {
+        const FORMATS: [DXGI_FORMAT; 2] = [DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_R16G16_FLOAT];
+        let sizes = [inputs.said.render, inputs.said.vectors_size];
+        let from = [&inputs.copies.depth, &inputs.copies.vectors];
+        // SAFETY: a plain question.
+        let descs = from.map(|t| unsafe { t.GetDesc() });
+        if sizes.iter().zip(&descs).any(|(s, d)| s.contains(&0) || u64::from(s[0]) > d.Width || s[1] > d.Height) {
+            return Err("the depth or the movements are smaller than what was drawn".into());
+        }
+        let words = retold_words(before, now, &inputs.said).ok_or("the turn cannot be said")?;
+        if self.retells.is_none() {
+            self.retells = Some(Pass::new(device, RETOLD, RETOLD_WORDS as u32, 2, 2)?);
+        }
+        let Some(pass) = &mut self.retells else { return Err("no program".into()) };
+        // (Not into what Streamline may still read.)
+        let of = [0, 1].map(|i| (u64::from(sizes[i][0]), sizes[i][1], FORMATS[i].0));
+        let old = if self.given.len() >= GIVEN { self.given.pop_front() } else { None };
+        let told = match old.filter(|o| o.of == of) {
+            Some(old) => old,
+            None => Arc::new(Copies { depth: passes::texture(device, sizes[0], FORMATS[0])?, vectors: passes::texture(device, sizes[1], FORMATS[1])?, of }),
+        };
+        let ours = [&told.depth, &told.vectors];
+        let groups = [0, 1].map(|i| sizes[0][i].max(sizes[1][i]).div_ceil(8));
+        // SAFETY: an open list of ours; all are at home, and the caller keeps them until it has run.
+        unsafe {
+            turn(list, &from, Lie::Home, Lie::Read);
+            turn(list, &ours, Lie::Home, Lie::Written);
+            let reads = [0, 1].map(|i| Some((from[i], passes::plain(descs[i].Format))));
+            pass.run(device, list, &words, &reads, &[(ours[0], FORMATS[0]), (ours[1], FORMATS[1])], groups);
+            turn(list, &from, Lie::Read, Lie::Home);
+            turn(list, &ours, Lie::Written, Lie::Home);
+        }
+        self.given.push_back(told.clone());
+        Ok(told)
     }
 
     /// The picture generated ones are to be made of, ours, turned in its place: what DLSS has to be told of it, if anything.

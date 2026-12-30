@@ -6,7 +6,11 @@
 //! that is there takes the driver a thousandth of a second or two; one that is not up to 700, although we have kept what it gave us, and threads of its own
 //! compile on behind for a quarter of a second ([`behind`]). So that file is as good as a part of the game, and stays.
 //!
-//! The driver's own is of no use to us: without it everything goes as fast. It opens it at the first pipeline it has to compile, and reads it whole. With
+//! **Neither is ever switched off** (`ShaderCacheControl`, which Windows allows where the PC is set up for developers). Up to 2.0.3 both were on such a PC,
+//! and in 2.0.4 the driver's own: characters and hair flickered in the light there, and did not on the same PC once Windows refused (2026-12-27, driver
+//! 621.47, six starts of one build and one more).
+//!
+//! Nothing goes faster by the driver's own. It opens it at the first pipeline it has to compile, and reads it whole. With
 //! the one of all of the game's pipelines the game stood still for two seconds, and had 3.6 GB less memory from then on. So whoever has had them compiled
 //! deletes it ([`forget`]), and what there is of it the driver has to open while the game starts, for a program nobody needs ([`wake`]).
 use std::collections::BTreeSet;
@@ -28,20 +32,6 @@ use crate::d3d::err;
 const WAKE: &[u8] = include_bytes!("../../shaders/wake.dxil");
 /// Where such files are, below the user's `AppData\Local`.
 const FOLDERS: [&str; 5] = [r"NVIDIA\DXCache\", r"D3DSCache\", r"AMD\DxCache\", r"AMD\DxcCache\", r"Intel\ShaderCache\"];
-
-/// Windows lets a program switch the driver's own copies off where the PC is set up for developers. What came of it, for the log. For play alone: whoever
-/// compiles before it leaves them on, for what the driver has just had it does not compile twice, and they are deleted behind that ([`forget`]).
-///
-/// (Windows' file for the driver, `IMPLICIT_D3D_CACHE_FOR_DRIVER`, is never switched off with them: it has the finished half of every pipeline. Up to 2.0.3
-/// it was, and on such a PC all that was compiled before play took up to 700 ms once more when it was first drawn with.)
-pub(super) fn without_its_own(device: &ID3D12Device) -> &'static str {
-    let kinds = D3D12_SHADER_CACHE_KIND_FLAG_IMPLICIT_DRIVER_MANAGED;
-    // SAFETY: a plain call.
-    match device.cast::<ID3D12Device9>().and_then(|d| unsafe { d.ShaderCacheControl(kinds, D3D12_SHADER_CACHE_CONTROL_FLAG_DISABLE) }) {
-        Ok(()) => "is off",
-        Err(_) => "stays on",
-    }
-}
 
 /// Tells the driver that nothing it has found out about the programs while they ran is of use any more. By that it compiles some of them again, on two
 /// threads of its own beside the game, and puts them into Windows' file: `DARNER_PC_RENDER_LEARN=0` or [`stop_learning`] has it said every second, to see what the learning is
@@ -275,6 +265,20 @@ fn of_program(name: &str) -> Option<&str> {
     name.strip_prefix(r"NVIDIA\DXCache\")?.strip_suffix(".nvph").is_some_and(number).then_some(name)
 }
 
+/// The files among `names` that the driver keeps by itself for this program.
+fn own(local: &Path, names: &[String]) -> BTreeSet<PathBuf> {
+    names.iter().filter_map(|name| of_program(name)).map(|name| local.join(name)).collect()
+}
+
+/// How many bytes those are, `names` as [`files`] said them. (It reads them whole: when they have grown to gigabytes the game stands still for that.)
+pub(super) fn kept(names: &[String]) -> u64 {
+    local().map_or(0, |local| kept_in(&local, names))
+}
+
+fn kept_in(local: &Path, names: &[String]) -> u64 {
+    own(local, names).iter().filter_map(|path| std::fs::metadata(path).ok()).map(|m| m.len()).sum()
+}
+
 /// Deletes what the driver kept by itself for a program that compiled everything and has ended: `names` as [`files`] said them there. How many
 /// bytes that were.
 pub(super) fn forget(names: &[String]) -> u64 {
@@ -282,9 +286,8 @@ pub(super) fn forget(names: &[String]) -> u64 {
 }
 
 fn forget_in(local: &Path, names: &[String]) -> u64 {
-    let all: BTreeSet<PathBuf> = names.iter().filter_map(|name| of_program(name)).map(|name| local.join(name)).collect();
     let mut bytes = 0;
-    for path in all {
+    for path in own(local, names) {
         let had = std::fs::metadata(&path).map_or(0, |m| m.len());
         match std::fs::remove_file(&path) {
             Ok(()) => bytes += had,
@@ -322,7 +325,9 @@ mod tests {
         // (Names that nobody says, and that nothing may come of.)
         names.extend([r"NVIDIA\DXCache\settings.txt", r"NVIDIA\DXCache\..\..\Else\1234", r"D3DSCache\loose.txt", r"D3DSCache\..\Else", ""].map(str::to_owned));
         names.extend([others[5].to_owned(), others[6].to_owned(), r"D3DSCache\ffff\gone.bin".to_owned()]);
+        assert_eq!(kept_in(&local, &names), 200);
         assert_eq!(forget_in(&local, &names), 200);
+        assert_eq!(kept_in(&local, &names), 0);
         assert!(ours.iter().all(|name| !local.join(name).exists()));
         for name in others {
             assert!(local.join(name).exists(), "{name}");
