@@ -18,6 +18,8 @@ Developed by [EhRabz](https://github.com/EhRabz)
 
 ## What is VOID?
 
+<img src="docs/pictures/showcase.jpg" alt="VOID at a glance: 36 real FPS and 8.1 GB of VRAM on average at 1440p DLSS Quality on an RTX 3080 Ti 12 GB, 99.98% of shaders ready beforehand, PC apps on the in-game phone and settings you can change while you play" width="100%">
+
 VOID runs an Xbox Series X/S game on a Windows PC, from your own game files. It has two experimental engines: **Native** makes a real Windows program out of the game, **Classic** translates the console program while it runs. One launcher holds the settings, controls, mods, saves and benchmarks for both.
 
 The goal is better native frame rates and steadier frames without losing picture quality. Frame generation is there too, but it doesn't replace native FPS.
