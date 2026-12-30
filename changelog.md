@@ -1,46 +1,87 @@
-# VOID 2.0.5 — Native without Resizable BAR, sharper far trees, flicker fixes and a new Play page (2026-12-30)
+# VOID 2.0.5 — Native without Resizable BAR, sharper far trees and about 50 changes (2026-12-30)
 
-**Fixed**
+Most engine fixes come from other projects, named at the end. They are in VOID's native engine unless a line says otherwise. They were not each tested one by one in VOID.
 
-- **Flickering characters in Native** — On PCs with Windows Developer Mode on, characters and hair could flicker in the light. VOID was turning off the NVIDIA driver's own shader cache there. It no longer does. Shaders load as fast as before.
-- **Ray tracing off in Native** — Starting the game with ray tracing off crashed. Fixed as in Darner.
+**Crashes and starting**
+
+- **Ray tracing off** — Starting the game with ray tracing off crashed.
+- **Crash right after the start** — A part of the game could ask for memory before it was set up. It waits now. This was fixed in two places.
 - **Shader warming** — On PCs that get Resizable BAR through NVIDIA's driver, warming failed and the game could not start.
-- **Frame Warp with DLSS frame generation** — Frame Warp did nothing with it, although the menu said On. Now it works.
-- **Updates** — When GitHub is busy (error 503), VOID tries again and uses a second address if needed. This helps with updates from 2.0.5 on.
-- **Darner's fixes** — Less flicker from ray tracing, and textures and lit windows far away no longer come late or go missing. Two crashes are fixed, long sessions use memory better, and a lost graphics card now ends with a message instead of a frozen picture.
-- **Card memory in long sessions** — Pictures the game no longer uses now make room first when the graphics card's memory is tight.
-- **Trees that went missing at a distance** — With Tree quality on High or Ultra, a tree could disappear before its flat picture took over. Now one follows the other directly. Found by Mandy, from Suspect.
-- **Ray tracing flicker** — Some objects could be missing from ray-traced light for good, or flicker. Native now keeps their memory apart.
-- **Crash with very many objects** — The game stopped when too many objects were near or in use. There is room for twice as many near ones, and half as many again of the others.
-- **Windows in reflections** — With an upscaler such as DLSS, windows in ray-traced reflections could be dark in daylight. Textures are now as sharp as the game asks for.
-- **Card memory in Native** — Native keeps at most 128 MB of textures that are not on screen, and wastes less memory on other data. Before, it could keep more than 1 GB. From Vodka Continued.
-- **Ray tracing and memory safety** — Rays could hit nothing at all, clearing a buffer could write over the data behind it, and empty views could be of the wrong kind. From Vodka Continued and Darner.
-- **Xbox triggers** — The triggers no longer shake from the vehicle while the map or the pause menu is open. From Suspect and Darner.
-- **Smaller fixes** — The sun keeps its glare with CAS or RCAS sharpening. Things drawn for the first time, such as trees, no longer go missing for a moment. Long trainer teleports use the game's own teleport, and wait until the map is closed.
-- **Blurry trees far away** — Native no longer puts heat haze on the one kind of surface that got it by distance alone, which made far trees fuzzy. Hot ground such as roads still shimmers. Classic is unchanged.
+- **Too many objects nearby** — The game stopped when more than 1,500 were there in full. There is room for 3,000 now.
+- **Too many objects in use** — The same with a second limit, raised from 40,000 to 60,000.
+- **Very long frames** — The game stopped itself when a frame took so long that the next ones found no free place. It waits now.
+- **Changing graphics settings** — Changing one such as antialiasing could crash, because a shader was thrown away while a frame still used it.
+- **After a teleport** — Loading very much at once could write past the end of a list and end the game.
+- **Loading objects** — A request that was emptied while the game worked on it could crash.
+- **Trainer teleports** — Long ones use the game's own teleport and take your vehicle along. All of them wait until the map or pause menu is closed.
+- **Lost graphics card** — If the card stops responding while frame generation runs, the game now ends with a message instead of a frozen picture.
+- **Windows out of memory** — VOID waits for Windows to make the page file larger, lets go of textures it only kept, and tells you once when memory is nearly gone. Before, the game ended.
+- **Mods that fix the same error** — If a mod already changed one of these places, its change stays and the game still starts.
 
-**New**
+**Picture**
 
-- **Tree detail distance** — Trees can stay full trees up to 10 times farther away before they turn into flat pictures, up to 500 m, in steps of 0.25. Default is 1.25×. F10 → Experimental → Objects and world, or in the launcher. 1× is the game's own distance. Higher costs FPS. Native only. From PengVIn.
-- **DLSS 5 model and style** — Neural Rendering has its own models: A is the full one, B is lighter. There are three styles: Standard, Natural and Cinematic. F10 → Upscaling & Frame Gen, or in the launcher. Both can be changed while you play. Native only.
-- **Black hole on the Play page** — The background moves now. Stars and gas turn and fall into the black hole, with "Play" inside it. Move the mouse over it and the word lights up, and its light bends and falls into the hole. Click it and the word falls in too. It takes your theme's colour. Nothing is drawn while VOID is minimized or the game runs, and its graphics memory is given back then. If the PC can't show it, the old picture stays.
+- **Flickering characters** — With Windows Developer Mode on, characters and hair could flicker in the light. VOID was turning off the NVIDIA driver's own shader cache there. It no longer does.
+- **Blurry trees far away** — Heat haze no longer covers far trees by distance alone. Hot ground such as roads still shimmers. Classic is unchanged.
+- **Sharper far trees** — Imposter quality's Default is now the same as High. In one test it cost no FPS, but about 0.5 GB of card memory. A choice you made before stays.
+- **Trees that went missing** — With Tree quality on High or Ultra, a tree could disappear before its flat picture took over.
+- **Things missing for a moment** — Trees and objects shown for the first time could be gone for a frame or a few, or be drawn with the wrong shader.
+- **Objects missing from ray tracing for good** — Two kinds of memory address could be mixed up, and an object was never built for ray-traced light.
+- **Flicker in reflections** — Objects could be missing from reflections for a frame when the game let go of them.
+- **Rays that hit nothing** — An old address could belong to something else by then, and rays into it found nothing at all.
+- **Daylight through windows** — With an upscaler such as DLSS, ray tracing took window glass for solid, so no light came through.
+- **Lit windows far away** — At night they could stay white or flash.
+- **Late textures** — With some drivers textures came many seconds late, because too many small jobs waited. They go together now.
+- **Outdated textures** — A texture that changed while it was on its way to the card is sent again.
+- **Sky but no world** — On some PCs memory lay in a place VOID refused, and only the sky was drawn.
+- **Sun and sharpening** — The sun keeps its glare with CAS or RCAS, and CAS no longer makes single bright pixels far too bright.
+- **Memory safety** — Clearing a buffer could write over the data behind it, and empty views could be of the wrong kind.
+
+**Speed and memory**
+
+- **Slower in long sessions** — After a long time the game ran out of short addresses, and some data was read back from the card for every draw. Room is kept for it now, and free addresses are joined again.
+- **Unused textures** — At most 128 MB of textures that are not on screen are kept. Before, it could be more than 1 GB.
+- **Forgotten pictures** — Pictures the game no longer uses make room first when the card's memory is full, instead of textures you can see.
+- **Less waiting** — Handing work to the card no longer stands still for memory requests, and the game's work is split up less often.
+- **Smooth frame pacing** — New. When the game can't reach the frame rate limit, pictures are shown in even steps. It may add a little input delay and pauses while frame generation runs. On by default, F10 → Performance turns it off. Benchmarks run without it.
+- **Frame Warp** — It did nothing with DLSS frame generation, although the menu said On. Now it works, and it follows the stick more evenly.
+
+**Resizable BAR**
+
+- **Native without it** — Native no longer needs Resizable BAR, so it can also start on RTX 20 cards and on PCs where it is off. Data then goes to the card by copies, which was about 10% slower in one test. With it on, everything stays as it was. This is new and has not been tried yet on a PC where Resizable BAR is really off.
+- **Card memory** — New in Settings → Performance. It can choose copies by hand, for PCs where Native runs at only a few FPS.
+- **Set up by itself** — If Windows doesn't offer it but NVIDIA's driver does, VOID uses the driver's without a setting.
+- **Checked before the start** — If it is off, the log says what to turn on in the BIOS for more speed.
+
+**New settings**
+
+- **Tree detail distance** — Trees can stay full trees up to 10 times farther away, up to 500 m, in steps of 0.25. Default is 1.25×, and 1× is the game's own distance. Higher costs FPS. F10 → Experimental → Objects and world, or in the launcher.
+- **DLSS 5 model and style** — Neural Rendering has two models, A (full) and B (lighter), and three styles: Standard, Natural and Cinematic. Both can be changed while you play.
+
+**Controllers**
+
+- **Xbox controllers** — VOID only sends something when it changes, instead of 80 times a second, and not before the world is there. This is meant to help with lag and slow connecting, but is not confirmed.
+- **Other devices** — VOID no longer asks every connected device for its name every two seconds.
+- **Triggers** — They no longer shake from the vehicle while the map or the pause menu is open.
+
+**Launcher**
+
+- **Black hole on the Play page** — The background moves. Stars and gas fall into the black hole, with "Play" inside it. The word lights up under the mouse, and its light bends into the hole. It takes your theme's colour. Nothing is drawn while VOID is minimized or the game runs.
 - **Icons on the Play page** — Each part of the bar at the bottom has its own small icon.
-- **Smooth frame pacing** — When the game can't reach the frame rate limit, Native shows its pictures in even steps instead of as they come. It may add a little input delay and pauses while frame generation runs. On by default, F10 → Performance turns it off. Benchmarks run without it. From Vodka Continued.
-- **Native without Resizable BAR** — Native no longer needs it, so it can also start on RTX 20 cards and on PCs where it is off. The game's data then goes to the graphics card by copies, which is usually slower. With Resizable BAR on, everything stays as it was. Settings → Performance → Card memory can choose copies by hand, for PCs where Native runs at only a few FPS. This is new and untested. From Darner.
-- **Resizable BAR check** — VOID checks it before Native starts. If it is off, the log says what to turn on in the BIOS for more speed. If NVIDIA's driver can provide it, VOID sets that up by itself. On AMD and Intel cards VOID can only go by what Windows says.
-- **Finds your mods** — VOID looks through its own folders and the game folder for mods and adds them to the Mods tab, switched off until you turn them on. The files stay where they are. It remembers what it has looked at, so later scans only open new or changed files.
-- **Frame pacing** — The large F9 panel shows how evenly frames come. Near 0 is smooth. It only measures and changes nothing.
-- **Logs and reports** — The log has the graphics card's time for each part of a frame, its clock, power and temperature, and the size of NVIDIA's shader cache. Reports include the log of the shader warming.
+- **Finds your mods** — VOID looks through its own folders and the game folder for mods and adds them to the Mods tab, switched off until you turn them on. Later scans only open new or changed files.
+- **Updates** — When GitHub is busy (error 503), VOID tries again and uses a second address if needed. If GitHub refuses because of too many requests, VOID says so. This helps with updates from 2.0.5 on.
 
-**Changed**
+**F9, logs and reports**
 
-- **Compact F9 panel** — It is shorter: `FPS 30(60) CPU 40%(80%)`. The brackets hold the frame rate with frame generation and the busiest processor thread. Frame time, 1% low and pacing are only in the large panel now. Same in both engines.
-- **Imposter quality in Native** — Default now gives the same picture as High, so the flat pictures of far trees are sharper. In one test it cost no FPS, but about 0.5 GB of card memory. A choice you made before stays. Classic keeps the game's own value.
-- **Xbox controller in Native** — VOID only sends the controller something when it changes, instead of 80 times a second. This is meant to help with lag and slow connecting, but is not confirmed yet.
+- **Compact F9 panel** — Shorter: `FPS 30(60) CPU 40%(80%)`. The brackets hold the frame rate with frame generation and the busiest processor thread. Same in both engines.
+- **Large F9 panel** — Shows how evenly frames come. Near 0 is smooth. Native only.
+- **More in the log** — The card's time for each part of a frame, its clock, power and temperature (NVIDIA), what else the PC did during a long frame, and the size of NVIDIA's shader cache.
+- **Reports and Copy log** — They include the log of the shader warming and whether Resizable BAR is on.
 
 **Known issue**
 
 - Some micro stutter is possible in Native in the first minutes of a session.
+
+**Where the fixes come from:** Darner, Vodka Continued, VODKA, Suspect, PengVIn and WingVIn, and the people named in [NOTICE](native/NOTICE.md) and in the source files.
 
 # VOID 2.0.4 — Benchmark in Native, kept shaders, card memory and reports (2026-12-25)
 
