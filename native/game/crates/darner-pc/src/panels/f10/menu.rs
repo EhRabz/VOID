@@ -24,6 +24,8 @@ const DIRECTIONS: u32 = UP | DOWN | LEFT | RIGHT;
 /// A direction held repeats after this, then this often.
 const REPEAT_AFTER: Duration = Duration::from_millis(350);
 const REPEAT_EVERY: Duration = Duration::from_millis(90);
+/// Without a new picture for this long the game stands still.
+const STANDS: Duration = Duration::from_millis(150);
 
 const F10: u8 = 0x79;
 const ESCAPE: u8 = 0x1b;
@@ -47,6 +49,8 @@ pub(super) struct Menu {
     held: u32,
     /// The direction repeating and when it repeats next.
     repeat: Option<(u32, Instant)>,
+    /// How many pictures the window had shown when there was a new one last, and when that was.
+    picture: Option<(u64, Instant)>,
     /// Closed, and the game gets nothing until all is let go.
     swallow: bool,
     /// The controller's button that waited for another at the last poll.
@@ -76,6 +80,25 @@ pub(super) fn set_value(s: &mut State, key: &str, to: &str) {
     if let Err(e) = mnk::save_atomic(&s.path, &text) {
         tracing::warn!("menu: {} is not written: {e}", s.path.display());
     }
+}
+
+/// The direction that repeats now, if one does. While the game stands still (some settings have it make all its pictures anew, which takes most of a
+/// second) nothing repeats, and what is held then has to be held on afterwards: whoever pressed once has not seen yet that it was heard.
+fn again(repeat: &mut Option<(u32, Instant)>, pressed: u32, held: u32, stands: bool, now: Instant) -> u32 {
+    match *repeat {
+        _ if pressed & DIRECTIONS != 0 => {
+            let d = pressed & DIRECTIONS;
+            *repeat = Some((d & d.wrapping_neg(), now + REPEAT_AFTER));
+        }
+        Some((d, _)) if held & d == 0 => *repeat = None,
+        Some((d, _)) if stands => *repeat = Some((d, now + REPEAT_AFTER)),
+        Some((d, at)) if now >= at => {
+            *repeat = Some((d, now + REPEAT_EVERY));
+            return d;
+        }
+        _ => {}
+    }
+    0
 }
 
 /// The menu's share of a look at the input: `held` actions, `anything` pressed, and the keys that are held, for a new binding. True: the game gets
@@ -114,19 +137,13 @@ pub(crate) fn input_with_keys(held: u32, anything: bool, keys: &[u8]) -> bool {
         return s.menu.swallow;
     }
     let now = Instant::now();
-    let mut act = pressed;
-    match s.menu.repeat {
-        _ if pressed & DIRECTIONS != 0 => {
-            let d = pressed & DIRECTIONS;
-            s.menu.repeat = Some((d & d.wrapping_neg(), now + REPEAT_AFTER));
-        }
-        Some((d, _)) if held & d == 0 => s.menu.repeat = None,
-        Some((d, at)) if now >= at => {
-            act |= d;
-            s.menu.repeat = Some((d, now + REPEAT_EVERY));
-        }
-        _ => {}
-    }
+    let shown = crate::render::frames::shown_so_far();
+    let last = match s.menu.picture {
+        Some((n, last)) if n == shown => last,
+        _ => now,
+    };
+    s.menu.picture = Some((shown, last));
+    let act = pressed | again(&mut s.menu.repeat, pressed, held, now.saturating_duration_since(last) > STANDS, now);
     let new = if act != 0 {
         look::act_on(s, act);
         true
@@ -193,4 +210,31 @@ pub(super) fn close(s: &mut State) {
     s.menu.swallow = true;
     s.shown = None;
     s.changes += 1;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_press_is_one_step_however_long_the_game_stands_still() {
+        let start = Instant::now();
+        // Looked at every 10 ms: `held` until then, and the game stands still between two moments (as noticed). How many steps come of it.
+        let steps = |until: u64, still: std::ops::Range<u64>| {
+            let mut repeat = None;
+            let step = |ms: u64| {
+                let held = if ms < until { RIGHT } else { 0 };
+                let pressed = if ms == 0 { RIGHT } else { 0 };
+                (pressed | again(&mut repeat, pressed, held, still.contains(&ms), start + Duration::from_millis(ms))) & RIGHT != 0
+            };
+            (0..300).map(|n| n * 10).map(step).filter(|&there| there).count()
+        };
+        assert_eq!(steps(100, 0..0), 1);
+        // Held on: after 350 ms, then every 90.
+        assert_eq!(steps(630, 0..0), 5);
+        // It is let go only when the game goes on after 0.9 s, or a little later.
+        assert_eq!((steps(920, 170..900), steps(1200, 170..900)), (1, 1));
+        // Held on beyond that it repeats.
+        assert!(steps(1500, 170..900) > 1);
+    }
 }

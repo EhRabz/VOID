@@ -136,6 +136,29 @@ pub fn outputs_changed(object: usize) {
     unsafe { std::mem::transmute::<usize, extern "system" fn(usize)>(at(CHANGED.0))(object - PART) };
 }
 
+/// Where the engine's object for sound says that nothing is to be heard. (The instruction that writes it.)
+const MUTE: usize = 0x3_CDF9;
+#[cfg(test)]
+const MUTES: (usize, [u8; 2]) = (0x5A6_544B, [0x88, 0x9F]);
+/// Whether the engine's thread that begins outputs takes that back once one plays. (The instruction there that looks at it.)
+const UNMUTES: usize = 0x9AE_A330;
+#[cfg(test)]
+const LOOKS: (usize, [u8; 2]) = (0x1DA_87CC, [0x80, 0x3D]);
+
+/// When there is no output at all, if only for a moment, the engine mutes itself. It takes that back when an output plays again, but only if there
+/// was none when the game started: a console always has one. After an output was lost later it stayed mute until the game was started anew. So this
+/// makes it take it back then too: whether it was mute. `object`: as for [`outputs_changed`]; to be called before its thread hears that one plays.
+pub fn unmute(object: usize) -> bool {
+    // SAFETY: a byte of the engine's own object, which is never freed, and its switch: that thread is the one that is here.
+    unsafe {
+        let mute = ((object - PART + MUTE) as *const u8).read_volatile() != 0;
+        if mute {
+            (at(UNMUTES) as *mut u8).write_volatile(1);
+        }
+        mute
+    }
+}
+
 /// The engine's switch for plain stereo in place of the rich formats.
 pub fn stereo_switch() -> *mut u8 {
     at(0x9AE_A534) as *mut u8
@@ -217,6 +240,9 @@ mod tests {
             assert!(matches!(file[at(rva) - 1], 0xCC | 0xC3), "+{rva:x} is no beginning");
         }
         assert_eq!(file[at(HANDS_OVER.0)..][..7], [&HANDS_OVER.1[..], &(PART as u32).to_le_bytes()].concat());
+        assert_eq!(file[at(MUTES.0)..][..6], [&MUTES.1[..], &(MUTE as u32).to_le_bytes()].concat());
+        // (The address is counted from the end of the instruction, behind the 1 it compares with.)
+        assert_eq!(file[at(LOOKS.0)..][..7], [&LOOKS.1[..], &((UNMUTES - LOOKS.0 - 7) as u32).to_le_bytes(), &[1]].concat());
         // The call goes where the jump through the heap function's address is.
         let to = HEAP.0 + 5 + i32::from_le_bytes(HEAP.1[1..].try_into().unwrap()) as usize;
         assert_eq!(file[at(to)..][..2], [0xFF, 0x25]);

@@ -1,4 +1,4 @@
-<!-- VOID 2.0.5: public release series; native updater. -->
+<!-- VOID 2.0.6: public release series; native updater. -->
 <div align="center">
 
 <img src="launcher/public/void.png" alt="VOID" width="340">
@@ -7,7 +7,7 @@
 
 Developed by [EhRabz](https://github.com/EhRabz)
 
-![Version](https://img.shields.io/badge/version-2.0.5-white?style=flat-square)
+![Version](https://img.shields.io/badge/version-2.0.6-white?style=flat-square)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-555555?style=flat-square)
 ![Status](https://img.shields.io/badge/status-experimental-orange?style=flat-square)
 ![License](https://img.shields.io/badge/license-GPL--3.0-555555?style=flat-square)

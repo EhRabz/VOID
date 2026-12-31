@@ -250,6 +250,8 @@ details summary:hover{color:#fff}
 .first-run-card .bt+.bt{margin-left:8px}
 .first-run-card .setup-path{color:var(--fg);overflow-wrap:anywhere;border-top:1px solid var(--border);padding-top:14px}
 .first-run-card .setup-path:empty{display:none}
+.first-run-card .setup-leave{display:flex;align-items:center;gap:14px;margin-top:22px;padding-top:16px;border-top:1px solid var(--border);font-size:13px;color:#c3c3ca}
+.first-run-card .setup-leave .bt{flex:none}
 
 @media(max-width:1280px){.strip{padding:5px 14px}.quick{padding:0 6px;column-gap:8px}.quick svg{width:20px;height:20px}.quick b{font-size:14px}}
 @media(max-width:900px){.strip{padding:5px 8px;gap:0}.quick{padding:0 4px;column-gap:6px}.quick svg{width:16px;height:16px}.quick span{font-size:12px}.quick b{font-size:12.5px}}

@@ -479,8 +479,8 @@
 "tab": "Screen Effects",
 "section": "Lens and motion",
 "label": "Motion blur",
-"hint": "Blurs the picture when you move or turn. Default is what the game uses.",
-"kind": "choice",
+"hint": "Blurs the picture when you move or turn.",
+"kind": "switch",
 "values": [
 "off",
 "on"
@@ -489,9 +489,10 @@
 "Off",
 "On"
 ],
-"default": "",
-"rest": "",
-"start": false
+"default": "on",
+"rest": "on",
+"start": false,
+"engine": true
 },
 {
 "key": "motion_blur_scale",
@@ -952,58 +953,12 @@
 "start": false
 },
 {
-"key": "graphics_quality_preset",
-"classic": "graphics_quality_preset",
-"tab": "Experimental",
-"section": "General",
-"label": "Graphics quality preset",
-"hint": "The game's preset number. Nothing in the game seems to use it.",
-"kind": "choice",
-"values": [
-"0",
-"1",
-"2",
-"3"
-],
-"names": [
-"0",
-"1",
-"2",
-"3"
-],
-"default": "",
-"rest": "1",
-"start": false
-},
-{
-"key": "desired_fps",
-"classic": "desired_fps",
-"tab": "Experimental",
-"section": "General",
-"label": "Desired frame rate",
-"hint": "A second frame rate value beside the cap. Nothing in the game seems to use it.",
-"kind": "choice",
-"values": [
-"30",
-"40",
-"60"
-],
-"names": [
-"30",
-"40",
-"60"
-],
-"default": "",
-"rest": "40",
-"start": false
-},
-{
 "key": "timecycle_quality",
 "classic": "timecycle_quality",
 "tab": "Experimental",
 "section": "General",
 "label": "Time-of-day quality",
-"hint": "Quality of the time-of-day effects.",
+"hint": "Quality of the time-of-day effects. The picture stops for a moment. On Classic it counts from the next start.",
 "kind": "choice",
 "values": [
 "low",
@@ -1028,7 +983,7 @@
 "section": "General",
 "label": "Damage models",
 "hint": "Damage models of vehicles and objects.",
-"kind": "choice",
+"kind": "switch",
 "values": [
 "off",
 "on"
@@ -1037,9 +992,10 @@
 "Off",
 "On"
 ],
-"default": "",
+"default": "on",
 "rest": "on",
-"start": false
+"start": false,
+"engine": true
 },
 {
 "key": "directional_shadow_quality",
@@ -1138,26 +1094,6 @@
 "start": false
 },
 {
-"key": "shadow_long_shadows",
-"classic": "shadow_long_shadows",
-"tab": "Experimental",
-"section": "Shadows",
-"label": "Long shadows",
-"hint": "Turns long shadows on or off.",
-"kind": "choice",
-"values": [
-"off",
-"on"
-],
-"names": [
-"Off",
-"On"
-],
-"default": "",
-"rest": "on",
-"start": false
-},
-{
 "key": "shadow_grass_shadows",
 "classic": "shadow_grass_shadows",
 "tab": "Experimental",
@@ -1188,7 +1124,7 @@
 "section": "Shadows",
 "label": "Particle shadows",
 "hint": "Shadows of particles.",
-"kind": "choice",
+"kind": "switch",
 "values": [
 "off",
 "on"
@@ -1197,9 +1133,10 @@
 "Off",
 "On"
 ],
-"default": "",
+"default": "on",
 "rest": "on",
-"start": false
+"start": false,
+"engine": true
 },
 {
 "key": "shadow_alpha_shadow_quality",
@@ -1207,7 +1144,7 @@
 "tab": "Experimental",
 "section": "Shadows",
 "label": "See-through shadow quality",
-"hint": "Quality of shadows of see-through surfaces.",
+"hint": "Quality of shadows of see-through surfaces. The picture stops for a moment. On Classic it counts from the next start.",
 "kind": "choice",
 "values": [
 "low",
@@ -1232,7 +1169,7 @@
 "section": "Shadows",
 "label": "Tinted see-through shadows",
 "hint": "Tinted shadows of see-through surfaces.",
-"kind": "choice",
+"kind": "switch",
 "values": [
 "off",
 "on"
@@ -1241,9 +1178,10 @@
 "Off",
 "On"
 ],
-"default": "",
+"default": "on",
 "rest": "on",
-"start": false
+"start": false,
+"engine": true
 },
 {
 "key": "world_height_shadow_quality",
@@ -1323,7 +1261,7 @@
 "tab": "Experimental",
 "section": "Lighting and reflections",
 "label": "Reflection quality",
-"hint": "Quality of reflections.",
+"hint": "Quality of reflections. The picture stops for a moment.",
 "kind": "choice",
 "values": [
 "low",
@@ -1339,7 +1277,7 @@
 ],
 "default": "",
 "rest": "high",
-"start": true
+"start": false
 },
 {
 "key": "mirror_quality",
@@ -1363,30 +1301,6 @@
 ],
 "default": "",
 "rest": "high",
-"start": false
-},
-{
-"key": "ssro_sample_count",
-"classic": "ssro_sample_count",
-"tab": "Experimental",
-"section": "Lighting and reflections",
-"label": "Screen-space samples",
-"hint": "Samples of the screen-space reflection and occlusion.",
-"kind": "choice",
-"values": [
-"1",
-"2",
-"4",
-"8"
-],
-"names": [
-"1",
-"2",
-"4",
-"8"
-],
-"default": "",
-"rest": "1",
 "start": false
 },
 {
@@ -1443,7 +1357,7 @@
 "tab": "Experimental",
 "section": "Lighting and reflections",
 "label": "Volumetrics quality",
-"hint": "Quality of volumetric effects (fog, light shafts).",
+"hint": "Quality of fog and light shafts, where Volumetric lighting quality is on Default. Ultra also draws them in full resolution. The picture stops for a moment. Native engine only.",
 "kind": "choice",
 "values": [
 "low",
@@ -1492,7 +1406,7 @@
 "section": "Lighting and reflections",
 "label": "Volumetric full resolution",
 "hint": "Ray marching of volumetric effects at an unclamped resolution.",
-"kind": "choice",
+"kind": "switch",
 "values": [
 "off",
 "on"
@@ -1501,9 +1415,10 @@
 "Off",
 "On"
 ],
-"default": "",
-"rest": "on",
-"start": false
+"default": "off",
+"rest": "off",
+"start": false,
+"engine": true
 },
 {
 "key": "lens_flares_screen_res_div_exponent",
@@ -1511,7 +1426,7 @@
 "tab": "Experimental",
 "section": "Lighting and reflections",
 "label": "Lens flare resolution shift",
-"hint": "Resolution of lens flares, as a power-of-two division of the screen.",
+"hint": "Resolution of lens flares, as a power-of-two division of the screen. The picture stops for a moment. On Classic it counts from the next start.",
 "kind": "slider",
 "values": [
 "0",
@@ -1526,38 +1441,6 @@
 "2",
 "3",
 "4"
-],
-"default": "",
-"rest": "1",
-"start": false
-},
-{
-"key": "sharpen_intensity",
-"classic": "sharpen_intensity",
-"tab": "Experimental",
-"section": "Lighting and reflections",
-"label": "Second sharpening strength",
-"hint": "Nothing in the game seems to use it.",
-"kind": "slider",
-"values": [
-"0",
-"0.25",
-"0.5",
-"0.75",
-"1",
-"1.25",
-"1.5",
-"2"
-],
-"names": [
-"0",
-"0.25",
-"0.5",
-"0.75",
-"1",
-"1.25",
-"1.5",
-"2"
 ],
 "default": "",
 "rest": "1",
@@ -1617,7 +1500,7 @@
 "tab": "Experimental",
 "section": "Ray tracing",
 "label": "Ray-traced local shadows",
-"hint": "Ray-traced shadows of local lights.",
+"hint": "Quality of ray-traced shadows from lamps and fires. The picture stops for a moment. On Classic it counts from the next start.",
 "kind": "choice",
 "values": [
 "low",
@@ -1641,8 +1524,8 @@
 "tab": "Experimental",
 "section": "Ray tracing",
 "label": "Ray-traced distant lights",
-"hint": "Ray-traced shadows of distant lights.",
-"kind": "choice",
+"hint": "The same switch as Distant ray-traced shadows in Screen Effects. Off in either one turns them off. Native engine only.",
+"kind": "switch",
 "values": [
 "off",
 "on"
@@ -1651,9 +1534,10 @@
 "Off",
 "On"
 ],
-"default": "",
+"default": "on",
 "rest": "on",
-"start": false
+"start": false,
+"engine": true
 },
 {
 "key": "rt_dynamic_shadows",
@@ -1661,8 +1545,8 @@
 "tab": "Experimental",
 "section": "Ray tracing",
 "label": "Ray-traced moving shadows",
-"hint": "Ray-traced shadows of moving objects.",
-"kind": "choice",
+"hint": "Ray-traced shadows of moving objects. The picture stops for a moment. On Classic it counts from the next start.",
+"kind": "switch",
 "values": [
 "off",
 "on"
@@ -1671,9 +1555,10 @@
 "Off",
 "On"
 ],
-"default": "",
+"default": "on",
 "rest": "on",
-"start": false
+"start": false,
+"engine": true
 },
 {
 "key": "water_quality",
@@ -1681,7 +1566,7 @@
 "tab": "Experimental",
 "section": "Water",
 "label": "Water quality",
-"hint": "Quality of water.",
+"hint": "Sets lighting, simulation, waves and tessellation of water together, where those are on Default. The picture stops for a moment. Native engine only.",
 "kind": "choice",
 "values": [
 "low",
@@ -1729,7 +1614,7 @@
 "tab": "Experimental",
 "section": "Water",
 "label": "Water reflection width",
-"hint": "Width of the water reflection.",
+"hint": "Width of the water reflection. The picture stops for a moment. On Classic it counts from the next start.",
 "kind": "choice",
 "values": [
 "256",
@@ -1753,7 +1638,7 @@
 "tab": "Experimental",
 "section": "Water",
 "label": "Water reflection height",
-"hint": "Height of the water reflection.",
+"hint": "Height of the water reflection. The picture stops for a moment. On Classic it counts from the next start.",
 "kind": "choice",
 "values": [
 "128",
@@ -1769,26 +1654,6 @@
 ],
 "default": "",
 "rest": "512",
-"start": false
-},
-{
-"key": "water_reflection_ssr",
-"classic": "water_reflection_ssr",
-"tab": "Experimental",
-"section": "Water",
-"label": "Water screen-space reflection",
-"hint": "Screen-space reflections on water.",
-"kind": "choice",
-"values": [
-"off",
-"on"
-],
-"names": [
-"Off",
-"On"
-],
-"default": "",
-"rest": "on",
 "start": false
 },
 {
@@ -1821,7 +1686,7 @@
 "tab": "Experimental",
 "section": "Water",
 "label": "Water wave simulation",
-"hint": "Quality of the water surface wave simulation.",
+"hint": "Quality of the waves on the water. The picture stops for a moment. On Classic it counts from the next start.",
 "kind": "choice",
 "values": [
 "low",
@@ -1845,7 +1710,7 @@
 "tab": "Experimental",
 "section": "Water",
 "label": "Water tessellation",
-"hint": "Tessellation of water.",
+"hint": "How finely the water surface is shaped. The picture stops for a moment. On Classic it counts from the next start.",
 "kind": "choice",
 "values": [
 "low",
@@ -1899,7 +1764,7 @@
 "tab": "Experimental",
 "section": "Objects and world",
 "label": "Grass detail distance",
-"hint": "Distance scale of grass detail.",
+"hint": "How far away grass is drawn, times the usual distance. Lower is faster. Native engine only.",
 "kind": "slider",
 "values": [
 "0.25",
@@ -2005,7 +1870,7 @@
 "tab": "Experimental",
 "section": "Objects and world",
 "label": "High-detail vehicles",
-"hint": "Vehicles in high detail at once.",
+"hint": "How many vehicles are in high detail at the same time. A change counts right away. On Classic it counts from the next start.",
 "kind": "slider",
 "values": [
 "0",
@@ -2150,7 +2015,7 @@
 "section": "Objects and world",
 "label": "Tree tessellation",
 "hint": "Tessellation of trees.",
-"kind": "choice",
+"kind": "switch",
 "values": [
 "off",
 "on"
@@ -2159,9 +2024,10 @@
 "Off",
 "On"
 ],
-"default": "",
-"rest": "on",
-"start": false
+"default": "off",
+"rest": "off",
+"start": false,
+"engine": true
 },
 {
 "key": "tessellation",
@@ -2170,30 +2036,6 @@
 "section": "Objects and world",
 "label": "Tessellation",
 "hint": "Tessellation level.",
-"kind": "choice",
-"values": [
-"low",
-"medium",
-"high",
-"ultra"
-],
-"names": [
-"Low",
-"Medium",
-"High",
-"Ultra"
-],
-"default": "",
-"rest": "high",
-"start": false
-},
-{
-"key": "pom_quality",
-"classic": "pom_quality",
-"tab": "Experimental",
-"section": "Objects and world",
-"label": "Parallax occlusion quality",
-"hint": "Quality of parallax occlusion mapping.",
 "kind": "choice",
 "values": [
 "low",
@@ -2337,51 +2179,7 @@
 "tab": "Experimental",
 "section": "Objects and world",
 "label": "Hair memory budget",
-"hint": "Memory budget of hair on the card.",
-"kind": "choice",
-"values": [
-"low",
-"medium",
-"high",
-"ultra"
-],
-"names": [
-"Low",
-"Medium",
-"High",
-"Ultra"
-],
-"default": "",
-"rest": "high",
-"start": false
-},
-{
-"key": "map_msaa",
-"classic": "map_msaa",
-"tab": "Experimental",
-"section": "Objects and world",
-"label": "Map multisampling",
-"hint": "Multisampling of the map.",
-"kind": "choice",
-"values": [
-"off",
-"on"
-],
-"names": [
-"Off",
-"On"
-],
-"default": "",
-"rest": "on",
-"start": false
-},
-{
-"key": "texture_quality",
-"classic": "texture_quality",
-"tab": "Experimental",
-"section": "Textures",
-"label": "Texture quality",
-"hint": "Nothing in the game seems to use it.",
+"hint": "Memory budget of hair on the card. The picture stops for a moment. On Classic it counts from the next start.",
 "kind": "choice",
 "values": [
 "low",
@@ -2504,84 +2302,12 @@
 "start": false
 },
 {
-"key": "people_texture_limit",
-"classic": "ped_max_texture_quality",
-"tab": "Experimental",
-"section": "Textures",
-"label": "People texture limit",
-"hint": "Highest texture quality of people.",
-"kind": "choice",
-"values": [
-"low",
-"medium",
-"high",
-"ultra"
-],
-"names": [
-"Low",
-"Medium",
-"High",
-"Ultra"
-],
-"default": "",
-"rest": "high",
-"start": false
-},
-{
 "key": "people_props_texture_limit",
 "classic": "ped_prop_max_texture_quality",
 "tab": "Experimental",
 "section": "Textures",
 "label": "People props texture limit",
-"hint": "Highest texture quality of people's props.",
-"kind": "choice",
-"values": [
-"low",
-"medium",
-"high",
-"ultra"
-],
-"names": [
-"Low",
-"Medium",
-"High",
-"Ultra"
-],
-"default": "",
-"rest": "high",
-"start": false
-},
-{
-"key": "vehicle_texture_limit",
-"classic": "vehicle_max_texture_quality",
-"tab": "Experimental",
-"section": "Textures",
-"label": "Vehicle texture limit",
-"hint": "Highest texture quality of vehicles.",
-"kind": "choice",
-"values": [
-"low",
-"medium",
-"high",
-"ultra"
-],
-"names": [
-"Low",
-"Medium",
-"High",
-"Ultra"
-],
-"default": "",
-"rest": "high",
-"start": false
-},
-{
-"key": "weapon_texture_limit",
-"classic": "weapon_max_texture_quality",
-"tab": "Experimental",
-"section": "Textures",
-"label": "Weapon texture limit",
-"hint": "Highest texture quality of weapons.",
+"hint": "Highest texture quality of people's props. A change counts for what loads after it. On Classic it counts from the next start.",
 "kind": "choice",
 "values": [
 "low",
@@ -2990,53 +2716,13 @@
 "start": false
 },
 {
-"key": "async_compute_enabled",
-"classic": "async_compute_enabled",
-"tab": "Experimental",
-"section": "Graphics card queues",
-"label": "Asynchronous compute",
-"hint": "Lets the title run work on its asynchronous compute queue.",
-"kind": "choice",
-"values": [
-"off",
-"on"
-],
-"names": [
-"Off",
-"On"
-],
-"default": "",
-"rest": "on",
-"start": false
-},
-{
-"key": "transfer_queues_enabled",
-"classic": "transfer_queues_enabled",
-"tab": "Experimental",
-"section": "Graphics card queues",
-"label": "Transfer queues",
-"hint": "Lets the title use its transfer queues.",
-"kind": "choice",
-"values": [
-"off",
-"on"
-],
-"names": [
-"Off",
-"On"
-],
-"default": "",
-"rest": "on",
-"start": false
-},
-{
 "key": "vrs_enabled",
 "classic": "vrs_enabled",
 "tab": "Experimental",
 "section": "Graphics card queues",
 "label": "Variable-rate shading",
-"hint": "Variable-rate shading.",
-"kind": "choice",
+"hint": "Draws trees and some other surfaces less sharply to save work. Native engine only.",
+"kind": "switch",
 "values": [
 "off",
 "on"
@@ -3045,8 +2731,9 @@
 "Off",
 "On"
 ],
-"default": "",
-"rest": "on",
-"start": false
+"default": "off",
+"rest": "off",
+"start": false,
+"engine": true
 }
 ]

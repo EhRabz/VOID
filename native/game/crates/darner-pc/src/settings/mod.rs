@@ -340,6 +340,10 @@ fn tell(o: &Opt) {
         Target::FrameWarpReach => crate::render::warp::ask_reach(value),
         Target::ScreenEffect(effect) => engine::effects::keep(effect, value != Some(0.0)),
         Target::Darkening => engine::effects::darken(value.map(|v| v as f32)),
+        // (Two options are for the shadows of far lights: either of them turns them off.)
+        Target::Light(Light::DistantShadows) => far_lights(0, value),
+        Target::Field { .. } if o.def.key == "rt_lod_light_shadows" => far_lights(1, value),
+        Target::Field { .. } if o.def.key == "vrs_enabled" => crate::render::rates::ask(value == Some(1.0)),
         Target::Light(of) => crate::render::light::set(of, value),
         Target::MipBias => crate::render::samplers::set_bias(value),
         // (Every weather in turn is a change of the engine's code: `engine::weathers`.)
@@ -357,6 +361,13 @@ fn tell(o: &Opt) {
         Target::Ours(what) => tell_ours(what, value),
         _ => {}
     }
+}
+
+fn far_lights(option: usize, value: Option<f64>) {
+    static OFF: [AtomicBool; 2] = [const { AtomicBool::new(false) }; 2];
+    OFF[option].store(value == Some(0.0), Relaxed);
+    let off = OFF.iter().any(|off| off.load(Relaxed));
+    crate::render::light::set(Light::DistantShadows, off.then_some(0.0));
 }
 
 /// (What is only asked for, [`wanted`], needs no word: the threads' and the pictures' folder.)
@@ -485,6 +496,33 @@ pub(crate) fn choose(key: &str, pick: Option<usize>) -> Result<(), String> {
 /// An option gets another value until the game ends, as the file would name it. (For scenes.)
 pub(crate) fn try_out(key: &str, value: &str) -> Result<(), String> {
     take(key, named(key, value)?).map(|_| ())
+}
+
+/// ... and one of its choices, or none. (For the settings test: what was chosen before.)
+pub(crate) fn try_pick(key: &str, pick: Option<usize>) -> Result<(), String> {
+    take(key, pick).map(|_| ())
+}
+
+/// The value an option has now, chosen or not, as the file would name it. None: nobody knows the engine's own yet.
+pub(crate) fn counts(key: &str) -> Option<String> {
+    let guard = state();
+    let s = guard.as_ref()?;
+    let o = s.opts.iter().find(|o| o.def.key == key)?;
+    let above = Above::of(&s.opts);
+    // (The engine has a field for the shadows of far lights and never reads it: they are there unless the player turns them off.)
+    let ours = || if key == "rt_lod_light_shadows" { Some(1.0) } else { usual(key) };
+    let value = o.value().or_else(ours).or_else(|| above.gives(key, o.own?)).or(o.own);
+    value.map(|v| o.text(v)).or_else(|| Some(o.def.choices[choice(o.def, o.def.target.layer_default()?)??].text.to_owned()))
+}
+
+/// What a menu calls an option.
+pub(crate) fn label(key: &str) -> Option<&'static str> {
+    SETTINGS.iter().find(|def| def.key == key).map(|def| def.label)
+}
+
+/// The engine has not heard of every change yet.
+pub(crate) fn waits() -> bool {
+    CHANGED.load(Acquire)
 }
 
 /// The choice of an option that the file would name so (none: its default).
@@ -630,25 +668,79 @@ fn at_distance(key: &str, own: f64, scale: f64) -> Option<f64> {
     })
 }
 
+/// What stands above single options: how far things are drawn, and the quality of the water and of the air as a whole. (The engine has fields for both
+/// of those and never reads them.) Each counts for those of its options that the player leaves alone.
+#[derive(Clone, Copy)]
+struct Above {
+    distance: Option<f64>,
+    water: Option<f64>,
+    air: Option<f64>,
+}
+
+impl Above {
+    fn of(opts: &[Opt]) -> Above {
+        let value = |of: fn(&Setting) -> bool| opts.iter().find(|o| of(o.def)).and_then(Opt::value);
+        Above {
+            distance: value(|def| def.target == Target::DrawScale),
+            water: value(|def| def.key == "water_quality"),
+            air: value(|def| def.key == "volumetrics_quality"),
+        }
+    }
+
+    /// What they make of an option whose value is `own` by itself; none: they do not concern it.
+    fn gives(&self, key: &str, own: f64) -> Option<f64> {
+        match key {
+            _ if BY_WATER.contains(&key) => self.water,
+            "volumetrics_lighting_quality" => self.air,
+            // (Only the finest has the air in full resolution too.)
+            "volumetrics_raymarch_resolution_unclamped" => self.air.filter(|&v| v >= 3.0).map(|_| 1.0),
+            _ => at_distance(key, own, self.distance?),
+        }
+    }
+
+    /// The options one of them is for.
+    fn under(key: &str) -> &'static [&'static str] {
+        match key {
+            "draw_distance" => &BY_DISTANCE,
+            "water_quality" => &BY_WATER,
+            "volumetrics_quality" => &BY_AIR,
+            _ => &[],
+        }
+    }
+}
+
+/// Fields that something outside the engine's settings has to follow: how far grass is drawn ([`engine::live`]).
+///
+/// # Safety
+/// As for [`applying`].
+unsafe fn followed(opts: &[Opt], block: Block) {
+    let Some(o) = opts.iter().find(|o| o.def.key == "grass_lod") else { return };
+    // SAFETY: by contract.
+    if let (Some(now), Some(own)) = (unsafe { block.has(o.def.target) }, o.own) {
+        engine::live::set_grass(if own > 0.0 { (now / own) as f32 } else { now as f32 });
+    }
+}
+
 /// The engine is about to make these settings current: the player's go in. What there is to say, the first time.
 ///
 /// # Safety
 /// `block` is a block of the engine's settings, and nobody else is at it.
 unsafe fn applying(s: &mut State, block: Block) -> Option<String> {
     let first = s.output.is_none();
-    let scale = s.opts.iter().find(|o| o.def.target == Target::DrawScale).and_then(Opt::value);
+    let above = Above::of(&s.opts);
     let mut ours = Vec::new();
     // SAFETY: by contract; the places of the fields are the table's.
     unsafe {
         for o in &mut s.opts {
             let Some(was) = block.has(o.def.target) else { continue };
             let own = *o.own.get_or_insert(was);
-            let now = o.value().or_else(|| usual(o.def.key)).or_else(|| at_distance(o.def.key, own, scale?));
+            let now = o.value().or_else(|| usual(o.def.key)).or_else(|| above.gives(o.def.key, own));
             if let Some(v) = now {
                 block.takes(o.def.target, v);
                 ours.push(format!("{} = {} (it had {})", o.def.key, o.text(v), o.text(was)));
             }
         }
+        followed(&s.opts, block);
         // The size of the picture is settled once: the engine makes its pictures once.
         if let Some(o) = s.opts.iter().find(|o| o.def.at_launch()) {
             let (w, h) = size_of(block.has(o.def.target).unwrap_or_default());
@@ -718,6 +810,9 @@ static ASKED: AtomicUsize = AtomicUsize::new(0);
 const GIVEN_UP: u64 = 512 << 20;
 /// What the option for how far things are drawn changes ([`at_distance`]).
 const BY_DISTANCE: [&str; 3] = ["object_detail_distance", "grass_lod", "small_cull_threshold"];
+/// What the quality of the water, and that of the air, is for ([`Above`]).
+const BY_WATER: [&str; 4] = ["water_lighting_quality", "water_simulation_quality", "water_surface_wave_sim_quality", "water_tessellation_quality"];
+const BY_AIR: [&str; 2] = ["volumetrics_lighting_quality", "volumetrics_raymarch_resolution_unclamped"];
 
 /// Puts what the player changed into a copy of the engine's settings. What it was, for the log.
 ///
@@ -725,17 +820,19 @@ const BY_DISTANCE: [&str; 3] = ["object_detail_distance", "grass_lod", "small_cu
 /// As for [`applying`].
 unsafe fn changing(s: &mut State, block: Block) -> String {
     let changed = std::mem::take(&mut s.changed);
-    let farther = changed.contains(&"draw_distance");
-    let scale = s.opts.iter().find(|o| o.def.target == Target::DrawScale).and_then(Opt::value);
+    let above = Above::of(&s.opts);
+    let concerns = |key: &str| changed.iter().any(|of| *of == key || Above::under(of).contains(&key));
     let mut given = Vec::new();
     for o in &s.opts {
         let key = o.def.key;
-        let Some(own) = o.own.filter(|_| changed.contains(&key) || (farther && BY_DISTANCE.contains(&key))) else { continue };
-        let v = o.value().or_else(|| usual(key)).or_else(|| at_distance(key, own, scale?)).unwrap_or(own);
+        let Some(own) = o.own.filter(|_| concerns(key)) else { continue };
+        let v = o.value().or_else(|| usual(key)).or_else(|| above.gives(key, own)).unwrap_or(own);
         // SAFETY: by contract.
         unsafe { block.takes(o.def.target, v) };
         given.push(format!("{key} = {}", o.text(v)));
     }
+    // SAFETY: by contract.
+    unsafe { followed(&s.opts, block) };
     given.join(", ")
 }
 
@@ -765,14 +862,27 @@ unsafe fn hand_over(manager: usize, m: &SettingsManager) {
     }
     let mut copy = vec![0u128; BLOCK_SIZE.div_ceil(16)];
     let block = copy.as_mut_ptr().cast::<u8>();
-    let given = {
+    let (given, anew) = {
         let mut guard = state();
         let Some(s) = guard.as_mut() else { return };
         CHANGED.store(false, Relaxed);
+        // (The engine asks for its reset itself with some of them, and not with others that need it as well.)
+        let anew = s.opts.iter().any(|o| o.def.when == When::Reset && s.changed.contains(&o.def.key));
         // SAFETY: as many bytes on both sides; the copy is ours alone.
         unsafe {
             std::ptr::copy_nonoverlapping((manager + m.current_at) as *const u8, block, BLOCK_SIZE);
-            changing(s, Block(block))
+            let given = changing(s, Block(block));
+            let now = |key: &str| s.opts.iter().find(|o| o.def.key == key).and_then(|o| Block(block).has(o.def.target));
+            if let Some(v) = now("timecycle_quality") {
+                engine::live::set_time_of_day(v as u32);
+            }
+            if let Some(v) = now("vehicle_hd_count") {
+                engine::live::set_detailed_vehicles(v as u32);
+            }
+            if let Some(v) = now("people_props_texture_limit") {
+                engine::live::set_props_limit(v as u8);
+            }
+            (given, anew)
         }
     };
     if given.is_empty() {
@@ -782,7 +892,11 @@ unsafe fn hand_over(manager: usize, m: &SettingsManager) {
     let took = unsafe {
         let table = (manager as *const usize).read();
         let take: extern "system" fn(usize, *const u8) -> u8 = std::mem::transmute(((table + m.set_slot) as *const usize).read());
-        take(manager, block) & 1 != 0
+        engine::live::ask_reset(anew);
+        let took = take(manager, block) & 1 != 0;
+        // (Nothing was compared where nothing had changed.)
+        engine::live::ask_reset(false);
+        took
     };
     tracing::info!("settings: the engine {}: {given}", if took { "changes" } else { "has already" });
 }
@@ -1059,7 +1173,29 @@ mod tests {
         pick(&mut s, "small_cull_threshold", "default");
         turn(&mut s);
         assert_eq!((get("object_detail_distance"), get("small_cull_threshold")), (1.0, 1.0));
+        // The quality of all water is for four fields, except what the player has set by itself; and all of them go back with it.
+        pick(&mut s, "water_simulation_quality", "low");
+        pick(&mut s, "water_quality", "ultra");
+        turn(&mut s);
+        let water = || BY_WATER.map(get);
+        assert_eq!((get("water_quality"), water()), (3.0, [3.0, 0.0, 3.0, 3.0]));
+        pick(&mut s, "water_quality", "default");
+        turn(&mut s);
+        assert_eq!((get("water_quality"), water()), (0.0, [0.0; 4]));
+        // The air in full resolution comes with the finest only.
+        for (quality, is) in [("high", [2.0, 0.0]), ("ultra", [3.0, 1.0]), ("default", [0.0, 0.0])] {
+            pick(&mut s, "volumetrics_quality", quality);
+            turn(&mut s);
+            assert_eq!(BY_AIR.map(get), is, "{quality}");
+        }
         assert!(s.changed.is_empty());
+    }
+
+    #[test]
+    fn what_is_only_read_at_the_start_has_the_renderer_make_it_again() {
+        let again = ["reflection_quality", "rt_local_shadows", "rt_dynamic_shadows", "shadow_alpha_shadow_quality", "timecycle_quality", "water_quality", "volumetrics_quality", "water_reflection_res_x", "water_reflection_res_y", "hair_gpu_memory_budget", "lens_flares_screen_res_div_exponent"];
+        assert!(again.iter().chain(&BY_WATER).chain(&BY_AIR).all(|key| setting(key).when == When::Reset));
+        assert!(["grass_lod", "vrs_enabled", "rt_lod_light_shadows"].iter().all(|key| setting(key).when == When::Now));
     }
 
     #[test]

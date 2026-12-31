@@ -13,7 +13,7 @@ use windows::Win32::Graphics::Direct3D12::*;
 use windows::Win32::Graphics::Dxgi::*;
 use windows::core::{Interface, PCSTR};
 
-use super::{crash, cvv, driver_profile, sampler_places};
+use super::{crash, cvv, driver_profile, rates, sampler_places};
 use crate::d3d::err;
 
 /// What this renderer cannot do without, as far as a device says it can.
@@ -334,6 +334,9 @@ pub(super) fn make() -> Result<(), String> {
             );
         }
         hear(&device);
+        // SAFETY: a plain query with the structure it is for.
+        let coarser: D3D12_FEATURE_DATA_D3D12_OPTIONS6 = unsafe { asked(&device, D3D12_FEATURE_D3D12_OPTIONS6) };
+        rates::set_there(coarser.VariableShadingRateTier.0);
         // (What the game's heaps are made of is opened from here on, before the game has it.)
         crate::system::pieces::open_with(&device)?;
         // (Before anything else is made with the device.)

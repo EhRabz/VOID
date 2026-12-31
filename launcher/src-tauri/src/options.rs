@@ -1,4 +1,4 @@
-//! The game's own options in the launcher's Settings: Screen Effects, the 82 of Experimental and others. `src/engine-options.json` is the one list of
+//! The game's own options in the launcher's Settings: Screen Effects, the 68 of Experimental and others. `src/engine-options.json` is the one list of
 //! them. They are kept where each engine's F10 menu keeps them: the native engine's `settings-native.ini` and Classic's `settings.ini`. A choice made
 //! here is written to both files at once, as far as Classic has the option.
 use super::*;
@@ -6,7 +6,11 @@ use native::{SETTINGS,folder,put,text_of,value,write};
 
 const CLASSIC:&str="settings.ini";
 #[derive(Deserialize)]
-struct Choice{key:String,classic:String,tab:String,values:Vec<String>,default:String}
+struct Choice{
+ key:String,classic:String,tab:String,values:Vec<String>,default:String,
+ /// The default is the engine's own value, as it is on a Series X. Another setting may change it, so that a choice is always written as it was made.
+ #[serde(default)] engine:bool,
+}
 fn list()->&'static [Choice]{
  static LIST:std::sync::OnceLock<Vec<Choice>>=std::sync::OnceLock::new();
  LIST.get_or_init(||serde_json::from_str(include_str!("../../src/engine-options.json")).expect("the list of options"))
@@ -19,9 +23,9 @@ fn chosen(o:&Choice,text:&str,key:&str)->Option<String>{
  if v.is_empty()||v.eq_ignore_ascii_case("default"){return Some(String::new())}
  let same=|c:&&String|c.eq_ignore_ascii_case(v)||matches!((c.parse::<f64>(),v.parse::<f64>()),(Ok(a),Ok(b)) if (a-b).abs()<1e-4);
  let v=o.values.iter().find(same).map_or(v,|c|c);
- Some(if v==o.default{String::new()}else{v.to_owned()})
+ Some(if v==o.default&&!o.engine{String::new()}else{v.to_owned()})
 }
-/// Every option that is not at its default. (The native engine also reads Classic's name of an option.)
+/// Every option that is not at its default, or was chosen where the default is the engine's. (The native engine also reads Classic's name of an option.)
 fn read(data:&Path,native:bool)->Reply<BTreeMap<String,String>>{
  let of=|name:&str|Ok::<_,String>(text_of(&folder(data).join(name))?.unwrap_or_default());
  let (ours,classic)=(of(SETTINGS)?,of(CLASSIC)?);
@@ -79,7 +83,7 @@ fn stopped(state:&Launcher)->Reply<()>{
  let _operation=state.operation.lock().map_err(err)?;stopped(&state)?;let _guard=state.io.lock().map_err(err)?;
  let o=list().iter().find(|o|o.key==key).ok_or("Unknown option")?;
  if !value.is_empty()&&!o.values.contains(&value){return Err(format!("{key} can't be {value}"))}
- set(&state.data,&[(o,if value==o.default{""}else{&value})],true,true)
+ set(&state.data,&[(o,if value==o.default&&!o.engine{""}else{&value})],true,true)
 }
 #[tauri::command] pub(super) fn options_reset(state:State<Launcher>)->Reply<()>{
  let _operation=state.operation.lock().map_err(err)?;stopped(&state)?;let _guard=state.io.lock().map_err(err)?;
@@ -117,6 +121,13 @@ mod tests{
   assert!(c.contains("gamma = 20")&&c.contains("lod_scale = 1.5")&&!c.contains("vignette"));
   assert_eq!(read(p,true).unwrap().len(),3);
   assert_eq!(read(p,false).unwrap().get("vignette").map(String::as_str),Some("off"));
+ }
+ #[test]fn on_and_off_of_the_engine_are_kept_as_chosen(){
+  assert_eq!(list().iter().filter(|o|o.engine).count(),9);
+  for o in list(){assert!(!o.default.is_empty()||o.values!=["off","on"],"{}",o.key);}
+  let dir=data(Some("[untested]\ntree_tessellation_enabled = off\nvrs_enabled = default\n"),None);let p=dir.path();
+  let v=read(p,true).unwrap();assert_eq!((v["tree_tessellation_enabled"].as_str(),v.len()),("off",1));
+  set(p,&[(one("tree_tessellation_enabled"),"")],true,false).unwrap();assert!(read(p,true).unwrap().is_empty());
  }
  #[test]fn numbers_and_defaults_are_understood(){
   let dir=data(Some("[picture]\nexposure = 0.5\ngamma = 15\nvignette = OFF\nhdr = default\nray_tracing = software\n"),None);

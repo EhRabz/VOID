@@ -98,11 +98,13 @@ mod prepare;
 pub(crate) mod refresh;
 pub(crate) mod programs;
 pub(crate) mod promise;
+pub(crate) mod rates;
 pub(crate) mod rays;
 pub(crate) mod read_back;
 pub(crate) mod recorder;
 mod rectangles;
 pub(crate) mod reflex;
+mod renewed;
 pub(crate) mod records;
 pub(crate) mod resources;
 mod sampler_places;
@@ -210,6 +212,20 @@ pub(crate) fn keep_room(mib: u32) -> Result<(), String> {
 /// How busy the card is, in percent, by its driver's word and by the time of our own lists ([`work`]).
 pub(crate) fn card_busy() -> Option<f32> {
     work::busier(driver_profile::busy(), work::share())
+}
+
+/// The card's work for each frame is counted from now on, for the settings test. ([`card_is_watched`] has to be said every second or so.)
+pub(crate) fn watch_card() {
+    work::watch();
+}
+
+pub(crate) fn card_is_watched() {
+    work::watching();
+}
+
+/// The milliseconds the card worked for a frame since [`watch_card`], and how far apart the two halves of that time are. Nothing: too few frames.
+pub(crate) fn card_watched() -> Option<(f64, f64)> {
+    work::watched()
 }
 
 /// Where so many bytes of the game's files go that somebody wants at this address.

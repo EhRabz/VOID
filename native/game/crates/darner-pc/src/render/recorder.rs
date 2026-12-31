@@ -36,6 +36,7 @@ use super::many;
 use super::pipelines::{Made, Rectangles};
 use super::plan::{Plan, Run, Source, StagePlan, WordsAt};
 use super::programs::{Program, Programs};
+use super::rates;
 use super::rays::Rays;
 use super::rr;
 use super::records::Says;
@@ -597,6 +598,8 @@ struct Fixed {
     bounds: Option<[u32; 2]>,
     topology: Option<i32>,
     index: Option<(u64, u32, bool)>,
+    /// How coarsely it shades (0, as a fresh list: every pixel).
+    rate: i32,
 }
 
 /// See the module.
@@ -1595,6 +1598,11 @@ impl Recorder {
             if self.fixed.bounds != Some(bounds) {
                 self.fixed.bounds = Some(bounds);
                 list.OMSetDepthBounds(f32::from_bits(bounds[0]), f32::from_bits(bounds[1]));
+            }
+            let rate = rates::rate(ctx!(self, at::SHADING_RATE));
+            if self.fixed.rate != rate.0 {
+                self.fixed.rate = rate.0;
+                list.RSSetShadingRate(rate, None);
             }
             if let Work::Groups { .. } | Work::Indirect { kind: 3, .. } = work {
                 return Some(work);

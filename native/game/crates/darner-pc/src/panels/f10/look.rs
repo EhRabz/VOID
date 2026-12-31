@@ -10,6 +10,7 @@ use std::ffi::c_void;
 
 use super::State;
 use super::engine::{self, When};
+use crate::settings_test;
 use super::menu::{self, BACK, CONFIRM, DOWN, LEFT, NEXT_PAGE, PREV_PAGE, RESET, RESET_ALL, RIGHT, UP};
 
 /// Where the cursor is in the new look.
@@ -69,15 +70,19 @@ use super::extras;
 use super::options::EXTRA;
 /// The places of the options in `EXTRA`, behind those of `BATCH`.
 const EXTRA_FIRST: usize = 1000;
+/// The settings test's place, between them: no setting, it runs or it does not (`crate::settings_test`).
+const TEST: usize = 900;
+static TEST_FIELD: BatchField = BatchField { key: "settings_test", label: "Settings test", choices: &["0", "1"], default: 0, switch: true, optional: false, description: "Measures what each graphics setting costs your card, with pictures." };
 /// The Controls tab's place among the tabs.
 const CONTROLS_TAB: usize = 4;
 fn is_extra(i: usize) -> bool { i >= EXTRA_FIRST }
 fn is_control(i: usize) -> bool { (CONTROL_FIRST..BATCH.len()).contains(&i) }
-fn field(i: usize) -> &'static BatchField { if is_extra(i) { &EXTRA[i - EXTRA_FIRST].field } else { &BATCH[i] } }
+fn field(i: usize) -> &'static BatchField { if i == TEST { &TEST_FIELD } else if is_extra(i) { &EXTRA[i - EXTRA_FIRST].field } else { &BATCH[i] } }
 /// VOID's settings and the game's own options, each with the value chosen for it.
 fn read(s: &State) -> std::collections::BTreeMap<String, String> {
     let mut map = batch_read();
     map.extend(EXTRA.iter().zip(extras::values(s)).map(|(e, value)| (e.field.key.to_owned(), value)));
+    map.insert(TEST_FIELD.key.to_owned(), if settings_test::holds() { "1" } else { "0" }.to_owned());
     map
 }
 fn live(s: &State, i: usize) -> bool { if is_extra(i) { extras::live(s, i - EXTRA_FIRST) } else { batch_live(i) } }
@@ -85,6 +90,7 @@ fn live(s: &State, i: usize) -> bool { if is_extra(i) { extras::live(s, i - EXTR
 fn here(s: &State, i: usize) -> bool { if is_extra(i) { extras::here(s, i - EXTRA_FIRST) } else { batch_here(i) } }
 /// What counts in this session; for an option this engine has not: what is chosen.
 fn running(s: &State, i: usize, chosen: &str) -> String {
+    if i == TEST { return chosen.to_owned(); }
     if is_extra(i) { extras::running(s, i - EXTRA_FIRST).unwrap_or_else(|| chosen.to_owned()) } else { batch_running(i) }
 }
 use darner_input::{controls as void_controls, pad_map};
@@ -194,6 +200,7 @@ fn batch_value(i:usize,map:&std::collections::BTreeMap<String,String>)->String {
 }
 fn batch_name(i:usize,v:&str)->String {
     if is_extra(i) {let e=&EXTRA[i-EXTRA_FIRST];return e.field.choices.iter().position(|c|*c==v).map_or(v,|at|e.names[at]).to_owned();}
+    if i==TEST {return if v=="1" {"Running"}else{"Off"}.to_owned();}
     if i==REFLEX_FIELD {return match v {"boost"=>"Low Latency + Boost","on"=>"Low Latency",_=>"Off"}.to_owned();}
     if i==5&&v=="off" {return "Game's own".to_owned();}
     if BATCH[i].switch {return if v=="1" {"On"}else{"Off"}.to_owned();}
@@ -236,6 +243,12 @@ fn batch_write(s:&mut State,map:&std::collections::BTreeMap<String,String>)->boo
     match result {Ok(())=>{s.menu.note=Some("Saved. Restart from the VOID launcher to apply.".into());true},Err(e)=>{s.menu.note=Some(format!("Settings could not be saved: {e}"));false}}
 }
 fn batch_set(s:&mut State,i:usize,to:usize) {
+    if i==TEST {
+        if settings_test::holds() {settings_test::stop();s.menu.note=Some("The settings test stops, and your settings come back.".into());return;}
+        // (Nothing of ours is to lie over its pictures.)
+        match settings_test::start() {Ok(())=>menu::close(s),Err(why)=>s.menu.note=Some(why)}return;
+    }
+    if settings_test::runs() {s.menu.note=Some("The settings test is running. Stop it first: Performance, Settings test.".into());return;}
     if is_extra(i) {
         let map=read(s);let Some(v)=batch_choices(i,&map).get(to).cloned() else {return};
         let done=extras::set(s,i-EXTRA_FIRST,&v);
@@ -250,6 +263,9 @@ fn batch_set(s:&mut State,i:usize,to:usize) {
         map.insert(BATCH[i].key.to_owned(),v.clone());if i==21&&v=="off"{map.insert("LARP_FRAME_GENERATION".into(),"off".into());}if batch_write(s,&map) {if batch_live(i) {s.menu.note=Some("Saved. Live change requested; applies at a safe render boundary.".into());}else if !batch_here(i) {s.menu.note=Some("Saved for the Classic engine. The native engine has no such step.".into());}}}
 }
 fn batch_reset(s:&mut State,items:&[Item]) {
+    if settings_test::runs() {s.menu.note=Some("The settings test is running. Stop it first: Performance, Settings test.".into());return;}
+    let items:Vec<Item>=items.iter().copied().filter(|&item|item!=Item::Batch(TEST)).collect();let items=&items[..];
+    if items.is_empty() {return;}
     if items.iter().all(|item|{let Item::Batch(i)=*item;is_control(i)}) {
         if items.len()>1 {s.menu.note=Some(match void_controls::void_reset_custom(){Ok(_)=>"Custom reset to Classic PC.".into(),Err(e)=>format!("Could not save bindings: {e}")});return;}
         let mut edit=void_controls::ControlsImport::default();edit.profile=Some(void_controls::Profile::Custom);
@@ -304,7 +320,7 @@ fn tabs(_s:&State)->Vec<Tab> {
     vec![with("Display",vec![section("Output",&[0,1,2,3])],vec![section("Startup",&[4])]),
          with("Screen Effects",vec![],vec![]),
          with("Upscaling & Frame Gen",vec![section("Upscaling",upscaling),section("Frame generation",&[21,22,8,9,20])],vec![]),
-         with("Performance",vec![section("NVIDIA Reflex",&[REFLEX_FIELD])],vec![section("CPU & shaders",&[10,12])]),
+         with("Performance",vec![section("NVIDIA Reflex",&[REFLEX_FIELD])],vec![section("CPU & shaders",&[10,12]),section("Settings test",&[TEST])]),
          Tab{name:"Controls",sections:vec![section("Keyboard & mouse",&(CONTROL_FIRST..BATCH.len()).filter(|&i|control_in_context(BATCH[i].key,control_context())).collect::<Vec<_>>())]},
          with("Experimental",vec![section("VOID",&[11,13,14,15,16,17,18,19])],vec![])]
 }
@@ -424,6 +440,10 @@ fn view(s:&State)->View {
     let options=if is_control(i) {vec![("Rebind".into(),false),("Restore default".into(),false)]}else{choices.iter().map(|v|(batch_label(i,v,&map,true),v==&value)).collect()};
     let mut notes=vec![if here(s,i) {format!("{}\tCurrent session: {}",if live(s,i){"LIVE WHEN SUPPORTED"}else{"RESTART REQUIRED"},if i==21 && engine::generator().is_none(){"None active".to_owned()}else{batch_name(i,&running(s,i,&value))})} else if is_extra(i) {extras::NOT_HERE.to_owned()} else {"CLASSIC ENGINE\tThe native engine has no such step, so this changes nothing in this session. It is saved for the Classic engine.".to_owned()}];
     if is_control(i) {notes.push("Select or press Enter to bind a key. Release the initiating input, then press a key or Mouse3/4/5. Esc cancels; Delete clears. Reset restores the default. Some controls share keys in different gameplay contexts.".into());}
+    if i==TEST {
+        notes=vec![if settings_test::holds() {"RUNNING\tTurn it off to stop it early. You keep what it has, and your settings come back."} else {"HOW IT WORKS\tStand still where you want it measured, then turn it on. The game freezes and your controls are off until it is done, about 30 minutes."}.to_owned(),
+            "F10 opens this menu to stop it early. Your settings come back at the end.".to_owned()];
+    }
     if i==REFLEX_FIELD {
         let state=engine::latency();
         notes[0]=format!("LIVE WHEN SUPPORTED\tRequested mode: {}",batch_name(i,&batch_running(i)));

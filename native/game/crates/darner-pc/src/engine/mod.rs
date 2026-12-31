@@ -13,6 +13,7 @@ pub mod cutscene_bars;
 pub mod effects;
 pub mod first_person;
 pub(crate) mod jobs;
+pub(crate) mod live;
 pub(crate) mod object_room;
 pub(crate) mod order;
 pub mod rain;
@@ -20,6 +21,7 @@ mod rain_range;
 mod ranges;
 mod record_guard;
 mod record_room;
+mod reflection_tiles;
 mod requests;
 pub mod shapes;
 mod shared_shader;
@@ -116,6 +118,8 @@ pub unsafe fn install(base: usize) -> Result<(), String> {
         object_room::install(base)?;
         shared_shader::install(base)?;
         tree_lod::install(base);
+        live::install(base);
+        reflection_tiles::install(base);
     }
     cutscene_bars::install(base);
     // (Two ends of the game Darner's players met, kept from happening.)

@@ -901,12 +901,21 @@ impl Textures {
     fn old_ones(&self) -> String {
         let all = self.all();
         let now = all.iter().map(|(_, t)| t.used.last()).max().unwrap_or(0);
-        let over_with = stale::over_with(&lies(&all), now);
+        let lies = lies(&all);
+        let over_with = stale::over_with(&lies, now);
+        // Of what is over with: what no view and no list holds, so that nobody could tell if it went, and how much of that was written over besides.
+        // (Only counted. Reading one is not seen here, so whatever a view still shows may be read.)
+        let (mut unseen, mut unseen_over) = ([0; 2], 0);
         let mut kinds: Vec<([u64; 4], u64, u64)> = Vec::new();
         let (mut old, mut over, mut least) = ([0; 2], [0; 2], 0);
-        for ((_, t), over_with) in all.iter().zip(over_with) {
+        for (((_, t), over_with), l) in all.iter().zip(over_with).zip(&lies) {
             if over_with {
                 over = [over[0] + 1, over[1] + t.bytes];
+                // (One is the book's, one this list's.)
+                if Arc::strong_count(t) <= 2 {
+                    unseen = [unseen[0] + 1, unseen[1] + t.bytes];
+                    unseen_over += if stale::written_over(l, &lies) { t.bytes } else { 0 };
+                }
             }
             if t.used.is_least() {
                 least += t.bytes;
@@ -923,7 +932,7 @@ impl Textures {
         }
         kinds.sort_by_key(|&(_, _, bytes)| std::cmp::Reverse(bytes));
         let most: Vec<String> = kinds.iter().take(8).map(|([w, h, d, f], n, bytes)| format!("{n}x {w}x{h}x{d} f{f} {}", bytes >> 20)).collect();
-        format!("; {} with {} MiB nobody wrote for {} frames ({}); {} with {} MiB are surely over with, {} MiB go first when the card is full", old[0], old[1] >> 20, stale::OLD, most.join(", "), over[0], over[1] >> 20, least >> 20)
+        format!("; {} with {} MiB nobody wrote for {} frames ({}); {} with {} MiB are surely over with, {} MiB go first when the card is full; no view shows {} of those over with, {} MiB, {} MiB of it written over", old[0], old[1] >> 20, stale::OLD, most.join(", "), over[0], over[1] >> 20, least >> 20, unseen[0], unseen[1] >> 20, unseen_over >> 20)
     }
 
     /// The log hears of a frame in which the game made its pictures anew (after some of its settings changed): both the old and the new ones take

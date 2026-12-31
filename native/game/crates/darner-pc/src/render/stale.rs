@@ -111,8 +111,12 @@ pub(super) fn over_with(all: &[Lies], now: u32) -> Vec<bool> {
         }
     }
     let picture = |l: &Lies| l.size[0] != l.size[1] && sizes.iter().any(|&(size, n)| size == rounded(l.size) && n >= PICTURES);
-    let over = |l: &Lies| l.at != 0 && all.iter().any(|o| o.last > l.last && o.at != 0 && o.at < l.at.saturating_add(l.bytes) && l.at < o.at.saturating_add(o.bytes));
-    all.iter().map(|l| (now.saturating_sub(l.last) >= OLD_PICTURE && picture(l)) || (is_old(l.last, now) && over(l))).collect()
+    all.iter().map(|l| (now.saturating_sub(l.last) >= OLD_PICTURE && picture(l)) || (is_old(l.last, now) && written_over(l, all))).collect()
+}
+
+/// Another was written since in the same memory of the engine's.
+pub(super) fn written_over(l: &Lies, all: &[Lies]) -> bool {
+    l.at != 0 && all.iter().any(|o| o.last > l.last && o.at != 0 && o.at < l.at.saturating_add(l.bytes) && l.at < o.at.saturating_add(o.bytes))
 }
 
 /// These count least when the card has not enough for everybody, or as much as others that are drawn into.

@@ -54,11 +54,15 @@ fn others_too(before: u32) -> (bool, bool) {
 /// # Safety
 /// The engine's arguments.
 pub unsafe extern "system" fn begin(this: *mut c_void, output: *mut c_void, worn: u32, changed: u32, settings: *const c_void) -> u32 {
-    match ENGINES.load(Acquire) {
+    let answer = match ENGINES.load(Acquire) {
         0 => 0,
         // SAFETY: the engine's function, whose place this one took, and its own arguments.
         engines => unsafe { begin_with(std::mem::transmute::<usize, Begin>(engines), this, output, worn, changed, settings) },
+    };
+    if yes(answer) && program::unmute(this as usize) {
+        tracing::info!("sound: the game had muted itself while there was no output; that is taken back");
     }
+    answer
 }
 
 /// # Safety

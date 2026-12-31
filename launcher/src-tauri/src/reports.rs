@@ -11,6 +11,8 @@ use crate::{Launcher, Reply, err};
 /// clipboard (Discord makes a file of a long text, of 10 MB at most).
 const SENT: usize = 80 << 20;
 const COPIED: usize = 8 << 20;
+/// And as much of what was written down of crashes (one is some 3 KB).
+const CRASHES: usize = 1 << 20;
 
 /// Where reports go, if this build has a service.
 fn address() -> Option<&'static str> {
@@ -224,6 +226,27 @@ fn warming(path: &Path, f: &Facts, most: usize) -> String {
     there().map_or(String::new(), |log| format!("\n[VOID] The log of the shader warming before play:\n{}", shortened(&log, most)))
 }
 
+/// What both engines wrote down of the crashes between `from` and `to` (seconds since 1970), at most `most` bytes of it. Every session adds to that one
+/// file; a session's log may end without a word of its crash.
+fn crashes(data: &Path, from: Option<f64>, to: f64, most: usize) -> String {
+    let Some((from, text)) = from.zip(read(&data.join("7952987A").join("crashes.log")).ok()) else { return String::new() };
+    let mut out = String::new();
+    let mut ours = false;
+    for line in text.split_inclusive('\n') {
+        // (Each begins with a line such as `unix time 1798698228, process 416`, in whole seconds.)
+        if let Some(at) = line.strip_prefix("unix time ").and_then(number) { ours = (from - 1.0..=to).contains(&at); }
+        if ours { out.push_str(line); }
+    }
+    start_of(&out, most).to_owned()
+}
+
+/// The first of the crashes ([`crashes`]) in a line for the summary.
+fn cause(crashes: &str) -> String {
+    crashes.lines().nth(1).map_or(String::new(), |l| format!("Crash: {}\n", l.trim_start_matches("larp: ")))
+}
+
+fn with_title(crashes: &str) -> String { if crashes.is_empty() { String::new() } else { format!("\n[VOID] The crashes of this session:\n{crashes}") } }
+
 /// A text as a zip file with it alone in it.
 fn packed(text: &str) -> Reply<Vec<u8>> {
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
@@ -269,7 +292,7 @@ fn over(root: &Path, code: Option<i32>, stopped: bool) -> Option<Session> {
 pub(crate) fn closing(root: &Path, code: Option<i32>) { over(root, code, STOPPED.load(Ordering::Relaxed)); }
 
 /// Sends the report of a session, which waits no longer then. What came of it, for the Console; nothing if there was nothing to send.
-fn report(root: &Path, mut session: Session) -> Option<String> {
+fn report(root: &Path, data: &Path, mut session: Session) -> Option<String> {
     let path = root.join("logs").join(&session.log);
     let Ok(log) = read(&path) else { no_longer(root, &session.log); return None };
     let began = began(&path);
@@ -280,7 +303,9 @@ fn report(root: &Path, mut session: Session) -> Option<String> {
     let f = facts(&log, began);
     // (Nothing was missing.)
     if f.only_warmed && !f.warmed && session.code == Some(0) { no_longer(root, &session.log); return None }
-    let text = format!("{}\n{}{}", summary(&f, &session.log, Some(&session)), shortened(&log, SENT), warming(&path, &f, SENT / 4));
+    // (If the PC stopped, the log's last line may be older than the crash.)
+    let crashes = crashes(data, began, began.unwrap_or(0.0) + session.minutes * 60.0 + 15.0, CRASHES);
+    let text = format!("{}{}\n{}{}{}", summary(&f, &session.log, Some(&session)), cause(&crashes), shortened(&log, SENT), warming(&path, &f, SENT / 4), with_title(&crashes));
     Some(match send(kind(&f, &session), engine(&f), &clean(&text)) {
         Ok(()) => { no_longer(root, &session.log); format!("[VOID] Report sent: {}", session.log) }
         Err(e) => format!("[VOID] No report was sent: {e} VOID tries again when it opens next."),
@@ -289,14 +314,14 @@ fn report(root: &Path, mut session: Session) -> Option<String> {
 
 /// A session that has a log is over. If the player allowed reports when it began, one goes out beside everything else.
 pub(crate) fn ended(app: &AppHandle, code: Option<i32>) {
-    let root = app.state::<Launcher>().root.clone();
+    let (root, data) = { let state = app.state::<Launcher>(); (state.root.clone(), state.data.clone()) };
     let stopped = STOPPED.swap(false, Ordering::Relaxed);
     let Some(session) = over(&root, code, stopped) else { return };
     let app = app.clone();
     std::thread::spawn(move || {
         // (What the game said last is still on its way into the log.)
         std::thread::sleep(Duration::from_secs(2));
-        if let Some(line) = report(&root, session) { let _ = app.emit("void-log", line); }
+        if let Some(line) = report(&root, &data, session) { let _ = app.emit("void-log", line); }
     });
 }
 
@@ -305,7 +330,7 @@ pub(crate) fn catch_up(app: &AppHandle) {
     /// The service takes five a minute, and a session may end meanwhile.
     const AT_ONCE: usize = 4;
     if address().is_none() { return }
-    let root = app.state::<Launcher>().root.clone();
+    let (root, data) = { let state = app.state::<Launcher>(); (state.root.clone(), state.data.clone()) };
     let list = waiting(&root, |_| ());
     if list.is_empty() { return }
     if crate::load_config(&root).reports != "on" { waiting(&root, Vec::clear); return }
@@ -315,7 +340,7 @@ pub(crate) fn catch_up(app: &AppHandle) {
         // (The window has to be there for the Console.)
         std::thread::sleep(Duration::from_secs(5));
         for session in list.into_iter().rev().take(AT_ONCE) {
-            if let Some(line) = report(&root, session) { let _ = app.emit("void-log", line); }
+            if let Some(line) = report(&root, &data, session) { let _ = app.emit("void-log", line); }
         }
     });
 }
@@ -330,7 +355,9 @@ pub(crate) fn catch_up(app: &AppHandle) {
         let path = newest(&state.root).ok_or("There is no log yet. Play once with Save session logs on.")?;
         let log = read(&path)?;
         let warmed = warming(&path, &facts(&log, began(&path)), COPIED / 4);
-        Ok(clean(&format!("{}{warmed}", shortened(&log, COPIED - warmed.len()))))
+        // (The newest log is of the last session: what was written down since is of that one.)
+        let crashes = with_title(&crashes(&state.data, began(&path), f64::MAX, CRASHES));
+        Ok(clean(&format!("{}{warmed}{crashes}", shortened(&log, COPIED - warmed.len() - crashes.len()))))
     }).await.map_err(err)?
 }
 
@@ -342,7 +369,8 @@ pub(crate) fn catch_up(app: &AppHandle) {
         let log = read(&path)?;
         let f = facts(&log, began(&path));
         let name = name(&path);
-        send("sent", engine(&f), &clean(&format!("{}\n{}{}", summary(&f, &name, None), shortened(&log, SENT), warming(&path, &f, SENT / 4))))?;
+        let crashes = crashes(&state.data, began(&path), f64::MAX, CRASHES);
+        send("sent", engine(&f), &clean(&format!("{}{}\n{}{}{}", summary(&f, &name, None), cause(&crashes), shortened(&log, SENT), warming(&path, &f, SENT / 4), with_title(&crashes))))?;
         // (It need not go out a second time. While it is still played it does: there will be more in it.)
         waiting(&state.root, |list| list.retain(|s| s.log != name || !s.over));
         Ok(())
@@ -384,7 +412,7 @@ pub(crate) fn catch_up(app: &AppHandle) {
         no_longer(root.path(), &first.log);
         assert_eq!(there().len(), 1);
         // (Its log is gone: nobody can send it.)
-        assert!(report(root.path(), there()[0].clone()).is_none() && there().is_empty());
+        assert!(report(root.path(), root.path(), there()[0].clone()).is_none() && there().is_empty());
         assert!(!root.path().join("launcher/reports-waiting.json").exists());
         let unseen = Session { log: "a".into(), ..Default::default() };
         assert_eq!(kind(&Facts { native: true, started: true, ..Default::default() }, &unseen), "crash");
@@ -410,6 +438,22 @@ pub(crate) fn catch_up(app: &AppHandle) {
         assert!(warming(&this, &f, 100).ends_with("\nwhy it failed\n"));
         assert_eq!(warming(&later, &f, 100), "", "of an earlier session");
         assert_eq!(warming(&this, &Facts { native: true, ..Default::default() }, 100), "", "nothing was warmed");
+    }
+    #[test] fn a_sessions_own_crashes_go_along() {
+        let data = tempfile::tempdir().unwrap();
+        let of = |from, to| crashes(data.path(), from, to, CRASHES);
+        assert_eq!(of(Some(0.0), f64::MAX), "", "there is none");
+        assert_eq!((cause(""), with_title("")), (String::new(), String::new()));
+        fs::create_dir_all(data.path().join("7952987A")).unwrap();
+        let one = |at: u32, what: &str| format!("unix time {at}, process 7\nlarp: unhandled exception {what}\n  #0  void-game.exe+0x1\n\n");
+        let (a, b, c) = (one(1000, "a"), one(2000, "b"), one(3000, "c"));
+        fs::write(data.path().join("7952987A").join("crashes.log"), format!("{a}{b}{b}{c}")).unwrap();
+        assert_eq!(of(Some(1500.0), 2015.0), format!("{b}{b}"));
+        assert_eq!(of(Some(2000.9), 2015.0), format!("{b}{b}"), "whole seconds");
+        assert_eq!(of(Some(2500.0), f64::MAX), c);
+        assert_eq!((of(Some(1100.0), 1900.0), of(None, f64::MAX)), (String::new(), String::new()));
+        assert_eq!(cause(&format!("{b}{c}")), "Crash: unhandled exception b\n");
+        assert!(with_title(&b).ends_with(&b) && crashes(data.path(), Some(0.0), f64::MAX, a.len() + 5) == a);
     }
     #[test] fn a_log_says_how_it_went() {
         assert_eq!(time_of("1970-01-02T00:00:01.5Z x"), Some(86_401.5));

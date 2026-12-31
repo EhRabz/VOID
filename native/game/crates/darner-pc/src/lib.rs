@@ -12,6 +12,7 @@
 //!   [`scale`]: the size it draws in.
 //! * [`panels`]: figures and the settings' menu over the picture.
 //!   `achievements`: the game's, kept on this PC. `screenshot`: the key for one.
+//!   `settings_test`: what each graphics setting costs here (F10).
 //! * [`trainer`]: options that change the play, by the title's own script functions ([`scripthook`]).
 //! * [`scene`]: scripted scenes for tests. [`mods`]: libraries of others beside the program.
 //!
@@ -37,6 +38,7 @@ mod screenshot;
 mod scripthook;
 mod session;
 pub mod settings;
+mod settings_test;
 pub mod start;
 pub mod system;
 pub mod title;

@@ -1,3 +1,55 @@
+# VOID 2.0.6 — Settings test, settings that work at once, and fixes for reflections, blood and sound (2026-12-31)
+
+**Native engine**
+
+- **Settings test** — F10, Performance, Settings test. Stand still and turn it on: the game freezes, and VOID tries 50 graphics settings one after the other, measures what each costs your graphics card and takes a picture of each. It takes about 30 minutes and up to about 1 GB of disk space. Stop it early from the same row and you keep what it has. Your settings come back at the end. The results are in `%LOCALAPPDATA%\VOID\native\settings-test`: open `results.html`.
+- **Sound gone after a dropped audio device** — If your only sound device disconnected for a moment, a USB mixer or headset for example, the game stayed silent until you restarted it. The sound now comes back with the device.
+- **Black blocks in water and other reflections** — After Global illumination quality had been on Ultra and was lowered again, reflections were missing in small squares until the next start. The settings test did this too. The squares are gone now.
+- **Squares missing from blood** — Blood on bodies could be missing in small squares, with clean clothes showing through. Dirt, stains and markings could have the same holes. They are whole now.
+- **F10 skipping choices** — Some settings freeze the game for a moment when you change them, and F10 took one press for a held one. Global illumination quality jumped over Low and Medium, for example. One press is one step now.
+- **On or off instead of Default** — Nine options had Default, Off and On. They are plain switches now and show what the game really uses: Motion blur, Damage models, Particle shadows, Tinted see-through shadows, Volumetric full resolution, Ray-traced distant lights, Ray-traced moving shadows, Tree tessellation and Variable-rate shading.
+- **Grass detail distance** — It did nothing. It now sets how far away grass is drawn, at once. Draw distance changes grass too now.
+- **Variable-rate shading** — It did nothing. On now draws trees and some other surfaces less sharply to save work, at once.
+- **Water quality** — It did nothing. It now sets lighting, simulation, waves and tessellation of water together, at once. Any of the four you set yourself stays.
+- **Volumetrics quality** — It did nothing. It now sets the quality of fog and light shafts, at once. Ultra also draws them in full resolution.
+- **Ray-traced distant lights** — It did nothing. It now does the same as Distant ray-traced shadows.
+- **Ray-traced local shadows** — A change counted only after a restart. It counts at once now.
+- **Ray-traced moving shadows** — The same.
+- **See-through shadow quality** — The same.
+- **Water wave simulation** — The same.
+- **Water tessellation** — The same.
+- **Time-of-day quality** — The same.
+- **Water reflection width** — The same.
+- **Water reflection height** — The same.
+- **Hair memory budget** — The same.
+- **Lens flare resolution shift** — The same.
+- **High-detail vehicles** — The same.
+- **People props texture limit** — The same, for what loads after the change.
+- **Reflection quality** — It needed a restart, because changing it while playing was said to crash the game. It counts at once now: the game makes its reflection textures again together with the change.
+- **14 options taken out** — The game never uses them, so they did nothing. They are gone from F10 and the launcher:
+  - Asynchronous compute
+  - Transfer queues
+  - Parallax occlusion quality
+  - Long shadows
+  - Screen-space samples
+  - Water screen-space reflection
+  - Map multisampling
+  - Texture quality
+  - People texture limit
+  - Vehicle texture limit
+  - Weapon texture limit
+  - Second sharpening strength
+  - Graphics quality preset
+  - Desired frame rate
+
+**Launcher**
+
+- **Skip setup** — The first-time setup has a Skip setup button, so you can look around in VOID before setting anything up or downloading the rest of its files. VOID doesn't ask again at the next start. To set it up later, use the button on the Play page or Run setup in Settings, under Launcher.
+
+**Reports and logs**
+
+- **Crash details in reports** — A report of a crash could leave out what caused it, because VOID writes that to a separate file. Reports, Send log and Copy log now include the crashes of that session, and a report names the first one at the top. Both engines.
+
 # VOID 2.0.5 — Native without Resizable BAR, sharper far trees and about 50 changes (2026-12-30)
 
 Most engine fixes come from other projects, named at the end. They are in VOID's native engine unless a line says otherwise. They were not each tested one by one in VOID.

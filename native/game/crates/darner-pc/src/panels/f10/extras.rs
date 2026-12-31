@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
-use darner_game::settings::When;
+use darner_game::settings::{Target, When};
 
 use super::State;
 use super::options::EXTRA;
@@ -17,12 +17,14 @@ pub(super) const SAVED_ELSEWHERE: &str = "Saved. Your graphics card can't run th
 /// What was chosen as the game began, for the options that count from the start only.
 static BEGAN: OnceLock<BTreeMap<&'static str, String>> = OnceLock::new();
 
-/// What is chosen for option `k`, as `settings` has it: the name of the choice, or the first one's of the table.
+/// What is chosen for option `k`, as `settings` has it: the name of the choice, or the first one's of the table. A switch the player leaves alone is as
+/// the engine has it, which only the engine knows for sure.
 fn value(k: usize, all: &[Shown]) -> String {
     let field = &EXTRA[k].field;
     let chosen = all.iter().find(|o| o.def.key == field.key).and_then(|o| {
         let fixed = o.fixed.as_ref().map(|(value, _)| value.clone());
-        fixed.or_else(|| o.pick.map(|i| o.def.choices[i].text.to_owned()))
+        let engines = || (field.switch && matches!(o.def.target, Target::Field { .. })).then(|| settings::counts(field.key)).flatten();
+        fixed.or_else(|| o.pick.map(|i| o.def.choices[i].text.to_owned())).or_else(engines)
     });
     chosen.unwrap_or_else(|| field.choices[field.default].to_owned())
 }
@@ -74,9 +76,15 @@ mod tests {
             for to in field.choices {
                 assert!(*to == "default" || def.choices.iter().any(|c| c.text == *to), "{} = {to}", field.key);
             }
+            // On or off is a switch, without a third choice that says neither.
+            assert!(!matches!(field.choices, ["default", "off", "on"]), "{}", field.key);
             assert!(e.classic.is_empty() || e.classic == field.key || renamed_key(e.classic) == Some(field.key), "{}", field.key);
         }
         let of_the_page = SETTINGS.iter().filter(|def| def.page == Page::Untested);
-        assert!(of_the_page.clone().count() == 82 && of_the_page.clone().all(|def| EXTRA.iter().any(|e| e.field.key == def.key && e.tab == "Experimental")));
+        assert_eq!(of_the_page.clone().count(), 80);
+        for def in of_the_page {
+            let listed = EXTRA.iter().any(|e| e.field.key == def.key && e.tab == "Experimental");
+            assert_eq!(listed, !def.ini_only(), "{}", def.key);
+        }
     }
 }

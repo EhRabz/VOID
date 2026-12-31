@@ -54,6 +54,9 @@ struct Sums {
     answer: Option<f32>,
     /// For the log: frames, and the ticks of work in them, since its last line.
     told: (u32, u64),
+    /// For the settings test: all the ticks of work there were, and as many as there had been at the end of each frame since it began to watch.
+    all: u64,
+    watched: Option<Vec<u64>>,
 }
 
 impl Sums {
@@ -62,6 +65,7 @@ impl Sums {
         let more = to.saturating_sub(from.max(self.last));
         self.busy += more;
         self.told.1 += more;
+        self.all += more;
         self.last = self.last.max(to);
     }
 
@@ -69,6 +73,9 @@ impl Sums {
     fn frame(&mut self) {
         self.frames += u32::from(self.last > 0);
         self.told.0 += u32::from(self.last > 0);
+        if let Some(watched) = self.watched.as_mut().filter(|_| self.last > 0) {
+            watched.push(self.all);
+        }
     }
 
     /// The milliseconds the card worked for a frame since the last time this was asked, and of how many frames that is.
@@ -88,7 +95,7 @@ impl Sums {
     }
 
     fn forget(&mut self) {
-        *self = Sums { rate: self.rate, told: self.told, ..Sums::default() };
+        *self = Sums { rate: self.rate, told: self.told, all: self.all, watched: self.watched.take(), ..Sums::default() };
     }
 }
 
@@ -207,6 +214,39 @@ pub(super) fn share() -> Option<f32> {
     ask()?.sums().share(super::frames::usual())
 }
 
+/// The settings test begins to watch.
+pub(super) fn watch() {
+    if let Some(work) = ask() {
+        work.sums().watched = Some(Vec::new());
+    }
+}
+
+/// It still does.
+pub(super) fn watching() {
+    ask();
+}
+
+/// The milliseconds the card worked for a frame since then, and how far apart the two halves of that are.
+pub(super) fn watched() -> Option<(f64, f64)> {
+    let mut sums = ask()?.sums();
+    let (seen, rate) = (sums.watched.take()?, sums.rate);
+    drop(sums);
+    let (first, second) = seen.split_at(seen.len() / 2);
+    let ms = |seen: &[u64]| Some(a_frame(seen)? / rate).filter(|ms| ms.is_finite() && *ms > 0.0);
+    Some((ms(&seen)?, (ms(first)? - ms(second)?).abs()))
+}
+
+/// How much a count grows with each frame, by the straight line that fits all of it best. (The lists of a frame are through some time after its end, now
+/// sooner and now later: what the last frame has more than the first is off by a whole one then, the line by a hundredth of that.)
+fn a_frame(seen: &[u64]) -> Option<f64> {
+    const LEAST: usize = 20;
+    let first = *seen.first().filter(|_| seen.len() >= LEAST)?;
+    let middle = (seen.len() - 1) as f64 / 2.0;
+    let parts = seen.iter().enumerate().map(|(i, &all)| (i as f64 - middle, (all - first) as f64));
+    let (up, across) = parts.fold((0.0, 0.0), |(up, across), (x, y)| (up + x * y, across + x * x));
+    Some(up / across)
+}
+
 /// For the log's regular lines.
 pub(super) fn line() -> Option<String> {
     let (each, frames) = ask()?.sums().told()?;
@@ -257,6 +297,25 @@ mod tests {
         let told = sums.told().unwrap();
         assert_eq!((told.0.round(), told.1), (15.0, 2 * FRAMES));
         assert_eq!(sums.told(), None);
+    }
+
+    #[test]
+    fn the_work_of_a_frame_is_found_among_lists_that_land_late() {
+        let mut sums = Sums { rate: 1000.0, watched: Some(Vec::new()), ..Sums::default() };
+        // 23 ms of work in each of 140 frames, of which now none and now two are through at a frame's end.
+        let mut through = 0u64;
+        for frame in 1..=140u64 {
+            for n in through..frame - frame % 2 {
+                sums.worked(1 + n * 25_000, 1 + n * 25_000 + 23_000);
+            }
+            through = frame - frame % 2;
+            sums.frame();
+        }
+        sums.forget();
+        let seen = sums.watched.take().unwrap();
+        let ms = a_frame(&seen).unwrap() / sums.rate;
+        assert!((ms - 23.0).abs() < 0.05, "{ms}");
+        assert_eq!(a_frame(&seen[..5]), None);
     }
 
     #[test]

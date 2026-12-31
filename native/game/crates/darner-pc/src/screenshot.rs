@@ -15,11 +15,18 @@ use crate::render::pictures;
 static UNDER_WAY: AtomicBool = AtomicBool::new(false);
 const WAITS: Duration = Duration::from_secs(10);
 
+fn variable(name: &str) -> Option<PathBuf> {
+    std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from)
+}
+
+/// The folder that has the folder `screenshots`.
+pub(crate) fn home() -> Option<PathBuf> {
+    variable("DARNER_HOME").or_else(|| Some(variable("LOCALAPPDATA")?.join("VOID").join("native")))
+}
+
 fn folder() -> Option<PathBuf> {
-    let of = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
-    let home = of("DARNER_HOME").or_else(|| Some(of("LOCALAPPDATA")?.join("VOID").join("native")));
     let set = std::env::var("DARNER_SCREENSHOT_DIR").ok().filter(|set| !set.trim().is_empty());
-    folder_for(Some(set.as_deref().unwrap_or(crate::settings::screenshot_folder())), of("USERPROFILE"), home)
+    folder_for(Some(set.as_deref().unwrap_or(crate::settings::screenshot_folder())), variable("USERPROFILE"), home())
 }
 
 fn folder_for(set: Option<&str>, profile: Option<PathBuf>, home: Option<PathBuf>) -> Option<PathBuf> {
@@ -37,7 +44,8 @@ fn name(folder: &Path, time: &str) -> Option<PathBuf> {
     (0..1000).map(of).find(|path| !path.exists())
 }
 
-fn time() -> String {
+/// Now, as the names of files have it.
+pub(crate) fn time() -> String {
     // SAFETY: plain numbers, filled in by a plain question.
     let t = unsafe {
         let mut t = std::mem::zeroed();

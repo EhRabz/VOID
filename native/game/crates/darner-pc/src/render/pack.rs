@@ -96,6 +96,8 @@ struct Entry {
     bindings: usize,
     code: usize,
     read: OnceLock<Result<Arc<Bindings>, String>>,
+    /// See [`Pack::usual`].
+    renewed: OnceLock<Option<&'static [u8]>>,
 }
 
 impl Entry {
@@ -104,19 +106,26 @@ impl Entry {
     }
 }
 
-/// The code of a program: a DXIL container in the mapped file.
+/// The code of a program: a DXIL container.
 #[derive(Clone)]
-pub struct Code {
-    map: Arc<Map>,
-    at: usize,
-    len: usize,
+pub struct Code(Source);
+
+#[derive(Clone)]
+enum Source {
+    /// In a mapped file.
+    Mapped { map: Arc<Map>, at: usize, len: usize },
+    /// One of ours in the place of the pack's ([`super::renewed`]).
+    Ours(&'static [u8]),
 }
 
 impl Deref for Code {
     type Target = [u8];
 
     fn deref(&self) -> &[u8] {
-        &self.map.bytes()[self.at..self.at + self.len]
+        match &self.0 {
+            Source::Mapped { map, at, len } => &map.bytes()[*at..*at + *len],
+            Source::Ours(code) => code,
+        }
     }
 }
 
@@ -166,7 +175,7 @@ impl Pack {
         let file = self.others.as_ref()?.join(format!("{hash:016x}.{}.dxil", name(stage).replace(' ', "-")));
         let map = Map::of(&file).ok()?;
         tracing::warn!(file = %file.display(), "PC renderer: a program of a folder runs in the place of the pack's");
-        Some(Code { at: 0, len: map.len, map: Arc::new(map) })
+        Some(Code(Source::Mapped { at: 0, len: map.len, map: Arc::new(map) }))
     }
 
     /// Whether it has a finished program `hash` of `stage`.
@@ -192,7 +201,7 @@ impl Pack {
             if read.stage == of { Ok(Arc::new(read)) } else { Err(format!("its binding data is that of a {} program", name(read.stage))) }
         });
         let bindings = bindings.clone().map_err(|e| format!("{} program {hash:016x}: {e}", name(stage)))?;
-        Ok(Program { code: self.other(hash, stage).unwrap_or_else(|| self.code(entry)), bindings })
+        Ok(Program { code: self.other(hash, stage).unwrap_or_else(|| self.usual(entry)), bindings })
     }
 
     /// The code of a joined program: of `stage` `Mesh` under a key of [`super::joined`], of `Pixel` or `Quad` under the program's hash.
@@ -202,7 +211,13 @@ impl Pack {
     }
 
     fn code(&self, entry: &Entry) -> Code {
-        Code { map: self.map.clone(), at: entry.at + entry.bindings, len: entry.code }
+        Code(Source::Mapped { map: self.map.clone(), at: entry.at + entry.bindings, len: entry.code })
+    }
+
+    /// The code of a program as it is: ours where the pack's has a mistake that was put right since.
+    fn usual(&self, entry: &Entry) -> Code {
+        let code = self.code(entry);
+        entry.renewed.get_or_init(|| super::renewed::of(entry.hash, entry.stage, &code)).map_or(code, |ours| Code(Source::Ours(ours)))
     }
 
     /// The keys of its joined programs of `stage`, rising.
@@ -252,7 +267,7 @@ fn index(file: &[u8]) -> Result<Vec<Entry>, String> {
             return Err(format!("program {hash:016x} of stage number {stage}"));
         };
         if form == USUAL || form == JOINED {
-            out.push(Entry { hash, stage, form, at: at as usize, bindings, code, read: OnceLock::new() });
+            out.push(Entry { hash, stage, form, at: at as usize, bindings, code, read: OnceLock::new(), renewed: OnceLock::new() });
         }
     }
     // (Written in this order; what a search depends on is not taken on trust.)

@@ -30,7 +30,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::{screenshot, settings};
-pub(crate) use f10::SET_HERE as set_by_rows;
+pub(crate) use f10::{SET_HERE as set_by_rows, version};
 use notice::Notices;
 pub(crate) use notice::{brief, show as notice};
 use page::Page;
@@ -154,6 +154,10 @@ pub(crate) fn over(size: [u32; 2]) -> Vec<Arc<Pane>> {
     if PICTURE.load(Relaxed) != picture {
         PICTURE.store(picture, Relaxed);
         tell(Event::Changed);
+    }
+    // (The settings test takes a picture.)
+    if crate::settings_test::bare() && !open() {
+        return Vec::new();
     }
     let mut panes = if ANY.load(Acquire) { lock(&PANES).clone() } else { Vec::new() };
     // (An app the phone does not show itself lies under them.)

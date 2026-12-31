@@ -357,7 +357,7 @@ mod tests {
     #[test]
     fn a_list_as_long_as_the_longest_has_a_time_for_every_kind() {
         let Some(gpu) = Gpu::get() else { return };
-        let clock = Clock::new(&gpu.device).expect("a clock");
+        let clock = Clock::new(&gpu.device, (MARKS, LISTS, NAMED)).expect("a clock");
         let mut marks = Vec::new();
         gpu.run(|list| {
             let mut open = Open { list: list.cast().unwrap(), number: 1, name: 0, marks: Vec::new(), crumbs: Vec::new() };

@@ -95,15 +95,12 @@ The rows players change most (each is in its own tab too), then the pinned rows 
 
 | Row | Setting key | Native program |
 | --- | --- | --- |
-| Desired frame rate | `desired_fps` | works |
 | Global illumination quality | `global_illumination_quality` | works |
-| Graphics quality preset | `graphics_quality_preset` | works |
 | Lighting quality | `lighting_quality` | works |
 | Mirror quality | `mirror_quality` | works |
 | Particle quality | `particle_quality` | works |
 | Subsurface scattering | `subsurface_scatter_quality` | works |
 | Tessellation | `tessellation` | works |
-| Asynchronous compute | `async_compute_enabled` | works |
 | Light through thin surfaces | `alpha_transmission` | works |
 | Ray-tracing structure quality | `bvh_quality` | works |
 | Damage models | `damage_models_enabled` | works |
@@ -113,15 +110,10 @@ The rows players change most (each is in its own tab too), then the pinned rows 
 | Hair memory budget | `hair_gpu_memory_budget` | works |
 | Hair simulation quality | `hair_simulation_quality` | works |
 | Lens flare resolution shift | `lens_flares_screen_res_div_exponent` | works |
-| Parallax occlusion quality | `pom_quality` | works |
-| Sharpening strength (adv.) | `sharpen_intensity` | works |
-| Screen-space samples | `ssro_sample_count` | works |
-| Transfer queues | `transfer_queues_enabled` | works |
 | Tree quality | `tree_quality` | works |
 | Tree tessellation | `tree_tessellation_enabled` | works |
 | Imposter quality | `imposter_quality` | works |
 | High-detail vehicles | `vehicle_hd_count` | works |
-| Map multisampling | `map_msaa` | works |
 | Variable-rate shading | `vrs_enabled` | works |
 | Time-of-day quality | `timecycle_quality` | works |
 
@@ -193,7 +185,6 @@ The rows players change most (each is in its own tab too), then the pinned rows 
 | Water lighting quality | `water_lighting_quality` | works |
 | Water reflection width | `water_reflection_res_x` | works |
 | Water reflection height | `water_reflection_res_y` | works |
-| Water screen-space reflection | `water_reflection_ssr` | works |
 | Water simulation quality | `water_simulation_quality` | works |
 | Water wave simulation | `water_surface_wave_sim_quality` | works |
 | Water tessellation | `water_tessellation_quality` | works |
@@ -220,7 +211,6 @@ The rows players change most (each is in its own tab too), then the pinned rows 
 | See-through shadow quality | `shadow_alpha_shadow_quality` | works |
 | Tinted see-through shadows | `shadow_alpha_tinted_shadows` | works |
 | Grass shadows | `shadow_grass_shadows` | works |
-| Long shadows | `shadow_long_shadows` | works |
 | Particle shadows | `shadow_particle_shadows` | works |
 | Soft shadows | `shadow_soft_shadows` | works |
 | Height-map shadow quality | `world_height_shadow_quality` | works |
@@ -268,7 +258,6 @@ The rows players change most (each is in its own tab too), then the pinned rows 
 
 | Row | Setting key | Native program |
 | --- | --- | --- |
-| Texture quality | `texture_quality` | works |
 | Decoration texture shift | `decoration_texture_shift` | works |
 | Grass detail distance | `grass_lod` | works |
 | Object detail distance | `object_detail_distance` | works |
@@ -288,11 +277,8 @@ The rows players change most (each is in its own tab too), then the pinned rows 
 | Small object cull size | `small_cull_threshold` | works |
 | Texture upgrades a frame | `texture_upgrades_a_frame` | works |
 | Texture streaming quality | `texture_streaming_quality` | works |
-| People texture limit | `people_texture_limit` | works |
 | People props texture limit | `people_props_texture_limit` | works |
 | Vehicle detail bias | `vehicle_lod_bias` | works |
-| Vehicle texture limit | `vehicle_texture_limit` | works |
-| Weapon texture limit | `weapon_texture_limit` | works |
 | Texture level bias | `texture_level_bias` | works |
 
 ## Frame generation

@@ -299,6 +299,8 @@ pub(super) fn before_play(device: &ID3D12Device, places: &Places) {
         return;
     }
     let Ok(program) = std::env::current_exe() else { return };
+    // (Programs of ours that are other ones than the last time are compiled now, and not in the middle of play.)
+    let head = [&head[..], &super::renewed::named().to_le_bytes()].concat();
     let ready = Ready::new(&folder, &program, &head, &depends(places));
     if ready.is() {
         return;

@@ -124,6 +124,11 @@ pub fn with_generated() -> Option<u32> {
     GIVEN.lock().unwrap_or_else(PoisonError::into_inner).rate(Instant::now())
 }
 
+/// How many the window has shown.
+pub fn shown_so_far() -> u64 {
+    SHOWN.all.load(Relaxed)
+}
+
 /// How long one takes lately (nought: nobody knows yet).
 pub(super) fn usual() -> Duration {
     SHOWN.usual()
